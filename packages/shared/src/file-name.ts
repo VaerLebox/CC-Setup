@@ -8,6 +8,14 @@ const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 // eslint-disable-next-line no-control-regex
 const FORBIDDEN_CHARS = /[\u0000-\u001f\u007f<>:"/\\|?*]/g;
 
+function trimTrailingDotsAndSpaces(value: string): string {
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === '.' || value[end - 1] === ' ')) {
+    end--;
+  }
+  return value.slice(0, end);
+}
+
 /**
  * Macht einen von außen gelieferten Dateinamen sicher für das Speichern im Zielordner.
  *
@@ -27,7 +35,8 @@ export function sanitizeFileName(input: string): string {
   // Führende Punkte entfernen (versteckte Dateien, "." und "..").
   name = name.replace(/^\.+/, '');
   // Abschließende Punkte und Leerzeichen sind unter Windows ungültig.
-  name = name.replace(/[. ]+$/, '');
+  // Bewusst ohne Regex (/[. ]+$/ wäre bei langen Eingaben quadratisch langsam).
+  name = trimTrailingDotsAndSpaces(name);
 
   if (name.length === 0) {
     return 'datei';

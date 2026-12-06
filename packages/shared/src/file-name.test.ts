@@ -40,6 +40,13 @@ describe('sanitizeFileName', () => {
     expect(sanitizeFileName('bericht.pdf. . ')).toBe('bericht.pdf');
   });
 
+  it('bleibt bei vielen Leerzeichen schnell (kein ReDoS)', () => {
+    const start = performance.now();
+    const result = sanitizeFileName(`a${' '.repeat(100_000)}b`);
+    expect(performance.now() - start).toBeLessThan(500);
+    expect(result).toHaveLength(MAX_FILE_NAME_LENGTH);
+  });
+
   it('kürzt lange Namen und behält die Endung', () => {
     const result = sanitizeFileName(`${'a'.repeat(500)}.jpeg`);
     expect(result).toHaveLength(MAX_FILE_NAME_LENGTH);
