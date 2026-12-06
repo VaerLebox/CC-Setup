@@ -44,7 +44,8 @@ describe('sanitizeFileName', () => {
     const start = performance.now();
     const result = sanitizeFileName(`a${' '.repeat(100_000)}b`);
     expect(performance.now() - start).toBeLessThan(500);
-    expect(result).toHaveLength(MAX_FILE_NAME_LENGTH);
+    // Nach dem Kürzen auf 200 Zeichen bleibt "a" plus Leerzeichen; diese werden erneut entfernt (#2).
+    expect(result).toBe('a');
   });
 
   it('kürzt lange Namen und behält die Endung', () => {
@@ -57,5 +58,188 @@ describe('sanitizeFileName', () => {
     const result = sanitizeFileName(`${'a'.repeat(300)}.${'b'.repeat(40)}`);
     expect(result).toHaveLength(MAX_FILE_NAME_LENGTH);
     expect(result).toBe('a'.repeat(MAX_FILE_NAME_LENGTH));
+  });
+
+  describe('abschließende Punkte und Leerraum', () => {
+    it('entfernt Punkte und Leerraum vor der Endung', () => {
+      expect(sanitizeFileName('bericht . .pdf')).toBe('bericht.pdf');
+      expect(sanitizeFileName('a...txt')).toBe('a.txt');
+    });
+
+    it('entfernt beliebigen Unicode-Leerraum am Ende', () => {
+      expect(sanitizeFileName('a .')).toBe('a');
+      expect(sanitizeFileName('a\u00a0.')).toBe('a');
+      expect(sanitizeFileName('a\u2003\u3000')).toBe('a');
+      expect(sanitizeFileName('a\u00a0.txt')).toBe('a.txt');
+    });
+
+    it('trimmt erneut nach dem Kürzen (Leerzeichen)', () => {
+      const result = sanitizeFileName(`${'a'.repeat(199)} ${'b'.repeat(10)}`);
+      expect(result).toBe('a'.repeat(199));
+    });
+
+    it('trimmt erneut nach dem Kürzen (Punkte, lange Endung entfällt)', () => {
+      const result = sanitizeFileName(`${'a'.repeat(199)}..${'b'.repeat(30)}`);
+      expect(result).toBe('a'.repeat(199));
+    });
+
+    it('trimmt den Stamm vor einer behaltenen Endung nach dem Kürzen', () => {
+      const result = sanitizeFileName(`${'a'.repeat(190)}${' '.repeat(20)}.txt`);
+      expect(result).toBe(`${'a'.repeat(190)}.txt`);
+      const cut = sanitizeFileName(`${'a'.repeat(195)} ${'b'.repeat(30)}.txt`);
+      expect(cut).toBe(`${'a'.repeat(195)}.txt`);
+    });
+
+    it('bleibt bei langen Punkt-Folgen schnell (kein ReDoS)', () => {
+      const start = performance.now();
+      const dots = sanitizeFileName(`a${'.'.repeat(100_000)}b`);
+      const mixed = sanitizeFileName(`a${'. '.repeat(50_000)}b`);
+      expect(performance.now() - start).toBeLessThan(500);
+      expect(dots.length).toBeLessThanOrEqual(MAX_FILE_NAME_LENGTH);
+      expect(mixed.length).toBeLessThanOrEqual(MAX_FILE_NAME_LENGTH);
+    });
+  });
+
+  describe('Kürzen und Endungen', () => {
+    it('bereinigt den Rest erneut, wenn eine lange Endung wegfällt', () => {
+      const result = sanitizeFileName(`${'a'.repeat(150)}. .x.${'b'.repeat(60)}`);
+      expect(result).toBe(`${'a'.repeat(150)}.x`);
+      expect(sanitizeFileName(result)).toBe(result);
+    });
+  });
+
+  describe('Surrogatpaare', () => {
+    it('schneidet kein Paar in der Mitte durch', () => {
+      const result = sanitizeFileName(`${'a'.repeat(199)}\u{1F600}`);
+      expect(result).toBe('a'.repeat(199));
+    });
+
+    it('behält ein Paar vor der Endung oder kürzt es ganz', () => {
+      const result = sanitizeFileName(`${'a'.repeat(195)}\u{1F600}x.txt`);
+      expect(result).toBe(`${'a'.repeat(195)}.txt`);
+    });
+
+    it('ersetzt einzelne Surrogate durch U+FFFD', () => {
+      expect(sanitizeFileName('\ud800 ')).toBe('\ufffd');
+      expect(sanitizeFileName('a\udc00b.txt')).toBe('a\ufffdb.txt');
+      expect(sanitizeFileName('\u{1F600}.png')).toBe('\u{1F600}.png');
+    });
+  });
+
+  describe('reservierte Windows-Gerätenamen', () => {
+    it.each([
+      ['CON .txt', '_CON.txt'],
+      ['nul.tar.gz', '_nul.tar.gz'],
+      ['Aux.', '_Aux'],
+      ['CONIN$', '_CONIN$'],
+      ['conout$.log', '_conout$.log'],
+      ['COM¹', '_COM¹'],
+      ['LPT³.txt', '_LPT³.txt'],
+      ['com²', '_com²'],
+    ])('entschärft %s', (input, expected) => {
+      expect(sanitizeFileName(input)).toBe(expected);
+    });
+
+    it('lässt ähnliche, aber unkritische Namen unverändert', () => {
+      expect(sanitizeFileName('console.log')).toBe('console.log');
+      expect(sanitizeFileName('com10.txt')).toBe('com10.txt');
+      expect(sanitizeFileName('conin.txt')).toBe('conin.txt');
+      expect(sanitizeFileName('a.con')).toBe('a.con');
+    });
+
+    it('hält die Längengrenze auch mit Präfix ein', () => {
+      const result = sanitizeFileName(`nul.${'b'.repeat(15)}${'c'.repeat(400)}`);
+      expect(result.length).toBeLessThanOrEqual(MAX_FILE_NAME_LENGTH);
+      expect(result.startsWith('_nul')).toBe(true);
+      const longStem = sanitizeFileName(`con ${'x'.repeat(300)}`);
+      expect(longStem.length).toBeLessThanOrEqual(MAX_FILE_NAME_LENGTH);
+    });
+
+    it('erkennt Gerätenamen, die erst durch das Kürzen entstehen', () => {
+      const result = sanitizeFileName(`con${' '.repeat(300)}x`);
+      expect(result).toBe('_con');
+    });
+  });
+
+  describe('Invarianten (deterministisch zufällige Eingaben)', () => {
+    const pieces = [
+      '.',
+      '..',
+      ' ',
+      '  ',
+      '\u00a0',
+      '\u2003',
+      '\t',
+      '/',
+      '\\',
+      '<',
+      ':',
+      '*',
+      'CON',
+      'nul',
+      'Aux',
+      'com1',
+      'COM¹',
+      'LPT³',
+      'CONIN$',
+      'CONOUT$',
+      'prn',
+      'a',
+      'bericht',
+      '.txt',
+      '.tar.gz',
+      'é',
+      '\u0301',
+      '\u0000',
+      'x'.repeat(30),
+      '\u{1F600}',
+      '\ud800',
+    ];
+
+    // Kleiner deterministischer Zufallsgenerator (mulberry32), damit Fehler reproduzierbar sind.
+    function createRandom(seed: number): () => number {
+      let state = seed;
+      return () => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function randomInput(random: () => number): string {
+      const targetLength = Math.floor(random() * 1001);
+      let value = '';
+      while (value.length < targetLength) {
+        const piece = pieces[Math.floor(random() * pieces.length)] ?? '';
+        const repeat = random() < 0.1 ? 1 + Math.floor(random() * 50) : 1;
+        value += piece.repeat(repeat);
+      }
+      return value.slice(0, targetLength);
+    }
+
+    it('hält alle Invarianten bei 3000 Eingaben ein', () => {
+      const random = createRandom(20260101);
+      const reserved = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])$/i;
+      for (let i = 0; i < 3000; i++) {
+        const input = randomInput(random);
+        const result = sanitizeFileName(input);
+        const context = JSON.stringify(input);
+
+        expect(result.length, context).toBeGreaterThan(0);
+        expect(result.length, context).toBeLessThanOrEqual(MAX_FILE_NAME_LENGTH);
+        expect(result, context).not.toMatch(/[.\s]$/u);
+        expect(result, context).not.toMatch(/^\./u);
+        // eslint-disable-next-line no-control-regex -- Steuerzeichen sollen gerade geprüft werden.
+        expect(result, context).not.toMatch(/[\u0000-\u001f\u007f<>:"/\\|?*]/u);
+        expect(sanitizeFileName(result), context).toBe(result);
+        expect(result, context).not.toMatch(/[.\s]\.[^.]*$/u);
+        expect(result, context).not.toMatch(
+          /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/,
+        );
+        const beforeFirstDot = (result.split('.')[0] ?? '').trimEnd();
+        expect(reserved.test(beforeFirstDot), context).toBe(false);
+      }
+    });
   });
 });
