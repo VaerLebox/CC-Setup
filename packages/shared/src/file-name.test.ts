@@ -68,9 +68,9 @@ describe('sanitizeFileName', () => {
 
     it('entfernt beliebigen Unicode-Leerraum am Ende', () => {
       expect(sanitizeFileName('a .')).toBe('a');
-      expect(sanitizeFileName('a .')).toBe('a');
-      expect(sanitizeFileName('a 　')).toBe('a');
-      expect(sanitizeFileName('a .txt')).toBe('a.txt');
+      expect(sanitizeFileName('a\u00a0.')).toBe('a');
+      expect(sanitizeFileName('a\u2003\u3000')).toBe('a');
+      expect(sanitizeFileName('a\u00a0.txt')).toBe('a.txt');
     });
 
     it('trimmt erneut nach dem Kürzen (Leerzeichen)', () => {
@@ -100,6 +100,32 @@ describe('sanitizeFileName', () => {
     });
   });
 
+  describe('Kürzen und Endungen', () => {
+    it('bereinigt den Rest erneut, wenn eine lange Endung wegfällt', () => {
+      const result = sanitizeFileName(`${'a'.repeat(150)}. .x.${'b'.repeat(60)}`);
+      expect(result).toBe(`${'a'.repeat(150)}.x`);
+      expect(sanitizeFileName(result)).toBe(result);
+    });
+  });
+
+  describe('Surrogatpaare', () => {
+    it('schneidet kein Paar in der Mitte durch', () => {
+      const result = sanitizeFileName(`${'a'.repeat(199)}\u{1F600}`);
+      expect(result).toBe('a'.repeat(199));
+    });
+
+    it('behält ein Paar vor der Endung oder kürzt es ganz', () => {
+      const result = sanitizeFileName(`${'a'.repeat(195)}\u{1F600}x.txt`);
+      expect(result).toBe(`${'a'.repeat(195)}.txt`);
+    });
+
+    it('ersetzt einzelne Surrogate durch U+FFFD', () => {
+      expect(sanitizeFileName('\ud800 ')).toBe('\ufffd');
+      expect(sanitizeFileName('a\udc00b.txt')).toBe('a\ufffdb.txt');
+      expect(sanitizeFileName('\u{1F600}.png')).toBe('\u{1F600}.png');
+    });
+  });
+
   describe('reservierte Windows-Gerätenamen', () => {
     it.each([
       ['CON .txt', '_CON.txt'],
@@ -122,7 +148,7 @@ describe('sanitizeFileName', () => {
     });
 
     it('hält die Längengrenze auch mit Präfix ein', () => {
-      const result = sanitizeFileName(`nul${'b'.repeat(0)}.${'b'.repeat(15)}${'c'.repeat(400)}`);
+      const result = sanitizeFileName(`nul.${'b'.repeat(15)}${'c'.repeat(400)}`);
       expect(result.length).toBeLessThanOrEqual(MAX_FILE_NAME_LENGTH);
       expect(result.startsWith('_nul')).toBe(true);
       const longStem = sanitizeFileName(`con ${'x'.repeat(300)}`);
@@ -141,8 +167,8 @@ describe('sanitizeFileName', () => {
       '..',
       ' ',
       '  ',
-      ' ',
-      ' ',
+      '\u00a0',
+      '\u2003',
       '\t',
       '/',
       '\\',
@@ -163,8 +189,11 @@ describe('sanitizeFileName', () => {
       '.txt',
       '.tar.gz',
       'é',
-      '́',
+      '\u0301',
       '\u0000',
+      'x'.repeat(30),
+      '\u{1F600}',
+      '\ud800',
     ];
 
     // Kleiner deterministischer Zufallsgenerator (mulberry32), damit Fehler reproduzierbar sind.
@@ -203,6 +232,11 @@ describe('sanitizeFileName', () => {
         expect(result, context).not.toMatch(/^\./u);
         // eslint-disable-next-line no-control-regex -- Steuerzeichen sollen gerade geprüft werden.
         expect(result, context).not.toMatch(/[\u0000-\u001f\u007f<>:"/\\|?*]/u);
+        expect(sanitizeFileName(result), context).toBe(result);
+        expect(result, context).not.toMatch(/[.\s]\.[^.]*$/u);
+        expect(result, context).not.toMatch(
+          /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/,
+        );
         const beforeFirstDot = (result.split('.')[0] ?? '').trimEnd();
         expect(reserved.test(beforeFirstDot), context).toBe(false);
       }
