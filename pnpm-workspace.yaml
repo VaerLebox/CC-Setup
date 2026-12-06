@@ -1,0 +1,6 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# Neue Paketversionen erst nach 3 Tagen installieren (Schutz vor kompromittierten Releases)
+minimumReleaseAge: 4320

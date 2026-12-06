@@ -1,0 +1,62 @@
+# Einrichtung
+
+Einmalig auf deinem PC und auf GitHub. Danach läuft alles über den Chat mit dem Moderator.
+
+## 1. Programme installieren (Windows)
+
+In PowerShell:
+
+```powershell
+winget install Git.Git
+winget install OpenJS.NodeJS.LTS
+winget install GitHub.cli
+corepack enable
+```
+
+Claude Code installieren und anmelden: siehe <https://code.claude.com/docs/en/setup>.
+
+## 2. Bei GitHub anmelden und Repo holen
+
+```powershell
+gh auth login
+gh repo clone VaerLebox/CC-Setup
+cd CC-Setup
+pnpm install
+```
+
+## 3. Claude-Abo für das KI-Review in GitHub freischalten
+
+```powershell
+claude setup-token
+```
+
+Den angezeigten Token kopieren und auf GitHub unter
+**Settings → Secrets and variables → Actions → New repository secret** speichern:
+
+- Name: `CLAUDE_CODE_OAUTH_TOKEN`
+- Wert: der Token
+
+## 4. Repo-Einstellungen
+
+Diese Einstellungen setzt Claude nach deiner Zustimmung per API (Vorlage:
+`.github/rulesets/main.json`):
+
+- `main` geschützt: nur über Pull Requests, nur Squash-Merge, lineare Historie
+- Pflicht-Prüfungen: `ci-ok`, `security-ok`, `ai-review`, `pr-title`, keine neuen CodeQL-Funde
+  ab Schweregrad "hoch"
+- Änderungen an Regeldateien brauchen deine Freigabe (du darfst als Admin am Schutz vorbei mergen,
+  die Agenten nicht)
+- Auto-Merge an, Branches nach dem Merge löschen
+- Secret Scanning mit Push-Schutz, Dependabot-Warnungen und -Sicherheitsupdates, private
+  Meldung von Sicherheitslücken
+- Workflows von fremden Forks laufen erst nach Freigabe
+
+## 5. Starten
+
+Im Ordner `CC-Setup`:
+
+```powershell
+claude
+```
+
+Der Moderator startet automatisch. Beschreibe einfach, was du haben möchtest.

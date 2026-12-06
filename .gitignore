@@ -1,0 +1,36 @@
+# Abhängigkeiten und Build-Ausgaben
+node_modules/
+dist/
+build/
+coverage/
+.turbo/
+*.tsbuildinfo
+
+# Expo / React Native
+.expo/
+android/
+ios/
+*.apk
+*.aab
+*.ipa
+
+# Umgebungsvariablen und Geheimnisse – niemals committen
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Lokale Claude-Code-Einstellungen (enthalten Tokens)
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
+
+# System / Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
