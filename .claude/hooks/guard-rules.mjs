@@ -1,0 +1,202 @@
+// Regeln für den PreToolUse-Hook. Reine Funktionen, damit sie getestet werden können.
+// Ergebnis: null (erlaubt) oder { decision: 'deny' | 'ask', reason: string }.
+
+/** Dateien, die die Regeln des Systems festlegen. Änderungen nur mit Marcs Zustimmung. */
+const PROTECTED_PATHS = [
+  /(^|\/)\.claude\//,
+  /(^|\/)\.github\//,
+  /(^|\/)CLAUDE\.md$/,
+  /(^|\/)SECURITY\.md$/,
+  /(^|\/)LICENSE$/,
+];
+
+const SECRET_FILES = [/(^|\/)\.env(\.(?!example$)[^/]*)?$/, /\.(pem|key|p12|pfx)$/];
+
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+
+const MODERATOR_FORBIDDEN_GIT = /\bgit\s+(add|commit|push|rebase|reset|merge|cherry-pick|am)\b/;
+
+const deny = (reason) => ({ decision: 'deny', reason });
+const ask = (reason) => ({ decision: 'ask', reason });
+
+function normalizePath(filePath, projectDir) {
+  let p = String(filePath ?? '').replace(/\\/g, '/');
+  const root = String(projectDir ?? '').replace(/\\/g, '/');
+  if (root && p.startsWith(root + '/')) p = p.slice(root.length + 1);
+  // Worktrees liegen unter .claude/worktrees/<name>/ – relativer Pfad innerhalb des Worktrees zählt.
+  p = p
+    .replace(/^.*\/\.claude\/worktrees\/[^/]+\//, '')
+    .replace(/^\.claude\/worktrees\/[^/]+\//, '');
+  return p;
+}
+
+export function checkEdit({ toolName, filePath, agentType, projectDir }) {
+  if (!EDIT_TOOLS.has(toolName)) return null;
+  if (agentType === 'moderator') {
+    return deny(
+      'Der Moderator schreibt keinen Code und keine Dateien. Delegiere die Änderung an den passenden Spezialisten-Agenten.',
+    );
+  }
+  const rel = normalizePath(filePath, projectDir);
+  if (SECRET_FILES.some((re) => re.test(rel))) {
+    return deny(
+      'Dateien mit Geheimnissen (.env, Schlüssel) dürfen Agenten nicht anlegen oder ändern.',
+    );
+  }
+  if (PROTECTED_PATHS.some((re) => re.test(rel))) {
+    return ask(
+      `${rel} gehört zu den Regeln des Systems (.claude/, .github/, CLAUDE.md). Änderungen daran brauchen Marcs Zustimmung.`,
+    );
+  }
+  return null;
+}
+
+/** Teilt eine Befehlszeile grob in Einzelbefehle (&&, ||, ;, |, Zeilenumbruch). */
+function splitCommands(command) {
+  return String(command)
+    .split(/&&|\|\||;|\n|\|/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+}
+
+/** true, wenn ein `git push` ohne explizites Ziel den aktuellen Branch pusht. */
+function pushTargetsCurrentBranch(cmd) {
+  const args = cmd
+    .replace(/^.*?\bpush\b/, '')
+    .trim()
+    .split(/\s+/)
+    .filter((a) => a && !a.startsWith('-'));
+  const refspecs = args.slice(1);
+  return refspecs.length === 0 || refspecs.some((r) => r === 'HEAD' || r === '@');
+}
+
+export function checkBash({ command, agentType, currentBranch }) {
+  const full = String(command ?? '');
+  const onMain = currentBranch === 'main' || currentBranch === 'master';
+
+  if (/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b/.test(full)) {
+    return deny('Skripte aus dem Internet direkt auszuführen ist verboten.');
+  }
+
+  for (const cmd of splitCommands(full)) {
+    if (agentType === 'moderator' && MODERATOR_FORBIDDEN_GIT.test(cmd)) {
+      return deny(
+        'Der Moderator committet und pusht nicht selbst. Delegiere die Umsetzung an einen Spezialisten-Agenten.',
+      );
+    }
+
+    if (/\bgit\b.*\s--no-verify\b/.test(cmd) || /\bgit\s+commit\b.*\s-n\b/.test(cmd)) {
+      return deny('Prüfungen dürfen nicht mit --no-verify übersprungen werden.');
+    }
+
+    if (/\bgit\b.*\bpush\b/.test(cmd)) {
+      if (
+        /\s(-f|--force|--force-with-lease|--force-if-includes)(\s|=|$)/.test(cmd) ||
+        /\s\+\S+/.test(cmd)
+      ) {
+        return deny('Force-Push ist verboten. Neue Commits pushen statt Historie umzuschreiben.');
+      }
+      if (/(\s|:)(main|master)(\s|$)/.test(cmd)) {
+        return deny(
+          'Direkte Pushes auf main sind verboten. Arbeite auf einem Feature-Branch und öffne einen PR.',
+        );
+      }
+      if (/\s--(delete|mirror|all)\b/.test(cmd) || /\s:\S+/.test(cmd)) {
+        return deny('Branches löschen oder alles spiegeln per Push ist verboten.');
+      }
+      if (onMain && pushTargetsCurrentBranch(cmd)) {
+        return deny('Du bist auf main. Lege zuerst einen Feature-Branch an.');
+      }
+    }
+
+    if (/\bgit\s+commit\b/.test(cmd) && onMain) {
+      return deny('Commits direkt auf main sind verboten. Lege zuerst einen Feature-Branch an.');
+    }
+
+    if (/\bgit\s+config\b.*--(global|system)\b/.test(cmd)) {
+      return deny('Globale Git-Einstellungen dürfen Agenten nicht ändern.');
+    }
+
+    if (/\bgh\s+pr\s+merge\b/.test(cmd)) {
+      if (/\s--admin\b/.test(cmd))
+        return deny('Merges an den Regeln vorbei (--admin) sind verboten.');
+      if (!/\s--auto\b/.test(cmd)) {
+        return deny(
+          'Agenten mergen nicht direkt. Nutze `gh pr merge --auto --squash`: GitHub merged erst, wenn alle Prüfungen grün sind.',
+        );
+      }
+    }
+
+    if (/\bgh\s+pr\s+review\b.*\s(--approve|-a)\b/.test(cmd)) {
+      return deny('Agenten geben PRs nicht frei. Die Freigabe kommt aus den Prüfungen in GitHub.');
+    }
+
+    if (/\bgh\s+(secret|ruleset|auth|repo\s+(delete|edit|rename|archive))\b/.test(cmd)) {
+      return deny(
+        'Repo-Einstellungen, Secrets und Anmeldung ändern ist den Agenten nicht erlaubt.',
+      );
+    }
+
+    if (/\bgh\s+workflow\s+(disable|enable)\b/.test(cmd)) {
+      return deny('Workflows an- oder abschalten ist den Agenten nicht erlaubt.');
+    }
+
+    if (/\bgh\s+api\b/.test(cmd)) {
+      const writes =
+        /(\s-X\s*|\s--method[\s=])(PUT|PATCH|DELETE|POST)\b/i.test(cmd) ||
+        /\s(-f|-F|--field|--raw-field|--input)\s/.test(cmd);
+      const sensitive =
+        /(rulesets|\/protection|collaborators|\/hooks|\/keys|actions\/(secrets|permissions|variables)|environments|\/pages|invitations|\/merge\b|vulnerability-alerts|automated-security-fixes|code-scanning\/alerts|secret-scanning|dependabot\/alerts)/.test(
+          cmd,
+        );
+      if (/(\s-X\s*|\s--method[\s=])DELETE\b/i.test(cmd)) {
+        return deny('Löschende API-Aufrufe sind den Agenten nicht erlaubt.');
+      }
+      if (writes && sensitive) {
+        return deny(
+          'Änderungen an Repo-Schutz, Sicherheits-Einstellungen oder Merges über die API sind verboten.',
+        );
+      }
+      if (/^gh\s+api\s+(?!repos\/)/.test(cmd) && writes) {
+        return deny('Schreibende API-Aufrufe sind nur auf repos/… erlaubt.');
+      }
+    }
+
+    if (
+      /\brm\s+-[a-zA-Z]*([rR][a-zA-Z]*f|f[a-zA-Z]*[rR])\b/.test(cmd) &&
+      /\s(\/|~|\$HOME|\.\.|\*|\.)(\/?\s|\/?$)/.test(cmd + ' ')
+    ) {
+      return deny('Rekursives Löschen von Wurzel-, Home- oder Elternverzeichnissen ist verboten.');
+    }
+
+    if (
+      /\b(cat|less|more|head|tail|type|bat|source|grep|strings|cp|mv)\b[^|]*(^|[\s/])\.env(?!\.example)(\.[\w-]+)?(\s|$)/.test(
+        cmd,
+      )
+    ) {
+      return deny('Agenten lesen keine .env-Dateien mit Geheimnissen.');
+    }
+
+    if (/\bsudo\b/.test(cmd)) {
+      return deny('sudo ist verboten.');
+    }
+  }
+  return null;
+}
+
+export function evaluate(input, { currentBranch } = {}) {
+  const toolName = input?.tool_name;
+  const toolInput = input?.tool_input ?? {};
+  const agentType = input?.agent_type ?? '';
+  const projectDir = process.env.CLAUDE_PROJECT_DIR ?? input?.cwd ?? '';
+
+  if (toolName === 'Bash') {
+    return checkBash({ command: toolInput.command, agentType, currentBranch });
+  }
+  return checkEdit({
+    toolName,
+    filePath: toolInput.file_path ?? toolInput.notebook_path,
+    agentType,
+    projectDir,
+  });
+}

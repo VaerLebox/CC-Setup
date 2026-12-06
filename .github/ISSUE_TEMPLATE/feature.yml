@@ -1,0 +1,35 @@
+name: Feature
+description: Neue Funktion oder Erweiterung
+labels: [feature]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Ziel
+      description: Was soll danach möglich sein und für wen?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Akzeptanzkriterien
+      description: Prüfbare Punkte als Checkliste (- [ ] …). Jeder Punkt bekommt einen Test.
+    validations:
+      required: true
+  - type: textarea
+    id: non-goals
+    attributes:
+      label: Nicht-Ziele
+  - type: input
+    id: areas
+    attributes:
+      label: Betroffene Bereiche
+      placeholder: apps/pc-server, apps/mobile, packages/shared
+  - type: dropdown
+    id: security
+    attributes:
+      label: Sicherheitsrelevant?
+      description: Netzwerk, Kopplung, Dateizugriff, Verschlüsselung, Eingaben von außen
+      options: ['nein', 'ja – Bedrohungsmodell nötig']
+    validations:
+      required: true

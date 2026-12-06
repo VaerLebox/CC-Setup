@@ -1,0 +1,75 @@
+name: KI-Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ai-review:
+    name: ai-review
+    # Entwürfe werden noch nicht geprüft (spart Kontingent); Dependabot-Updates prüfen CI und Security.
+    if: github.event.pull_request.draft == false && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - id: review
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          use_sticky_comment: true
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR: ${{ github.event.pull_request.number }}
+
+            Du bist der unabhängige Code-Reviewer dieses Repos. Der Code wurde von KI-Agenten
+            geschrieben, der Besitzer liest keinen Code. Dein Urteil entscheidet, ob der PR
+            automatisch gemerged wird. Sei gründlich, aber blockiere nur echte Probleme.
+
+            1. Lies CLAUDE.md, den PR (`gh pr view`), den Diff (`gh pr diff`) und das verlinkte Issue.
+            2. Prüfe: Akzeptanzkriterien erfüllt, Korrektheit und Fehlerbehandlung, Tests decken
+               das Verhalten ab, Sicherheitsregeln aus CLAUDE.md (Eingabevalidierung, Dateipfade,
+               Netzwerkbindung, Geheimnisse, Kryptografie), keine abgeschwächten Prüfungen.
+            3. Konkrete Befunde als Inline-Kommentare, Zusammenfassung als ein PR-Kommentar, auf Deutsch.
+
+            Urteil:
+            - "request_changes" nur bei: Fehler im Verhalten, Sicherheitsproblem, fehlendem
+              Akzeptanzkriterium, fehlenden Tests für neues Verhalten, Verstoß gegen CLAUDE.md,
+              abgeschwächten Prüfungen.
+            - Sonst "approve" (Stil- und Verbesserungsvorschläge als Hinweise, nicht blockierend).
+          claude_args: |
+            --max-turns 40
+            --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),mcp__github_inline_comment__create_inline_comment"
+            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking_findings":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["verdict","blocking_findings","summary"]}'
+
+      - name: Urteil auswerten
+        env:
+          RESULT: ${{ steps.review.outputs.structured_output }}
+        run: |
+          if [ -z "$RESULT" ]; then RESULT='{}'; fi
+          verdict=$(jq -r '.verdict // "fehlt"' <<<"$RESULT")
+          {
+            echo "## KI-Review: $verdict"
+            jq -r '.summary // ""' <<<"$RESULT"
+            jq -r '.blocking_findings[]? | "- " + .' <<<"$RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$verdict" != "approve" ]; then
+            echo "::error::KI-Review verlangt Änderungen oder lieferte kein Urteil."
+            exit 1
+          fi
