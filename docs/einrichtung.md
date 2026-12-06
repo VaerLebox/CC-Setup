@@ -2,9 +2,10 @@
 
 Einmalig auf deinem PC und auf GitHub. Danach läuft alles über den Chat mit dem Moderator.
 
-## 1. Programme installieren (Windows)
+## 1. Programme installieren
 
-In PowerShell:
+Läuft Claude Code bei dir in WSL, führe alle Befehle in einem WSL-Terminal aus (Node.js, Git und
+die GitHub CLI dann ebenfalls in WSL installieren). Unter reinem Windows in PowerShell:
 
 ```powershell
 winget install Git.Git
@@ -38,8 +39,13 @@ Den angezeigten Token kopieren und auf GitHub unter
 
 ## 4. Repo-Einstellungen
 
-Diese Einstellungen setzt Claude nach deiner Zustimmung per API (Vorlage:
-`.github/rulesets/main.json`):
+Einmal im Repo-Ordner ausführen (WSL, Linux oder Git Bash, angemeldet mit `gh auth login`):
+
+```sh
+bash scripts/repo-einstellungen.sh
+```
+
+Das Skript setzt (Vorlage für den Branch-Schutz: `.github/rulesets/main.json`):
 
 - `main` geschützt: nur über Pull Requests, nur Squash-Merge, lineare Historie
 - Pflicht-Prüfungen: `ci-ok`, `security-ok`, `ai-review`, `pr-title`, keine neuen CodeQL-Funde
