@@ -1,4 +1,5 @@
 import type { AgentInfo } from './dashboard-types.js';
+import { sanitizeDisplayText } from './github.js';
 
 /** Maximale Größe einer Agentendatei, die wir überhaupt betrachten (Zeichen). */
 export const MAX_FRONTMATTER_INPUT_LENGTH = 64 * 1024;
@@ -18,18 +19,9 @@ export const AGENT_COLORS = [
 const AGENT_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 const MODEL = /^[a-z0-9.-]{1,40}$/;
 // Nur Schlüssel ganz links (keine Einrückung) gehören zur obersten Ebene.
+// YAML-Blockskalare (`>`, `|` mit Modifikatoren) werden nicht unterstützt; die Datei gilt dann als ungültig.
+const BLOCK_SCALAR = /^[>|][+-]?[0-9]*$/;
 const TOP_LEVEL_KEY = /^([A-Za-z][A-Za-z0-9_-]*):(.*)$/;
-
-function stripControlChars(value: string): string {
-  let result = '';
-  for (const char of value) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code >= 0x20 && code !== 0x7f && !(code >= 0x80 && code <= 0x9f)) {
-      result += char;
-    }
-  }
-  return result;
-}
 
 function unquote(raw: string): string {
   const value = raw.trim();
@@ -53,9 +45,15 @@ function readTopLevelFields(markdown: string): Map<string, string> | null {
       return fields;
     }
     const match = TOP_LEVEL_KEY.exec(line);
-    if (match?.[1] !== undefined && !fields.has(match[1])) {
-      fields.set(match[1], unquote(match[2] ?? ''));
+    if (match?.[1] === undefined) {
+      continue;
     }
+    const raw = (match[2] ?? '').trim();
+    // Doppelte Schlüssel sind mehrdeutig (YAML: letzter gewinnt) und werden abgelehnt.
+    if (fields.has(match[1]) || BLOCK_SCALAR.test(raw)) {
+      return null;
+    }
+    fields.set(match[1], unquote(raw));
   }
   return null; // Frontmatter nicht geschlossen
 }
@@ -76,9 +74,7 @@ export function parseAgentFrontmatter(markdown: string): AgentInfo | null {
   if (!AGENT_NAME.test(name)) {
     return null;
   }
-  const description = stripControlChars(fields.get('description') ?? '')
-    .trim()
-    .slice(0, MAX_DESCRIPTION_LENGTH);
+  const description = sanitizeDisplayText(fields.get('description') ?? '', MAX_DESCRIPTION_LENGTH);
   if (description === '') {
     return null;
   }

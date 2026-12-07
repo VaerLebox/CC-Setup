@@ -8,12 +8,13 @@ const MAX_LABELS = 100;
 const MAX_CHECKS = 500;
 
 // Strenger als nötig: weder Owner noch Name beginnen mit "-" oder "." (keine Option, kein "..").
+// Absichtlich werden dadurch auch legitime Repos wie `owner/.github` abgelehnt.
 const REPO = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
 const BRANCH = /^(?:feat|fix|docs|chore|test)\/([1-9][0-9]{0,8})-[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
-// C0, DEL, C1 sowie Bidi-Steuerzeichen (U+200E/F, U+202A-E, U+2066-9).
-// eslint-disable-next-line no-control-regex -- Steuerzeichen sollen gerade entfernt werden.
-const UNSAFE_TEXT_CHARS = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g;
+// Steuerzeichen (Cc: C0, DEL, C1), Formatzeichen (Cf: Bidi, Zero-Width, U+00AD, U+FEFF …)
+// sowie Zeilen-/Absatztrenner (Zl, Zp: U+2028/U+2029).
+const UNSAFE_TEXT_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 
 type Kind = WorkItem['kind'];
 
@@ -38,7 +39,9 @@ export function isValidRepo(repo: unknown): repo is string {
 
 /**
  * Prüft, dass `url` genau auf das Issue bzw. den PR `number` in `repo` zeigt:
- * https, Host github.com, kein Benutzer/Passwort/Port/Query/Fragment, exakter Pfad.
+ * kanonische Form (`new URL(url).href === url`), https, Host github.com, kein
+ * Benutzer/Passwort/Port/Query/Fragment, exakter Pfad. `<owner>/<repo>` wird ohne
+ * Beachtung der Groß-/Kleinschreibung verglichen, der Rest des Pfads exakt.
  */
 export function isGithubItemUrl(url: unknown, repo: string, kind: Kind, number: number): boolean {
   if (typeof url !== 'string' || url.length > MAX_URL_LENGTH || !isValidRepo(repo)) {
@@ -50,19 +53,27 @@ export function isGithubItemUrl(url: unknown, repo: string, kind: Kind, number: 
   } catch {
     return false;
   }
+  const prefix = `/${repo}/`;
+  const rest = `${kind === 'issue' ? 'issues' : 'pull'}/${String(number)}`;
   return (
+    parsed.href === url &&
+    !url.includes('?') &&
+    !url.includes('#') &&
     parsed.protocol === 'https:' &&
     parsed.hostname === 'github.com' &&
     parsed.username === '' &&
     parsed.password === '' &&
     parsed.port === '' &&
-    parsed.search === '' &&
-    parsed.hash === '' &&
-    parsed.pathname === `/${repo}/${kind === 'issue' ? 'issues' : 'pull'}/${String(number)}`
+    parsed.pathname.length === prefix.length + rest.length &&
+    parsed.pathname.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase() &&
+    parsed.pathname.slice(prefix.length) === rest
   );
 }
 
-/** Entfernt Steuer- und Bidi-Zeichen und kürzt danach auf `maxLength` Zeichen. */
+/**
+ * Entfernt Steuer-, Format- und unsichtbare Trennzeichen und kürzt danach auf `maxLength` Zeichen.
+ * Ist das Ergebnis leer, wird `''` zurückgegeben; Aufrufer verwerfen dann den Eintrag.
+ */
 export function sanitizeDisplayText(value: string, maxLength: number): string {
   const cleaned = value.replace(UNSAFE_TEXT_CHARS, '');
   return Array.from(cleaned.slice(0, maxLength * 2))
@@ -79,7 +90,17 @@ function parseDate(value: unknown): string | null {
   if (typeof value !== 'string' || value.length > 40 || !ISO_DATE.test(value)) {
     return null;
   }
-  return Number.isNaN(Date.parse(value)) ? null : value;
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) {
+    return null;
+  }
+  // Round-Trip: `Date.parse` rollt unmögliche Tage (z. B. 2026-02-30) still auf den Folgemonat.
+  const offset = /([+-])(\d{2}):(\d{2})$/.exec(value);
+  const shift =
+    offset === null
+      ? 0
+      : (offset[1] === '-' ? -1 : 1) * (Number(offset[2]) * 60 + Number(offset[3])) * 60_000;
+  return new Date(time + shift).toISOString().slice(0, 10) === value.slice(0, 10) ? value : null;
 }
 
 /** Gemeinsame Prüfung der Felder von Issues und PRs; `null` = Eintrag verwerfen. */
@@ -159,12 +180,13 @@ export function parsePullRequestEntries(json: unknown, repo: string): ParsedEntr
     if (typeof record['isDraft'] === 'boolean') {
       item.isDraft = record['isDraft'];
     }
+    // Fail-closed (S-4): nur ein explizites `false` gilt als Repo-eigener PR.
     const branch = record['headRefName'];
     result.push({
       item,
       labels: [],
       headRefName: typeof branch === 'string' ? branch : null,
-      isCrossRepository: record['isCrossRepository'] === true,
+      isCrossRepository: record['isCrossRepository'] !== false,
     });
   }
   return result;

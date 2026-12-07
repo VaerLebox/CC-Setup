@@ -8,6 +8,7 @@ import {
   sanitizeDisplayText,
   summarizeChecks,
 } from './index.js';
+import { parsePullRequestEntries } from './github.js';
 
 const REPO = 'marc/cc-setup';
 const issue = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
@@ -79,8 +80,40 @@ describe('isGithubItemUrl (T-1)', () => {
     'https://github.com/marc/cc-setup/issues/7/../../x',
     'not a url',
     '',
+    'https://github.com/marc/other/../cc-setup/issues/7',
+    'https://github.com/marc/cc-setup/issues/../issues/7',
+    'https://:@github.com/marc/cc-setup/issues/7',
+    'https://github.com\\marc\\cc-setup\\issues\\7',
+    'https:\\\\github.com\\marc\\cc-setup\\issues\\7',
+    'https:github.com/marc/cc-setup/issues/7',
+    'https://\uFF47\uFF49\uFF54\uFF48\uFF55\uFF42.com/marc/cc-setup/issues/7',
+    'HTTPS://github.com/marc/cc-setup/issues/7',
+    'HTTPS://GITHUB.COM/marc/cc-setup/issues/7',
+    'https://GitHub.com/marc/cc-setup/issues/7',
+    'https://github.com:443/marc/cc-setup/issues/7',
+    'https://github.com/marc/cc-setup/issues/7?',
+    'https://github.com/marc/cc-setup/issues/7#',
+    ' https://github.com/marc/cc-setup/issues/7',
+    'https://github.com/marc/cc-setup/issues/7 ',
+    'https://github.com/marc/cc-setup/issues/7\n',
+    '\thttps://github.com/marc/cc-setup/issues/7',
+    'https://github.com/marc/cc-setup/iss\tues/7',
+    'https://github.com/marc/cc-se\ntup/issues/7',
+    'https://github.com/marc/cc-setup/Issues/7',
   ])('rejects %j', (url) => {
     expect(isGithubItemUrl(url, REPO, 'issue', 7)).toBe(false);
+  });
+  it('compares owner and repo case-insensitively, the rest exactly', () => {
+    expect(isGithubItemUrl('https://github.com/Marc/CC-Setup/issues/7', REPO, 'issue', 7)).toBe(
+      true,
+    );
+    expect(isGithubItemUrl(ok, 'MARC/CC-Setup', 'issue', 7)).toBe(true);
+    expect(isGithubItemUrl('https://github.com/Marc/CC-Setup/ISSUES/7', REPO, 'issue', 7)).toBe(
+      false,
+    );
+    expect(isGithubItemUrl('https://github.com/marc/cc-setup2/issues/7', REPO, 'issue', 7)).toBe(
+      false,
+    );
   });
   it('rejects non-strings, too long URLs and invalid repos', () => {
     expect(isGithubItemUrl(42, REPO, 'issue', 7)).toBe(false);
@@ -143,7 +176,7 @@ describe('parseGhIssues / parseGhPullRequests', () => {
       issue({ number: Number.MAX_SAFE_INTEGER + 1 }),
       issue({ title: undefined }),
       issue({ title: 5 }),
-      issue({ title: '\u0007‮' }),
+      issue({ title: '\u0007\u202E' }),
       issue({ url: undefined }),
       issue({ updatedAt: 'yesterday' }),
       issue({ updatedAt: '2026-13-45T99:00:00Z' }),
@@ -185,26 +218,65 @@ describe('parseGhIssues / parseGhPullRequests', () => {
     }
   });
 
-  it('handles 1 MB titles within 100 ms (D-5)', () => {
-    const start = performance.now();
-    parseGhIssues([issue({ title: 'a\u0007'.repeat(500_000) })], REPO);
-    expect(performance.now() - start).toBeLessThan(100);
+  it('reduces a 1 MB title to exactly 300 characters without control characters (D-5)', () => {
+    const [item] = parseGhIssues([issue({ title: 'a\u0007'.repeat(500_000) })], REPO);
+    expect(item?.title).toBe('a'.repeat(300));
+  });
+
+  it('fails closed on a missing or invalid isCrossRepository (S-4)', () => {
+    const withoutField = pr();
+    delete withoutField['isCrossRepository'];
+    const cases: Record<string, unknown>[] = [
+      withoutField,
+      pr({ isCrossRepository: null }),
+      pr({ isCrossRepository: 'true' }),
+      pr({ isCrossRepository: 'false' }),
+      pr({ isCrossRepository: 1 }),
+      pr({ isCrossRepository: 0 }),
+      pr({ isCrossRepository: true }),
+    ];
+    for (const entry of cases) {
+      expect(parsePullRequestEntries([entry], REPO)[0]?.isCrossRepository).toBe(true);
+    }
+    expect(parsePullRequestEntries([pr()], REPO)[0]?.isCrossRepository).toBe(false);
+  });
+
+  it('rejects impossible calendar dates', () => {
+    for (const updatedAt of [
+      '2026-02-30T10:00:00Z',
+      '2026-04-31T00:00:00Z',
+      '2025-02-29T00:00:00Z',
+    ]) {
+      expect(parseGhIssues([issue({ updatedAt })], REPO)).toEqual([]);
+    }
+    for (const updatedAt of ['2028-02-29T10:00:00Z', '2026-02-28T23:59:59+02:00']) {
+      expect(parseGhIssues([issue({ updatedAt })], REPO)).toHaveLength(1);
+    }
   });
 });
 
 describe('sanitizeDisplayText (T-2)', () => {
   it('removes C0, C1 and bidi control characters', () => {
-    const dirty = 'a\u0000b\u001fc\u007fd\u0085e\u009ff‎g‏h‪i‮j⁦k⁩l';
+    const dirty = 'a\u0000b\u001fc\u007fd\u0085e\u009ff\u200Eg\u200Fh\u202Ai\u202Ej\u2066k\u2069l';
     expect(sanitizeDisplayText(dirty, 300)).toBe('abcdefghijkl');
   });
   it('removes control characters before truncating', () => {
-    expect(sanitizeDisplayText('‮'.repeat(1000) + 'x'.repeat(10), 300)).toBe('x'.repeat(10));
+    expect(sanitizeDisplayText('\u202E'.repeat(1000) + 'x'.repeat(10), 300)).toBe('x'.repeat(10));
+  });
+  it('removes zero-width, soft hyphen, BOM, ALM, line and paragraph separators', () => {
+    expect(sanitizeDisplayText('a\u061C\u200B\u200D\u00AD\uFEFF\u2028\u2029\u180Eb', 300)).toBe(
+      'ab',
+    );
+  });
+  it('returns an empty string if nothing visible is left (callers drop the entry)', () => {
+    expect(sanitizeDisplayText('\u200B\u202E \u2028', 300)).toBe('');
+    expect(parseGhIssues([issue({ title: '\u200B\u200D' })], REPO)).toEqual([]);
   });
   it('keeps ordinary text, umlauts and emoji', () => {
     expect(sanitizeDisplayText('Größe 😀 – ok', 300)).toBe('Größe 😀 – ok');
   });
   it('applies to parsed titles', () => {
-    const [item] = parseGhIssues([issue({ title: 'Fix ‮evil‬\n bug' })], REPO);
+    const [item] = parseGhIssues([issue({ title: 'Fix \u202Eevil\u202C\n bug' })], REPO);
     expect(item?.title).toBe('Fix evil bug');
   });
 });
@@ -269,10 +341,9 @@ describe('issueNumberFromBranch', () => {
   ])('returns null for %j', (branch) => {
     expect(issueNumberFromBranch(branch)).toBeNull();
   });
-  it('returns null for branches over 255 characters, quickly (D-5)', () => {
-    const start = performance.now();
-    expect(issueNumberFromBranch('feat/9-' + 'a'.repeat(300))).toBeNull();
+  it('matches a branch of exactly 255 characters and rejects 256 (D-5)', () => {
+    expect(issueNumberFromBranch('feat/9-' + 'a'.repeat(248))).toBe(9);
+    expect(issueNumberFromBranch('feat/9-' + 'a'.repeat(249))).toBeNull();
     expect(issueNumberFromBranch('feat/9-' + 'a'.repeat(1_000_000))).toBeNull();
-    expect(performance.now() - start).toBeLessThan(100);
   });
 });

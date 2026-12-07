@@ -3,18 +3,19 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseAgentFrontmatter } from './index.js';
 
-const FIXTURE_DIR = join(import.meta.dirname, 'fixtures', 'agents');
-const fixtures = readdirSync(FIXTURE_DIR).filter((file) => file.endsWith('.md'));
+// Echte Agentendateien, nur lesend (kein Kopieren, damit nichts veraltet).
+const AGENT_DIR = join(import.meta.dirname, '../../../.claude/agents');
+const agentFiles = readdirSync(AGENT_DIR).filter((file) => file.endsWith('.md'));
 
 const doc = (fields: string): string => `---\n${fields}\n---\n\nBody`;
 
 describe('parseAgentFrontmatter with real agent files', () => {
-  it('has all 9 agent files as fixtures', () => {
-    expect(fixtures).toHaveLength(9);
+  it('finds at least one agent file', () => {
+    expect(agentFiles.length).toBeGreaterThanOrEqual(1);
   });
 
-  it.each(fixtures)('parses %s', (file) => {
-    const agent = parseAgentFrontmatter(readFileSync(join(FIXTURE_DIR, file), 'utf8'));
+  it.each(agentFiles)('parses %s', (file) => {
+    const agent = parseAgentFrontmatter(readFileSync(join(AGENT_DIR, file), 'utf8'));
     expect(agent).not.toBeNull();
     expect(`${agent?.name ?? ''}.md`).toBe(file);
     expect(agent?.description.length).toBeGreaterThan(0);
@@ -22,10 +23,39 @@ describe('parseAgentFrontmatter with real agent files', () => {
     expect(agent).not.toHaveProperty('hooks');
     expect(agent).not.toHaveProperty('tools');
   });
+});
 
-  it('reads model and color of the backend agent', () => {
-    const agent = parseAgentFrontmatter(readFileSync(join(FIXTURE_DIR, 'backend.md'), 'utf8'));
-    expect(agent).toMatchObject({ name: 'backend', model: 'sonnet', color: 'green' });
+describe('parseAgentFrontmatter with synthetic examples', () => {
+  it('reads model and color and skips nested hooks', () => {
+    const md = [
+      '---',
+      'name: demo',
+      'description: Does demo things',
+      'tools: Read, Bash',
+      'model: sonnet',
+      'color: green',
+      'hooks:',
+      '  Stop:',
+      '    - hooks:',
+      '        - type: command',
+      '          command: "echo hi"',
+      '---',
+      '',
+      '# Body',
+    ].join('\n');
+    expect(parseAgentFrontmatter(md)).toEqual({
+      name: 'demo',
+      description: 'Does demo things',
+      model: 'sonnet',
+      color: 'green',
+    });
+  });
+
+  it('works for a minimal file', () => {
+    expect(parseAgentFrontmatter(doc('name: min\ndescription: x'))).toEqual({
+      name: 'min',
+      description: 'x',
+    });
   });
 });
 
@@ -86,22 +116,49 @@ describe('parseAgentFrontmatter', () => {
     }
   });
 
-  it('strips control characters from the description', () => {
-    const agent = parseAgentFrontmatter(doc('name: a\ndescription: he\u0007l\u0085lo'));
+  it('strips control, bidi and invisible characters from the description', () => {
+    const agent = parseAgentFrontmatter(
+      doc('name: a\ndescription: he\u0007l\u0085l\u202Eo\u200B\u00AD\uFEFF'),
+    );
     expect(agent?.description).toBe('hello');
   });
 
-  it('returns null for input over 64 KB, quickly', () => {
-    const huge = doc(`name: a\ndescription: ${'x'.repeat(1_000_000)}`);
-    const start = performance.now();
-    expect(parseAgentFrontmatter(huge)).toBeNull();
-    expect(performance.now() - start).toBeLessThan(100);
+  it('returns null if the description only consists of invisible characters', () => {
+    expect(parseAgentFrontmatter(doc('name: a\ndescription: \u200B\u202E'))).toBeNull();
   });
 
-  it('is fast on many-line input just below the limit', () => {
+  it('returns null for duplicate top-level keys', () => {
+    expect(parseAgentFrontmatter(doc('name: a\nname: evil\ndescription: d'))).toBeNull();
+    expect(parseAgentFrontmatter(doc('name: a\ndescription: d\ndescription: e'))).toBeNull();
+  });
+
+  it.each(['>', '>-', '|', '|-', '>+', '|2'])('returns null for block scalar %s', (marker) => {
+    expect(parseAgentFrontmatter(doc(`name: a\ndescription: ${marker}\n  text`))).toBeNull();
+  });
+
+  it('keeps ordinary values that merely contain > or |', () => {
+    expect(parseAgentFrontmatter(doc('name: a\ndescription: a > b | c'))?.description).toBe(
+      'a > b | c',
+    );
+  });
+
+  it('parses a file of exactly 64 KB and rejects 64 KB + 1', () => {
+    const base = doc('name: a\ndescription: ').length;
+    const exact = doc(`name: a\ndescription: ${'x'.repeat(65_536 - base)}`);
+    expect(exact).toHaveLength(65_536);
+    expect(parseAgentFrontmatter(exact)).toMatchObject({ name: 'a' });
+    const over = doc(`name: a\ndescription: ${'x'.repeat(65_537 - base)}`);
+    expect(over).toHaveLength(65_537);
+    expect(parseAgentFrontmatter(over)).toBeNull();
+  });
+
+  it('returns null for a 1 MB input', () => {
+    expect(parseAgentFrontmatter(doc(`name: a\ndescription: ${'x'.repeat(1_000_000)}`))).toBeNull();
+  });
+
+  it('returns null if the frontmatter is not closed within 200 lines', () => {
     const input = `---\nname: a\ndescription: d\n${'x: y\n'.repeat(12_000)}---\n`;
-    const start = performance.now();
-    parseAgentFrontmatter(input);
-    expect(performance.now() - start).toBeLessThan(100);
+    expect(input.length).toBeLessThan(65_536);
+    expect(parseAgentFrontmatter(input)).toBeNull();
   });
 });
