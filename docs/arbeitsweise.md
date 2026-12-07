@@ -13,6 +13,7 @@
 | security      | Bedrohungsmodelle, Sicherheitsreview                        | nur `docs/`                       |
 | reviewer      | Review jedes PRs                                            | nein                              |
 | devops        | Workflows, Build, Werkzeuge                                 | ja, Regeldateien nur mit Freigabe |
+| efficiency    | Token-Effizienz beraten, schlägt Issues vor                 | nein                              |
 
 ## Lebenszyklus einer Anforderung
 
@@ -28,6 +29,8 @@
 7. GitHub führt alle Pflicht-Prüfungen aus (inkl. KI-Review) und merged erst, wenn alles grün ist.
 8. Schlägt etwas fehl, beauftragt der Moderator den zuständigen Agenten mit dem Fehler
    (höchstens drei Runden, danach Bericht an Marc).
+9. Nach jedem abgeschlossenen Epic/Feature (nicht nach jedem PR) wertet der Efficiency-Berater
+   den Token-Verbrauch aus; seine Vorschläge legt der Moderator als Issues an.
 
 ## Schutzschichten
 
