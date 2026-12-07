@@ -13,6 +13,7 @@
 | security      | Bedrohungsmodelle, Sicherheitsreview                        | nur `docs/`                       |
 | reviewer      | Review jedes PRs                                            | nein                              |
 | devops        | Workflows, Build, Werkzeuge                                 | ja, Regeldateien nur mit Freigabe |
+| efficiency    | Token-Effizienz beraten, schlägt Issues vor                 | nein                              |
 
 ## Lebenszyklus einer Anforderung
 
