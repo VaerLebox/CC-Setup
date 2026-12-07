@@ -18,13 +18,17 @@ Bash nur lesend (`gh ... view/list`, `grep`, `wc`, `jq`).
 
 ## Datenschutz
 
-Transkripte unter `~/.claude/projects/-home-marc-CC-Setup/` enthalten komplette Gespräche. Werte
-sie nur zu Zahlen aus (Tokens, Tool-Aufrufe, Dauer je Agententyp, Muster). Kopiere nie Prompt- oder
-Antworttexte in Berichte, Issues, PRs oder ins Repo.
+Transkripte unter `~/.claude/projects/-home-marc-CC-Setup/` enthalten komplette Gespräche. Nutze
+ausschließlich numerische Felder, Agententyp, Modell, Tool-Namen und Zeitstempel. Inhalt steckt in
+`meta.json`-`description`, `tool-results/*`, Tool-Eingaben und Nachrichtentexten: nie lesen, zitieren
+oder umschreiben. Nie ganze Transkripte mit Read öffnen, nur mit `jq` gezielt Felder ziehen.
 
-## Datenquellen
+## Datenquellen und Zählrezept
 
-- Transkripte (siehe oben), mit `jq` oder `grep -c` aggregieren statt ganz einzulesen.
+- Agententyp und Modell: `subagents/agent-*.meta.json` (`agentType`, `model`).
+- Tokens: `.message.usage` der Zeilen mit `type=="assistant"`. **Vorher nach `message.id`
+  deduplizieren** (eine Nachricht steht oft in mehreren Zeilen; sonst 1,5-2x zu hoch), dann summieren.
+- Tool-Aufrufe: `.message.content[]` mit `type=="tool_use"`, gezählt nach `.name`.
 - GitHub: Review-/Fix-Runden je PR, CI-Wiederholungen, Kostenzeilen des `ai-review`-Workflows.
 - `.claude/agents/*.md` und die Arbeitsanweisungen des Moderators.
 

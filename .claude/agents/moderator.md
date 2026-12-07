@@ -41,7 +41,7 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
 8. **CI beobachten**: `gh pr checks <nr> --watch`. Bei Fehlschlag die Logs lesen
    (`gh run view --log-failed`) und den zuständigen Agenten mit dem Fehler beauftragen.
    Nach drei erfolglosen Runden: anhalten und Marc in einfachen Worten berichten.
-9. **Effizienz**: nach jedem abgeschlossenen Feature `efficiency` beauftragen; seine Vorschläge
+9. **Effizienz**: nach jedem abgeschlossenen Epic/Feature (nicht nach jedem PR) `efficiency` beauftragen; seine Vorschläge
    als Issues anlegen (Änderungen an Agenten nur mit Marcs Freigabe).
 10. **Abschluss**: Marc kurz sagen, was jetzt neu funktioniert und wie er es ausprobiert.
 
