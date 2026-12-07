@@ -1,6 +1,6 @@
 # 0002 – Agenten-Dashboard: lokale Web-App mit Sammeldienst in WSL
 
-- Status: vorgeschlagen (wartet auf Marcs Freigabe, siehe „Offene Fragen“)
+- Status: angenommen (2026-12-07), siehe „Entscheidungen von Marc“
 - Datum: 2026-12-07
 - Issue: #4
 
@@ -37,6 +37,7 @@ gerade jetzt?“ kommt in Phase 2, weil dafür eine geschützte Regeldatei geän
 - Repo, Node.js und `gh` laufen in WSL2 (Ubuntu). Das Dashboard soll auf Windows laufen.
 - Das Repo ist **öffentlich**: Issue- und PR-Titel können von Fremden stammen und sind als
   nicht vertrauenswürdige Eingabe zu behandeln.
+- Das Repo bleibt vorerst öffentlich (siehe „Folgen“).
 - Rahmen aus #4: nur lokal, keine Cloud, lokale Server nur auf `127.0.0.1`, kein Token im Repo
   oder im Klartext, nur lesend, neue Frameworks brauchen Marcs OK.
 
@@ -88,7 +89,8 @@ das wollen wir aus Datenschutz- und Angriffsflächen-Gründen nicht. Übernehmen
   erreichbar ([Microsoft: Networking](https://learn.microsoft.com/en-us/windows/wsl/networking));
   im Mirrored-Modus ebenso über `127.0.0.1`. Auf Marcs PC gibt es keine `.wslconfig`, also gilt
   NAT mit Localhost-Weiterleitung. Ein an `127.0.0.1` gebundener Dienst ist damit für Windows
-  erreichbar, aber nicht für das Heimnetz.
+  unter `http://127.0.0.1:<port>` erreichbar, aber nicht für das Heimnetz. (Microsoft spricht
+  von „localhost“; wir verwenden trotzdem durchgehend `127.0.0.1`, siehe Entscheidung 4.)
 - **Dateisystem:** Windows kann über `\\wsl.localhost\<Distro>\…` (früher `\\wsl$`) Dateien
   lesen. Microsoft rät von Arbeit über Betriebssystemgrenzen hinweg ab
   ([Microsoft: File systems](https://learn.microsoft.com/en-us/windows/wsl/filesystems)); der
@@ -120,26 +122,43 @@ Versionen geprüft am 2026-12-07 über die npm-Registry.
      `model`, `color` (einfacher Zeilen-Parser, keine YAML-Bibliothek; verschachtelte Felder wie
      `hooks` werden ignoriert).
    - GitHub: `gh` als Unterprozess mit festen Argumenten (`execFile`, keine Shell), z. B.
-     `gh issue list --state open --json number,title,labels,url,updatedAt` und
-     `gh pr list --state open --json number,title,headRefName,isDraft,url,updatedAt,statusCheckRollup`.
+     `gh issue list --state open --limit 200 --json number,title,labels,url,updatedAt` und
+     `gh pr list --state open --limit 200 --json number,title,headRefName,isDraft,url,updatedAt,statusCheckRollup`.
+     `--limit 200` ist Pflicht: Ohne die Option liefert `gh` nur 30 Einträge, das Dashboard
+     würde dann stillschweigend unvollständige Daten zeigen. 200 entspricht der Obergrenze, die
+     die Parser in `packages/shared` annehmen.
      Der Dienst liest **nie** `gh`-Konfigurationsdateien und gibt keine Umgebungsvariablen weiter.
    - **Zuordnung PR → Agent:** Branchname nach Repo-Konvention `<typ>/<issue>-<kurzname>` →
      Issue-Nummer → Label `agent:<name>` dieses Issues. Nicht zuordenbare PRs landen in
      „Ohne Agent“. (`closingIssuesReferences` ist in der installierten `gh`-Version 2.46.0
      nicht verfügbar.)
+   - **Mehrere `agent:`-Labels:** Ein Issue mit mehreren `agent:`-Labels erscheint bei **jedem**
+     dieser Agenten; ein PR, dessen Issue mehrere `agent:`-Labels hat, ebenso. Labels zu
+     Agenten, die es in `.claude/agents/` nicht gibt, werden ignoriert; bleibt kein bekannter
+     Agent übrig, landet der Eintrag in „Ohne Agent“.
 3. **Aktualisierung:** Der Dienst fragt GitHub höchstens alle 60 s ab und puffert das Ergebnis;
    die Oberfläche fragt `GET /api/snapshot` alle 30 s ab. Fehler einer Quelle werden im Snapshot
    gemeldet, die übrigen Daten bleiben sichtbar.
 4. **Start:** Ein Befehl `pnpm dashboard` in WSL baut bei Bedarf und startet den Dienst. Für
-   Windows gibt es eine dokumentierte Verknüpfung, die über `wsl.exe` den Dienst startet und
-   `msedge --app=http://localhost:<port>` öffnet (Edge ist auf Windows vorinstalliert).
-5. **Live-Aktivität (Phase 2, nicht im Grundgerüst):** ein kleiner, getesteter Command-Hook
+   Windows gibt es eine Desktop-Verknüpfung (kein Autostart), die über `wsl.exe` den Dienst
+   startet und `msedge --app=http://127.0.0.1:<port>` öffnet (Edge ist auf Windows
+   vorinstalliert).
+   - **Überall `127.0.0.1`, nie `localhost`:** Verknüpfung, Host-Prüfung des Dienstes und Doku
+     verwenden einheitlich `http://127.0.0.1:<port>`. `localhost` kann unter Windows zuerst auf
+     die IPv6-Adresse `::1` auflösen, der Dienst bindet aber nur an IPv4. Die Host-Prüfung
+     akzeptiert genau `127.0.0.1:<port>`.
+   - **Läuft der Dienst bereits?** Nicht nur prüfen, ob der Port belegt ist, sondern
+     `GET http://127.0.0.1:<port>/api/snapshot` abfragen und prüfen, dass die Antwort JSON mit
+     `version === DASHBOARD_SNAPSHOT_VERSION` ist. Nur dann wird das Fenster geöffnet. Antwortet
+     ein anderer Dienst auf dem Port, gibt es eine verständliche Meldung (z. B. „Port <port> ist
+     von einem anderen Programm belegt“) und es wird nichts geöffnet.
+5. **Live-Aktivität (Phase 2, nicht im Grundgerüst, zurückgestellt):** ein kleiner, getesteter Command-Hook
    für `SubagentStart`/`SubagentStop` mit `"async": true`, der **nur Metadaten** (Zeit, Event,
    `agent_type`, `agent_id`, Git-Branch des `cwd`) als eine JSON-Zeile an
    `~/.local/state/cc-setup/agent-activity.jsonl` (Rechte `0600`, Größenlimit mit Rotation)
    anhängt. Keine Prompts, kein `last_assistant_message`, keine Transkriptpfade. Erfordert
    Änderungen an `.claude/settings.json` und `.claude/hooks/` → geschützte Dateien, Marcs
-   Freigabe nötig.
+   Freigabe nötig (noch nicht erteilt, siehe „Entscheidungen von Marc“).
 
 ## Schnittstelle Sammeldienst ↔ Oberfläche (Vorschlag für `packages/shared`)
 
@@ -178,24 +197,13 @@ export interface WorkItem {
   updatedAt: string;
 }
 
-/** Phase 2: ein laufender oder kürzlich beendeter Subagent. */
-export interface AgentActivity {
-  agentId: string;
-  startedAt: string;
-  stoppedAt?: string;
-  branch?: string;
-  issueNumber?: number;
-}
-
 export interface AgentStatus {
   agent: AgentInfo;
   issues: WorkItem[];
   pullRequests: WorkItem[];
-  /** Im Grundgerüst immer leer */
-  activity: AgentActivity[];
 }
 
-export type DataSource = 'agents' | 'github' | 'activity';
+export type DataSource = 'agents' | 'github';
 
 export interface SourceError {
   source: DataSource;
@@ -223,10 +231,17 @@ Dazu reine, getestete Funktionen in `packages/shared` (keine Ein-/Ausgabe):
   validieren Typ, Größe und Format, verwerfen ungültige Einträge
 - `summarizeChecks(rollup: unknown): CheckState`
 - `issueNumberFromBranch(branch: string): number | null`
-- `buildSnapshot(input): DashboardSnapshot` – ordnet Issues/PRs den Agenten zu
+- `buildSnapshot(input): DashboardSnapshot` – ordnet Issues/PRs den Agenten zu; ein Eintrag
+  mit mehreren `agent:`-Labels erscheint bei jedem dieser Agenten
 
 Validierung erfolgt mit handgeschriebenen Typwächtern (kein neues Validierungspaket); bei
 wachsendem Protokoll kann später eine Bibliothek per eigener ADR eingeführt werden.
+
+**Spätere Erweiterung (Phase 2, nicht Teil des Grundgerüsts):** Falls Marc den
+Aktivitäts-Hook freigibt, kommt mit `DASHBOARD_SNAPSHOT_VERSION = 2` ein Typ für laufende
+bzw. kürzlich beendete Subagenten hinzu (etwa Agent-ID, Start, Ende, Branch, Issue-Nummer), ein
+Feld dafür in `AgentStatus` und die Datenquelle `'activity'` in `DataSource`. Im Grundgerüst
+gibt es diese Felder bewusst nicht (keine Abstraktionen auf Vorrat).
 
 ## Alternativen
 
@@ -256,12 +271,16 @@ wachsendem Protokoll kann später eine Bibliothek per eigener ADR eingeführt we
   Header), Ausführung von `gh` (Befehlsinjektion, Token-Leck in Fehlermeldungen), Anzeige
   fremder Texte aus dem öffentlichen Repo (XSS), Lesen lokaler Dateien (Pfade, Größen), in
   Phase 2 der Aktivitäts-Hook (geschützte Dateien, Datenschutz).
+- **Repo bleibt vorerst öffentlich:** Ein privates Repo würde im GitHub-Free-Tarif Rulesets
+  bzw. Pflicht-Checks und CodeQL verlieren. Deshalb gilt weiter: Issue- und PR-Texte können
+  von Fremden stammen und sind im Dashboard als nicht vertrauenswürdig zu behandeln (nur als
+  Text rendern, Länge begrenzen, URLs prüfen).
 - Das Dashboard funktioniert nur, solange WSL läuft; die Verknüpfung startet WSL bei Bedarf.
 - Phase 2 (Live-Aktivität) und eine mögliche Tauri-Hülle sind spätere, eigene Issues.
 
 ## Umsetzung (Grundgerüst)
 
-Reihenfolge, jeweils nach Marcs Freigabe dieser ADR:
+Reihenfolge:
 
 1. #8 – Bedrohungsmodell (security)
 2. #9 – Gemeinsame Typen und Parser in `packages/shared` (backend)
@@ -269,12 +288,12 @@ Reihenfolge, jeweils nach Marcs Freigabe dieser ADR:
 4. #11 – Oberfläche mit React + Vite (frontend)
 5. #12 – Start per Doppelklick auf Windows, README (devops; ggf. geschützte Dateien)
 
-## Offene Fragen an Marc
+## Entscheidungen von Marc (2026-12-07)
 
-1. **App-Form:** Dashboard als Edge-App-Fenster über eine Verknüpfung (empfohlen) oder als
-   installiertes Programm (Tauri, deutlich aufwendiger)? Standard: Edge-App-Fenster.
-2. **Live-Aktivität (Phase 2):** Darf ein kleiner Hook in die geschützten Regeldateien
-   (`.claude/settings.json`, `.claude/hooks/`) aufgenommen werden, der nur Start/Ende jedes
-   Agenten (ohne Inhalte) protokolliert? Standard: ja, nach dem Grundgerüst, mit eigenem Review.
-3. **Start:** Nur per Verknüpfung auf dem Desktop starten (empfohlen) oder automatisch beim
-   Windows-Start? Standard: Verknüpfung, kein Autostart.
+1. **App-Form – entschieden:** Edge-App-Fenster über eine Verknüpfung, Oberfläche mit
+   React + Vite. Ein gut durchdachtes Grundgerüst ist ausdrücklich gewünscht.
+2. **Live-Aktivität (Phase 2) – offen, zurückgestellt:** Ob ein Hook in die geschützten
+   Regeldateien (`.claude/settings.json`, `.claude/hooks/`) aufgenommen wird, ist nicht
+   entschieden. Das Grundgerüst enthält dafür nichts; Phase 2 wird erst nach Marcs
+   ausdrücklicher Freigabe als eigenes Issue geplant.
+3. **Start – entschieden:** Nur per Verknüpfung auf dem Desktop, kein Autostart.
