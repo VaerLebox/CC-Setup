@@ -13,8 +13,10 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },
+  "dependencies": {
+    "@cc-setup/shared": "workspace:*"
+  },
   "devDependencies": {
-    "@cc-setup/shared": "workspace:*",
     "@types/node": "^26.6.11"
   }
 }

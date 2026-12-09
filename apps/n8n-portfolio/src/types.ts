@@ -83,7 +83,7 @@ export interface Finding {
 
 export interface Replacement {
   path: string;
-  kind: 'email' | 'secret-header';
+  kind: 'email' | 'secret-header' | 'secret-url' | 'replacement';
 }
 
 export interface SanitizeResult {

@@ -16,6 +16,29 @@ function nodeAt(result: ReturnType<typeof sanitizeWorkflow>, index: number) {
   return node;
 }
 
+function errorMessage(input: unknown): string {
+  try {
+    sanitizeWorkflow(input);
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error('expected sanitizeWorkflow to throw');
+}
+
+/** All string values (3+ characters) of the input, recursively. */
+function stringValues(value: unknown): string[] {
+  if (typeof value === 'string') {
+    return value.length >= 3 ? [value] : [];
+  }
+  if (Array.isArray(value)) {
+    return (value as unknown[]).flatMap(stringValues);
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.values(value).flatMap(stringValues);
+  }
+  return [];
+}
+
 describe('sanitizeWorkflow – allowlists', () => {
   it('keeps only name, nodes, connections and settings.executionOrder', () => {
     const { workflow } = sanitizeWorkflow(loadRaw());
@@ -62,6 +85,7 @@ describe('sanitizeWorkflow – allowlists', () => {
       'FAKE-STATIC-DATA',
       'FAKE-INSTANCE-ID',
       'FAKECRED',
+      'FAKEEXTCRED',
       '0000000000aa',
       'FAKEPROJECT',
       'fake-corp.test',
@@ -76,6 +100,7 @@ describe('sanitizeWorkflow – allowlists', () => {
     const http = nodeAt(result, 1);
     expect('webhookId' in hook).toBe(false);
     expect('credentials' in http).toBe(false);
+    expect('extendsCredential' in http).toBe(false);
     expect('customTelemetryTags' in http).toBe(false);
     expect(http).toMatchObject({
       id: 'node-0002',
@@ -287,6 +312,10 @@ describe('sanitizeWorkflow – input handling', () => {
     ['non-finite number', { name: 'x', nodes: [], connections: { a: Number.POSITIVE_INFINITY } }],
   ])('rejects %s with an error that does not echo values', (_label, input) => {
     expect(() => sanitizeWorkflow(input)).toThrow(PortfolioInputError);
+    const message = errorMessage(input);
+    for (const value of stringValues(input)) {
+      expect(message).not.toContain(value);
+    }
   });
 
   it('defaults missing parameters to an empty object', () => {

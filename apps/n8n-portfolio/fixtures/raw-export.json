@@ -44,6 +44,7 @@
         "httpHeaderAuth": { "id": "FAKECRED01", "name": "Fake header auth" }
       },
       "customTelemetryTags": ["x"],
+      "extendsCredential": "FAKEEXTCRED",
       "parameters": {
         "url": "https://api.example.com/v1/items",
         "sendHeaders": true,

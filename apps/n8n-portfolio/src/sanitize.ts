@@ -83,13 +83,25 @@ const ON_ERROR_VALUES: readonly string[] = [
   'continueErrorOutput',
 ];
 
-/** Namen von Headern, Query-Parametern usw., deren Werte geheim sein können. */
-const SECRET_NAME = /authorization|cookie|api[-_ ]?key|token|secret|password/i;
+/**
+ * Namen von Headern, Query-Parametern usw., deren Werte geheim sein können. Geprüft wird gegen
+ * den normalisierten Namen (siehe `isSecretName`): klein, ohne `-`, `_`, `.` und Leerzeichen.
+ */
+const SECRET_NAME =
+  /auth(?!or(?!iz))|cookie|session|apikey|accesskey|secretkey|privatekey|^x?key$|token|secret|passw|pwd|signature|credential/;
 /** Objekte mit diesen Schlüsseln sind Name-zu-Wert-Tabellen (z. B. HTTP-Header). */
 const NAME_VALUE_MAP_KEYS: ReadonlySet<string> = new Set(['headers', 'qs', 'query']);
+/** Felder, die eine Name-zu-Wert-Tabelle als JSON-Text enthalten (HTTP-Request, "Using JSON"). */
+const JSON_MAP_KEYS: ReadonlySet<string> = new Set(['jsonHeaders', 'jsonQuery']);
+/** Schlüssel, die unverändert in Pfade übernommen werden; alle anderen werden maskiert. */
+const SAFE_PATH_KEY = /^[A-Za-z0-9_-]{1,64}$/;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+const WEBHOOK_PATH_PLACEHOLDER = 'YOUR_WEBHOOK_PATH';
+const URL_PLACEHOLDER_USERINFO = 'YOUR_USER:YOUR_PASSWORD';
+const URL_TOKEN = /\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s"'<>]+/gi;
 const CREDENTIAL_TYPE = /^[A-Za-z0-9_.-]{1,100}$/;
 // Längen begrenzt, damit die Suche auch bei sehr langen Texten linear bleibt (kein ReDoS).
-const EMAIL = /[A-Za-z0-9._%+-]{1,64}@([A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+)/g;
+const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@([\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63})+)/gu;
 const EXAMPLE_DOMAINS: ReadonlySet<string> = new Set(['example.com', 'example.org', 'example.net']);
 const EMAIL_PLACEHOLDER = 'user@example.com';
 
@@ -124,47 +136,136 @@ function secretPlaceholder(name: string): string {
   return `YOUR_${core === '' ? 'SECRET' : core}`;
 }
 
+/** Normalisiert Namen für den Geheimnis-Test (NFKC, unsichtbare Zeichen und Trenner entfernt). */
+function isSecretName(name: string): boolean {
+  const compact = name
+    .normalize('NFKC')
+    .replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
+    .toLowerCase()
+    .replace(/[-_.\s]/g, '');
+  return SECRET_NAME.test(compact);
+}
+
+/** Schlüssel für Pfade in Befunden: unsichere (aus der Eingabe stammende) Namen werden maskiert. */
+function pathKey(key: string, index: number): string {
+  return SAFE_PATH_KEY.test(key) ? key : `[key#${String(index)}]`;
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function cleanQueryParam(param: string): string {
+  const eq = param.indexOf('=');
+  if (eq < 0) {
+    return param;
+  }
+  const name = param.slice(0, eq);
+  const decoded = safeDecode(name);
+  return isSecretName(decoded) ? `${name}=${secretPlaceholder(decoded)}` : param;
+}
+
+/** Ersetzt Zugangsdaten (`user:pass@`) und geheime Query-Parameter in einer URL, Host bleibt. */
+function cleanUrl(token: string): string {
+  const schemeEnd = token.indexOf('://') + 3;
+  const scheme = token.slice(0, schemeEnd);
+  const rest = token.slice(schemeEnd);
+  const authorityEnd = rest.search(/[/?]/);
+  const authority = authorityEnd < 0 ? rest : rest.slice(0, authorityEnd);
+  const tail = authorityEnd < 0 ? '' : rest.slice(authorityEnd);
+  const at = authority.lastIndexOf('@');
+  const cleanAuthority =
+    at < 0 ? authority : `${URL_PLACEHOLDER_USERINFO}@${authority.slice(at + 1)}`;
+  const hash = tail.indexOf('#');
+  const beforeHash = hash < 0 ? tail : tail.slice(0, hash);
+  const fragment = hash < 0 ? '' : tail.slice(hash);
+  const question = beforeHash.indexOf('?');
+  const cleanTail =
+    question < 0
+      ? beforeHash
+      : `${beforeHash.slice(0, question + 1)}${beforeHash
+          .slice(question + 1)
+          .split('&')
+          .map(cleanQueryParam)
+          .join('&')}`;
+  return `${scheme}${cleanAuthority}${cleanTail}${fragment}`;
+}
+
+function replaceUrlSecrets(value: string, path: string, ctx: Context): string {
+  const result = value.replace(URL_TOKEN, cleanUrl);
+  if (result !== value) {
+    ctx.replacements.push({ path, kind: 'secret-url' });
+  }
+  return result;
+}
+
 function replaceEmails(value: string, path: string, ctx: Context): string {
-  const result = value.replace(EMAIL, (match: string, domain: string) => {
-    if (EXAMPLE_DOMAINS.has(domain.toLowerCase())) {
-      return match;
-    }
-    return EMAIL_PLACEHOLDER;
-  });
+  const result = value.replace(
+    EMAIL,
+    (match: string, domain: string, offset: number, whole: string) => {
+      const isUrlPlaceholder = whole.startsWith('YOUR_USER:', offset - 'YOUR_USER:'.length);
+      if (isUrlPlaceholder || EXAMPLE_DOMAINS.has(domain.toLowerCase())) {
+        return match;
+      }
+      return EMAIL_PLACEHOLDER;
+    },
+  );
   if (result !== value) {
     ctx.replacements.push({ path, kind: 'email' });
   }
   return result;
 }
 
-/** Ersetzt den Wert, falls `name` auf ein Geheimnis hindeutet; sonst bereinigt er nur E-Mails. */
+/** Bereinigt einen freien Text: URL-Zugangsdaten und geheime Query-Parameter, dann E-Mails. */
+function cleanText(value: string, path: string, ctx: Context): string {
+  return replaceEmails(replaceUrlSecrets(value, path, ctx), path, ctx);
+}
+
+/** Ersetzt den Wert (jeden Typs), falls `name` auf ein Geheimnis hindeutet; sonst bereinigt er ihn. */
 function cleanNamedValue(name: string, value: unknown, path: string, ctx: Context): unknown {
-  if (typeof value === 'string' && SECRET_NAME.test(name)) {
+  if (isSecretName(name)) {
     const placeholder = secretPlaceholder(name);
     if (value !== placeholder) {
       ctx.replacements.push({ path, kind: 'secret-header' });
     }
     return placeholder;
   }
-  return cloneValue(value, path, ctx, 0);
+  return cloneValue(value, path, ctx);
+}
+
+/**
+ * Bereinigt eine Name-zu-Wert-Tabelle, die als JSON-Text vorliegt (`jsonHeaders`, `jsonQuery`).
+ * Nicht lesbarer Text bricht ab (fail closed), da sich darin Geheimnisse verbergen könnten.
+ */
+function cleanJsonMap(text: string, path: string, ctx: Context): string {
+  const trimmed = text.trim();
+  if (trimmed === '') {
+    return text;
+  }
+  const prefix = trimmed.startsWith('=') ? '=' : '';
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed.slice(prefix.length));
+  } catch {
+    return fail(`Expected valid JSON text at ${path}.`);
+  }
+  if (!isPlainObject(parsed) || exceedsDepth(parsed, MAX_DEPTH)) {
+    return fail(`Expected a JSON object text at ${path}.`);
+  }
+  return prefix + JSON.stringify(cloneObject(parsed, path, ctx, 'headers'));
 }
 
 /**
  * Tiefe Kopie eines JSON-Werts mit Bereinigung. Verbotene Schlüssel werden nie kopiert (sie
- * werden vorher von `reportForbiddenKeys` gemeldet). Die Tiefe wird zusätzlich hier begrenzt.
+ * werden vorher von `reportForbiddenKeys` gemeldet). Die Tiefe prüft `sanitizeWorkflow` vorab.
  */
-function cloneValue(
-  value: unknown,
-  path: string,
-  ctx: Context,
-  depth: number,
-  parentKey = '',
-): unknown {
-  if (depth > MAX_DEPTH) {
-    return fail('Input exceeds the maximum nesting depth.');
-  }
+function cloneValue(value: unknown, path: string, ctx: Context, parentKey = ''): unknown {
   if (typeof value === 'string') {
-    return replaceEmails(value, path, ctx);
+    return cleanText(value, path, ctx);
   }
   if (typeof value === 'boolean' || value === null) {
     return value;
@@ -174,11 +275,11 @@ function cloneValue(
   }
   if (Array.isArray(value)) {
     return (value as unknown[]).map((item, index) =>
-      cloneValue(item, `${path}[${String(index)}]`, ctx, depth + 1),
+      cloneValue(item, `${path}[${String(index)}]`, ctx),
     );
   }
   if (isPlainObject(value)) {
-    return cloneObject(value, path, ctx, depth, parentKey);
+    return cloneObject(value, path, ctx, parentKey);
   }
   return fail(`Unsupported value type at ${path}.`);
 }
@@ -187,24 +288,25 @@ function cloneObject(
   source: JsonObject,
   path: string,
   ctx: Context,
-  depth: number,
   parentKey: string,
 ): JsonObject {
   const pairName = ownValue(source, 'name');
-  const isSecretPair = typeof pairName === 'string' && SECRET_NAME.test(pairName);
+  const isSecretPair = typeof pairName === 'string' && isSecretName(pairName);
   const isNameValueMap = NAME_VALUE_MAP_KEYS.has(parentKey);
   const target: JsonObject = {};
-  for (const [key, child] of Object.entries(source)) {
+  for (const [index, [key, child]] of Object.entries(source).entries()) {
     if (isForbiddenKey(key)) {
       continue;
     }
-    const childPath = joinPath(path, key);
+    const childPath = joinPath(path, pathKey(key, index));
     if (isSecretPair && key === 'value') {
       target[key] = cleanNamedValue(pairName, child, childPath, ctx);
     } else if (isNameValueMap) {
       target[key] = cleanNamedValue(key, child, childPath, ctx);
+    } else if (JSON_MAP_KEYS.has(key) && typeof child === 'string') {
+      target[key] = cleanJsonMap(child, childPath, ctx);
     } else {
-      target[key] = cloneValue(child, childPath, ctx, depth + 1, key);
+      target[key] = cloneValue(child, childPath, ctx, key);
     }
   }
   return target;
@@ -221,8 +323,8 @@ function reportForbiddenKeys(root: unknown, ctx: Context): void {
         stack.push({ value: child, path: `${path}[${String(index)}]` });
       });
     } else if (typeof value === 'object' && value !== null) {
-      for (const [key, child] of Object.entries(value as JsonObject)) {
-        const childPath = joinPath(path, key);
+      for (const [index, [key, child]] of Object.entries(value as JsonObject).entries()) {
+        const childPath = joinPath(path, pathKey(key, index));
         if (isForbiddenKey(key)) {
           found.push({ kind: 'unknown-field', path: childPath, excerpt: mask(key) });
         }
@@ -240,9 +342,9 @@ function reportUnknownFields(
   prefix: string,
   ctx: Context,
 ): void {
-  for (const key of Object.keys(source)) {
+  for (const [index, key] of Object.keys(source).entries()) {
     if (!kept.has(key) && !removed.has(key) && !isForbiddenKey(key)) {
-      addFinding(ctx, 'unknown-field', joinPath(prefix, key), key);
+      addFinding(ctx, 'unknown-field', joinPath(prefix, pathKey(key, index)), key);
     }
   }
 }
@@ -274,14 +376,15 @@ function collectCredentialTypes(
   if (!isPlainObject(credentials)) {
     return fail(`Expected an object at ${joinPath(path, 'credentials')}.`);
   }
-  for (const type of Object.keys(credentials)) {
+  for (const [index, type] of Object.keys(credentials).entries()) {
     if (isForbiddenKey(type)) {
       continue;
     }
     if (CREDENTIAL_TYPE.test(type)) {
       credentialTypes.add(type);
     } else {
-      addFinding(ctx, 'unknown-field', joinPath(joinPath(path, 'credentials'), type), type);
+      const typePath = joinPath(joinPath(path, 'credentials'), pathKey(type, index));
+      addFinding(ctx, 'unknown-field', typePath, type);
     }
   }
 }
@@ -311,6 +414,41 @@ function readOptionalFields(source: JsonObject, node: SanitizedNode, path: strin
   }
 }
 
+/** Der Webhook-Pfad ist bei ungeschützten Webhooks das Geheimnis: UUID oder entfernte webhookId. */
+function replaceWebhookPath(
+  node: SanitizedNode,
+  webhookId: unknown,
+  path: string,
+  ctx: Context,
+): void {
+  const webhookPath = node.parameters.path;
+  if (typeof webhookPath !== 'string') {
+    return;
+  }
+  const isRemovedId =
+    typeof webhookId === 'string' && webhookId !== '' && webhookPath === webhookId;
+  if (isRemovedId || UUID.test(webhookPath)) {
+    node.parameters.path = WEBHOOK_PATH_PLACEHOLDER;
+    ctx.replacements.push({
+      path: joinPath(joinPath(path, 'parameters'), 'path'),
+      kind: 'replacement',
+    });
+  }
+}
+
+/** Bereinigt auch die Schlüssel (Knotennamen), damit sie zu den bereinigten Knoten passen. */
+function sanitizeConnections(raw: JsonObject, ctx: Context): JsonObject {
+  const target: JsonObject = {};
+  for (const [index, [key, child]] of Object.entries(raw).entries()) {
+    if (isForbiddenKey(key)) {
+      continue;
+    }
+    const path = joinPath('connections', pathKey(key, index));
+    target[cleanText(key, path, ctx)] = cloneValue(child, path, ctx);
+  }
+  return target;
+}
+
 function sanitizeNode(
   raw: unknown,
   index: number,
@@ -333,17 +471,18 @@ function sanitizeNode(
     return fail(`Expected an object at ${joinPath(path, 'parameters')}.`);
   }
   const node: SanitizedNode = {
-    id: requireString(raw, 'id', path),
-    name: requireString(raw, 'name', path),
-    type: requireString(raw, 'type', path),
+    id: cleanText(requireString(raw, 'id', path), joinPath(path, 'id'), ctx),
+    name: cleanText(requireString(raw, 'name', path), joinPath(path, 'name'), ctx),
+    type: cleanText(requireString(raw, 'type', path), joinPath(path, 'type'), ctx),
     typeVersion,
     position: readPosition(raw, path),
-    parameters: cloneObject(rawParameters, joinPath(path, 'parameters'), ctx, 0, 'parameters'),
+    parameters: cloneObject(rawParameters, joinPath(path, 'parameters'), ctx, 'parameters'),
   };
+  replaceWebhookPath(node, ownValue(raw, 'webhookId'), path, ctx);
   readOptionalFields(raw, node, path);
   const notes = ownValue(raw, 'notes');
   if (typeof notes === 'string') {
-    node.notes = replaceEmails(notes, joinPath(path, 'notes'), ctx);
+    node.notes = cleanText(notes, joinPath(path, 'notes'), ctx);
   } else if (notes !== undefined) {
     fail(`Expected a string at ${joinPath(path, 'notes')}.`);
   }
@@ -402,11 +541,11 @@ export function sanitizeWorkflow(raw: unknown): SanitizeResult {
 
   const credentialTypes = new Set<string>();
   const workflow: SanitizedWorkflow = {
-    name,
+    name: cleanText(name, 'name', ctx),
     nodes: (nodes as unknown[]).map((node, index) =>
       sanitizeNode(node, index, credentialTypes, ctx),
     ),
-    connections: cloneObject(connections, 'connections', ctx, 0, 'connections'),
+    connections: sanitizeConnections(connections, ctx),
     settings: sanitizeSettings(ownValue(raw, 'settings'), ctx),
   };
   return {

@@ -40,10 +40,11 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(vite@8.4.1(@types/node@26.6.11))
 
   apps/n8n-portfolio:
-    devDependencies:
+    dependencies:
       '@cc-setup/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+    devDependencies:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
