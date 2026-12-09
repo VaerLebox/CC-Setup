@@ -44,7 +44,11 @@ function writeArtifact(files: Record<string, string>): void {
   }
 }
 
-const GOOD = { 'index.html': '<p>hi</p>', 'style.css': 'p{}', 'workflows/a/workflow.json': '{}' };
+const CSP_META =
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; ` +
+  `style-src 'self'; base-uri 'none'; form-action 'none'">`;
+const PAGE = `<!doctype html><head>${CSP_META}</head><body><p>hi</p></body>`;
+const GOOD = { 'index.html': PAGE, 'style.css': 'p{}', 'workflows/a/workflow.json': '{}' };
 
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-test-'));
@@ -141,6 +145,11 @@ describe('assemble-release artifact checks (artifact is data only)', () => {
     expectRejected('.git');
   });
 
+  it('rejects anything under .git', () => {
+    writeArtifact({ ...GOOD, '.git/config.json': '{}' });
+    expectRejected('.git');
+  });
+
   it('rejects path segments with unusual characters', () => {
     writeArtifact({ ...GOOD, 'a b.html': '<p>x</p>' });
     expectRejected('path not allowed');
@@ -149,8 +158,41 @@ describe('assemble-release artifact checks (artifact is data only)', () => {
   it('rejects script elements in html and svg', () => {
     writeArtifact({ ...GOOD, 'x.svg': '<svg><SCRIPT>1</SCRIPT></svg>' });
     expectRejected('script element');
-    writeArtifact({ ...GOOD, 'index.html': '<script src=x></script>' });
+    writeArtifact({ ...GOOD, 'index.html': `${PAGE}<script src=x></script>` });
     expectRejected('script element');
+  });
+
+  it.each([
+    ['<a onclick="x()">a</a>', 'event handler attribute'],
+    ['<svg onload=x></svg>', 'event handler attribute'],
+    ['<a href="javascript:x()">a</a>', 'javascript: URL'],
+    ['<img src="data:image/png;base64,AA">', 'data: URL'],
+    ['<p style="background:url(data:x)">a</p>', 'data: URL'],
+    ['<svg><foreignObject></foreignObject></svg>', 'foreignObject'],
+  ])('rejects forbidden markup %s', (snippet, label) => {
+    writeArtifact({ ...GOOD, 'index.html': `${PAGE}${snippet}` });
+    expectRejected(label);
+    writeArtifact({ ...GOOD, 'x.svg': snippet });
+    expectRejected(label);
+  });
+
+  it('rejects an html page without the Content-Security-Policy line', () => {
+    writeArtifact({ ...GOOD, 'index.html': '<p>hi</p>' });
+    expectRejected('Content-Security-Policy');
+    writeArtifact({ ...GOOD, 'other.html': '<p>no csp</p>' });
+    expectRejected('Content-Security-Policy');
+  });
+
+  it('shows the full git error output when the push is rejected', () => {
+    fs.writeFileSync(
+      path.join(remote, 'hooks', 'pre-receive'),
+      '#!/bin/sh\necho "rejected-by-test-hook: first line"\necho "second line of reason"\nexit 1\n',
+      { mode: 0o755 },
+    );
+    const { code, out } = runScript('2.0.0');
+    expect(code).toBe(1);
+    expect(out).toContain('rejected-by-test-hook');
+    expect(out).toContain('second line of reason');
   });
 
   it('rejects an artifact larger than 20 MB', () => {

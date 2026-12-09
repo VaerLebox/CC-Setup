@@ -301,10 +301,13 @@ Abnahme: Eine bereinigte Datei lässt sich in n8n über „Import from File“ w
    - Job `build` (`permissions: contents: read`): öffentliches CC-Setup am Tag
      `portfolio-vX.Y.Z` auschecken (`persist-credentials: false`); prüfen, dass der Tag-Commit
      in `main` enthalten ist und `portfolio.json` dieselbe Version hat; `pnpm install
---frozen-lockfile`, `check`, `build`, `check` auf der Ausgabe; `dist/showcase/` als
-     Artefakt hochladen.
+--frozen-lockfile`, `check`, `build`; `build` prüft seine Ausgabe selbst (`verifyOutput`:
+     verbotene Konstrukte, Adress-Allowlist, Textprüfungen); `dist/showcase/` als Artefakt
+     hochladen.
    - Job `publish` (`needs: build`, `permissions: contents: write`, **kein** `pnpm install`):
-     Artefakt laden, eigenes Repo auschecken, Abbruch wenn Tag `vX.Y.Z` schon existiert, alles
+     Artefakt laden, mit der eigenen Publish-Sperre prüfen (Dateityp-Liste, Größe, dieselbe
+     Sperrliste verbotener Konstrukte wie `verifyOutput`, Content-Security-Policy-Zeile in jeder
+     HTML-Seite), eigenes Repo auschecken, Abbruch wenn Tag `vX.Y.Z` schon existiert, alles
      außer `.git/` und `.github/` durch das Artefakt ersetzen, **ein Commit** `release: vX.Y.Z`
      (Quell-Commit von CC-Setup in der Nachricht) als `github-actions[bot]`, Tag `vX.Y.Z`,
      normaler Push mit dem eigenen `GITHUB_TOKEN` (kein Force). Die Commit-Logik ist ein

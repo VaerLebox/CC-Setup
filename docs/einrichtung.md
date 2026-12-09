@@ -160,12 +160,12 @@ Im Repo `n8n-automation-portfolio` als du selbst, unter **Settings**:
    1. `main nicht löschen` (Branch): Target branches → **Include default branch**. **Keine**
       Bypass-Einträge. Haken bei **Restrict deletions** und **Block force pushes**.
    2. `Tags v* nicht löschen` (Tag): Target tags → **Include by pattern** → `v*`. **Keine**
-      Bypass-Einträge. Haken bei **Restrict deletions** und **Block force pushes**.
+      Bypass-Einträge. Haken bei **Restrict deletions**, **Block force pushes** und **Restrict updates**.
    3. `main nur Actions und Marc` (Branch): Target **Include default branch**. Bypass list:
       **GitHub Actions** (App) und **dein Konto** hinzufügen, jeweils „Always allow“. Haken bei
       **Restrict updates**.
-   4. `Tags v* nur Actions und Marc` (Tag): Target `v*`. Bypass wie bei 3. Haken bei **Restrict
-      creations** und **Restrict updates**.
+   4. `Tags v* nur Actions und Marc` (Tag): Target `v*`. Bypass wie bei 3. Haken nur bei **Restrict
+      creations**.
 5. **Pages**: Settings → Pages → Source **Deploy from a branch**, Branch `main`, Ordner `/ (root)`,
    Save.
 
@@ -201,5 +201,8 @@ auch löschen und Force-Push machen. So darf er es nie.
 5. Bricht ein Lauf ab, steht der Grund im Log (z. B. „Tag commit is not part of main“ oder
    „tag v1.0.0 already exists“). Es wurde dann nichts veröffentlicht. Dem Moderator die
    Fehlermeldung geben, keine Schlüssel.
-6. Zurücknehmen: den Release-Commit im Browser per **Revert** rückgängig machen oder in den
-   Settings → Pages die Veröffentlichung abschalten.
+6. Zurücknehmen: Der Browser bietet „Revert“ nur für Pull Requests an, nicht für diesen
+   direkten Commit. Am einfachsten: in den Settings → Pages die Veröffentlichung abschalten
+   (die Seite ist dann sofort offline). Soll die Seite wieder auf einen alten Stand, den
+   Moderator bitten, einen neuen Release mit der letzten guten Version zu veröffentlichen.
+   Alte Tags und Commits werden nie verändert oder gelöscht.

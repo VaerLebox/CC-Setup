@@ -18,6 +18,19 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SHA = /^[0-9a-f]{40}$/;
 const PROTECTED_TOP_LEVEL = new Set(['.git', '.github']);
 
+// Mirror of FORBIDDEN_MARKUP (src/build.ts) and CONTENT_SECURITY_POLICY (src/render-site.ts).
+// This script runs standalone (no imports), so the lists are duplicated.
+const FORBIDDEN_MARKUP = [
+  [/<script/i, 'script element'],
+  [/\son[a-z]+\s*=/i, 'event handler attribute'],
+  [/javascript:/i, 'javascript: URL'],
+  [/=\s*["']?\s*data:|url\(\s*["']?data:/i, 'data: URL'],
+  [/foreignobject/i, 'foreignObject'],
+];
+const CSP_META =
+  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; ` +
+  `style-src 'self'; base-uri 'none'; form-action 'none'">`;
+
 export class ReleaseError extends Error {}
 
 function fail(message) {
@@ -54,8 +67,12 @@ export function collectArtifactFiles(artifactDir) {
       total += stat.size;
       if (total > MAX_TOTAL_BYTES) fail('artifact is larger than 20 MB');
       if (/\.(html|svg)$/.test(entry)) {
-        if (/<script/i.test(fs.readFileSync(path.join(artifactDir, rel), 'utf8'))) {
-          fail(`artifact contains a script element: ${rel}`);
+        const content = fs.readFileSync(path.join(artifactDir, rel), 'utf8');
+        for (const [pattern, label] of FORBIDDEN_MARKUP) {
+          if (pattern.test(content)) fail(`artifact contains ${label}: ${rel}`);
+        }
+        if (entry.endsWith('.html') && !content.includes(CSP_META)) {
+          fail(`artifact page lacks the Content-Security-Policy line: ${rel}`);
         }
       }
       files.push(rel);
@@ -148,7 +165,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     assembleRelease(parseArgs(process.argv.slice(2)));
     process.stdout.write('release committed and pushed\n');
   } catch (error) {
-    const message = error instanceof Error ? error.message.split('\n')[0] : 'unexpected error';
+    const message = error instanceof Error ? error.message : 'unexpected error';
     process.stderr.write(`publish aborted: ${message}\n`);
     process.exitCode = 1;
   }

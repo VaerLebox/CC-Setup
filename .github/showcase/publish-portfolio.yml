@@ -99,7 +99,7 @@ jobs:
         run: pnpm --filter @cc-setup/n8n-portfolio run build
 
       # Der Build prüft seine Ausgabe selbst (verifyOutput); der Job publish prüft sie
-      # noch einmal (Dateityp-Liste, kein <script, Größe) und gilt als letzte Sperre.
+      # noch einmal (Dateityp-Liste, verbotene Konstrukte, CSP-Zeile, Größe) als letzte Sperre.
       - name: Upload showcase
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
