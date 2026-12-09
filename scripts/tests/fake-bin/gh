@@ -35,6 +35,7 @@ case "$1 ${2:-}" in
     echo "github.com"
     echo "  ✓ Logged in to github.com account $(login_for_token "$(cat "$FAKE_STATE/token")")"
     [ -z "${FAKE_SECOND_ACCOUNT:-}" ] || echo "  ✓ Logged in to github.com account second"
+    [ -z "${FAKE_SCOPES:-}" ] || echo "  - Token scopes: $FAKE_SCOPES"
     ;;
   "api user")
     token="${GH_TOKEN:-}"
