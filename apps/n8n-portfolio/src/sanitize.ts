@@ -7,6 +7,7 @@ import {
   ownValue,
   type JsonObject,
 } from './guards.js';
+import { mask } from './scan.js';
 import type {
   Finding,
   FindingKind,
@@ -38,7 +39,7 @@ const REMOVED_WORKFLOW_FIELDS: ReadonlySet<string> = new Set([
   'shared',
   'nodeGroups',
 ]);
-const KEPT_WORKFLOW_FIELDS: ReadonlySet<string> = new Set([
+export const KEPT_WORKFLOW_FIELDS: ReadonlySet<string> = new Set([
   'name',
   'nodes',
   'connections',
@@ -50,7 +51,7 @@ const REMOVED_NODE_FIELDS: ReadonlySet<string> = new Set([
   'extendsCredential',
   'customTelemetryTags',
 ]);
-const KEPT_NODE_FIELDS: ReadonlySet<string> = new Set([
+export const KEPT_NODE_FIELDS: ReadonlySet<string> = new Set([
   'id',
   'name',
   'type',
@@ -68,7 +69,7 @@ const KEPT_NODE_FIELDS: ReadonlySet<string> = new Set([
   'onError',
   'continueOnFail',
 ]);
-const BOOLEAN_NODE_FIELDS = [
+export const BOOLEAN_NODE_FIELDS = [
   'disabled',
   'notesInFlow',
   'retryOnFail',
@@ -76,8 +77,8 @@ const BOOLEAN_NODE_FIELDS = [
   'executeOnce',
   'continueOnFail',
 ] as const;
-const NUMBER_NODE_FIELDS = ['maxTries', 'waitBetweenTries'] as const;
-const ON_ERROR_VALUES: readonly string[] = [
+export const NUMBER_NODE_FIELDS = ['maxTries', 'waitBetweenTries'] as const;
+export const ON_ERROR_VALUES: readonly string[] = [
   'stopWorkflow',
   'continueRegularOutput',
   'continueErrorOutput',
@@ -110,16 +111,11 @@ interface Context {
   findings: Finding[];
 }
 
-/** Maskierte Darstellung für Befunde: erste 4 Zeichen + Länge. */
-function mask(value: string): string {
-  return `${value.slice(0, 4)}…(${String(value.length)})`;
-}
-
 function addFinding(ctx: Context, kind: FindingKind, path: string, value: string): void {
   ctx.findings.push({ kind, path, excerpt: mask(value) });
 }
 
-function joinPath(parent: string, key: string): string {
+export function joinPath(parent: string, key: string): string {
   return parent === '' ? key : `${parent}.${key}`;
 }
 
@@ -147,7 +143,7 @@ function isSecretName(name: string): boolean {
 }
 
 /** Schlüssel für Pfade in Befunden: unsichere (aus der Eingabe stammende) Namen werden maskiert. */
-function pathKey(key: string, index: number): string {
+export function pathKey(key: string, index: number): string {
   return SAFE_PATH_KEY.test(key) ? key : `[key#${String(index)}]`;
 }
 

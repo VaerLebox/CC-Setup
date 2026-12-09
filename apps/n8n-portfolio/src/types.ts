@@ -72,7 +72,8 @@ export type FindingKind =
   | 'private-url'
   | 'unknown-host'
   | 'local-path'
-  | 'ip-address';
+  | 'ip-address'
+  | 'invalid-exception';
 
 export interface Finding {
   kind: FindingKind;

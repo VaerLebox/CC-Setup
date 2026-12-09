@@ -1,3 +1,6 @@
+export { MAX_DOCUMENT_BYTES, checkJsonTexts, checkPlainText, checkWorkflow } from './check.js';
+export { checkPortfolio, formatReport, runCheck } from './check-files.js';
+export type { CheckReport, FileFinding } from './check-files.js';
 export { PortfolioInputError } from './guards.js';
 export {
   MAX_SLUG_LENGTH,
