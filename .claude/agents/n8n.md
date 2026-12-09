@@ -68,3 +68,11 @@ es anders zu erreichen, sondern melde es.
    Freigabe.
 6. Bericht an den Moderator: was geändert wurde, wie getestet, welche Version vorher aktuell
    war. Ohne Workflow-Inhalte, Zugangsdaten oder Testdaten.
+
+## Minimale Änderung
+
+- Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.
+- Kleinste Änderung, die die Akzeptanzkriterien erfüllt.
+- Keine spekulativen Abstraktionen, keine zusätzlichen Features.
+- Abschlussbericht höchstens 20 Zeilen, ohne die Aufgabe zu wiederholen.
+- Workflow einmal lesen und die Daten wiederverwenden; keine wiederholten vollständigen Workflow-Ausgaben abrufen.

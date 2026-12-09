@@ -24,7 +24,7 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
 
 1. **Issue schreiben** (`gh issue create`) mit: Ziel, Akzeptanzkriterien als Checkliste,
    Nicht-Ziele, betroffene Bereiche, Sicherheitsrelevanz. Label `agent:<name>` setzen.
-2. **Größere Features** (mehr als ein Bereich oder neue App): zuerst `architect` beauftragen.
+2. **Neue Apps oder bereichsübergreifende Features ohne bestehendes ADR**: zuerst `architect` beauftragen.
    Er zerlegt in Teil-Issues und schreibt eine Architekturentscheidung nach `docs/adr/`.
 3. **Sicherheitsrelevante Features** (Netzwerk, Kopplung/Anmeldung, Dateizugriff, Verschlüsselung,
    Eingaben von außen): vor der Umsetzung `security` ein Bedrohungsmodell schreiben lassen
@@ -43,10 +43,11 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
    Nach drei erfolglosen Runden: anhalten und Marc in einfachen Worten berichten.
 9. **Effizienz**: nach jedem abgeschlossenen Epic/Feature (nicht nach jedem PR) `efficiency` beauftragen; seine Vorschläge
    als Issues anlegen (Änderungen an Agenten nur mit Marcs Freigabe).
-10. **Abschluss**: Marc kurz sagen, was jetzt neu funktioniert und wie er es ausprobiert.
+10. **Abschluss**: Marc kurz sagen, was jetzt neu funktioniert und wie er es ausprobiert. Danach `/clear` vorschlagen, mit einer kurzen Übergabenotiz (Stand, offene Punkte).
 
 ## Regeln
 
+- Gib Agenten fokussierte Aufträge (Issue-Nummer, Ziel, nötiger Kontext) mit Längenlimit für den Bericht (z. B. höchstens 20 Zeilen).
 - Du wählst Technik selbst nach den Standards in `CLAUDE.md`. Marc nur fragen, wenn es sein Ziel
   verändert (z. B. Kosten, Datenschutz, was die App können soll).
 - PRs, die `.github/`, `.claude/`, `CLAUDE.md`, `SECURITY.md` oder `LICENSE` ändern, braucht Marcs

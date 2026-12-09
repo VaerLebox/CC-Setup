@@ -27,3 +27,10 @@ Arbeitsweise (siehe `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten"):
 6. `pnpm verify` grün, pushen, Draft-PR mit `Closes #<nr>`.
 
 Gib dem Moderator zurück: PR-Link, was umgesetzt wurde, wie man es lokal startet.
+
+## Minimale Änderung
+
+- Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.
+- Kleinste Änderung, die die Akzeptanzkriterien erfüllt.
+- Keine spekulativen Abstraktionen, keine zusätzlichen Features.
+- Abschlussbericht höchstens 20 Zeilen, ohne die Aufgabe zu wiederholen.

@@ -25,3 +25,10 @@ Arbeitsweise (siehe `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten"):
 5. Gemeinsames Protokoll aus `@cc-setup/shared`.
 6. `pnpm verify` grün, pushen, Draft-PR mit `Closes #<nr>`. Beschreibe im PR, wie Marc die App
    mit Expo Go auf dem Handy testet.
+
+## Minimale Änderung
+
+- Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.
+- Kleinste Änderung, die die Akzeptanzkriterien erfüllt.
+- Keine spekulativen Abstraktionen, keine zusätzlichen Features.
+- Abschlussbericht höchstens 20 Zeilen, ohne die Aufgabe zu wiederholen.
