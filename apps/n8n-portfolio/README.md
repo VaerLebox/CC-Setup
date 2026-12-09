@@ -48,3 +48,15 @@ Die Prüfung ist ein Netz, kein Beweis. Nur das Review erkennt:
    gepushter Branch ist sofort öffentlich; Löschen aus Git allein reicht nicht.
 2. **Dann Marc informieren** (Moderator), damit er Branch, Pull Request und Verlauf bereinigt.
 3. Erst danach den Inhalt entfernen und die Ursache beheben (Test oder Prüfregel ergänzen).
+
+## Schaufenster bauen (`build`, `demo`)
+
+- `pnpm --filter @cc-setup/n8n-portfolio build`: prüft das echte Portfolio (Check aus #36) und
+  schreibt die statische Seite nach `dist/showcase/`. Bei jedem Befund bricht der Bau ab. Die
+  Ausgabe wird zusätzlich auf verbotene Konstrukte, fremde Adressen und Geheimnisse geprüft,
+  auch auf dem Klartext hinter dem Escaping.
+- `pnpm --filter @cc-setup/n8n-portfolio demo`: dasselbe mit den synthetischen Daten aus
+  `fixtures/demo`, zum Ausprobieren (gleiche Ausgabe nach `dist/showcase/`).
+
+Die Seite lädt keine Skripte; die Content-Security-Policy ist
+`default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'`.
