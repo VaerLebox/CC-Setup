@@ -7,13 +7,14 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node dist/build-site.js",
     "check": "tsc -p tsconfig.build.json && node dist/cli.js",
     "pull": "tsc -p tsconfig.build.json && node dist/pull-cli.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "demo": "tsc -p tsconfig.build.json && node dist/build-site.js fixtures/demo"
   },
   "dependencies": {
     "@cc-setup/shared": "workspace:*"
