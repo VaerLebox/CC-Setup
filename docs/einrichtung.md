@@ -51,9 +51,9 @@ Das Skript setzt (Vorlage für den Branch-Schutz: `.github/rulesets/main.json`):
 - Pflicht-Prüfungen: `ci-ok`, `security-ok`, `ai-review`, `pr-title`, keine neuen CodeQL-Funde
   ab Schweregrad "hoch"
 - Änderungen an Regeldateien brauchen deine Freigabe. Am Schutz vorbei mergen darfst nur du
-  persönlich (Bypass für dein Konto; lehnt GitHub das ab, nimmt das Skript die Rolle Admin).
-  Die letzte Änderung eines PR muss von jemand anderem freigegeben werden als dem, der sie
-  gepusht hat.
+  persönlich (Bypass für dein Konto; lehnt GitHub das ab, nimmt das Skript die Rolle Admin
+  und warnt deutlich). Neue Pushes entwerten eine bereits erteilte Freigabe
+  (`dismiss_stale_reviews_on_push`).
 - `ai-review` ist bei Entwürfen **absichtlich rot**: Entwürfe werden nicht geprüft, und ein
   übersprungener Pflicht-Check würde auf GitHub als bestanden zählen. Sobald du den PR auf
   "Ready for review" setzt, startet ein neuer Lauf, der entscheidet. Dependabot-PRs bekommen
