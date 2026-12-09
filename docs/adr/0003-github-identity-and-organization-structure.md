@@ -121,24 +121,23 @@ Einstellungen (Marc, einmalig):
 ### 3. Token des Bots
 
 - Fine-grained Token, Besitzer `<werkstatt-org>`, nur Repo CC-Setup, Laufzeit 90 Tage.
-- Rechte: Contents R/W, Pull requests R/W, Issues R/W, Workflows R/W (für Änderungen an
-  `.github/workflows/`, die ohnehin Marcs Code-Owner-Freigabe brauchen), Actions R,
-  Commit statuses R, Metadata R. **Keine** Rechte für Administration, Secrets, Environments,
-  Deployments, Pages, Webhooks.
-- **Offener Punkt „Workflows R/W“ (bewertet in #25):** Damit kann der Bot Branches mit
+- Rechte: Contents R/W, Pull requests R/W, Issues R/W, Actions R, Commit statuses R,
+  Metadata R. **Workflows: kein Zugriff.** **Keine** Rechte für Administration, Secrets,
+  Environments, Deployments, Pages, Webhooks.
+- **Entschieden (in #25): kein Recht „Workflows“.** Mit diesem Recht könnte der Bot Branches mit
   geänderten Workflow-Dateien pushen. Bei `pull_request` aus demselben Repo laufen diese
   geänderten Workflows **vor** jedem Review und mit den Repo-Geheimnissen (heute
-  `CLAUDE_CODE_OAUTH_TOKEN`). Die Code-Owner-Freigabe schützt nur den Merge, nicht diesen
-  Lauf. #25 entscheidet zwischen: Recht weglassen (Workflow-Änderungen pusht dann Marc, ein
-  Agent liefert sie als Patch), Geheimnisse nur in Environments mit Pflicht-Freigabe, oder
-  Restrisiko bewusst akzeptieren.
+  `CLAUDE_CODE_OAUTH_TOKEN`); die Code-Owner-Freigabe schützt nur den Merge, nicht diesen Lauf.
+  Ohne das Recht lehnt GitHub solche Pushes ab. Änderungen unter `.github/workflows/` pusht
+  Marc, ein Agent liefert sie als Patch. Begründung und Alternativen:
+  [Bedrohungsmodell GitHub-Identität, G-T1/G-E4](../threat-models/github-identity.md#bewertung-token-recht-workflows-rw).
 - Gespeichert nur lokal in WSL über `gh auth login --with-token` (ohne Schlüsselbund landet er in
   `~/.config/gh/hosts.yml`, Rechte `0600`). Nie im Repo, nie in `.env` des Repos.
 - **Rückfallregel Checks:** Liefert `gh pr checks` bzw. `statusCheckRollup` mit dem Token
   „Resource not accessible“, dann (1) beobachten Moderator und Dashboard den Prüfstand über die
   Actions-API (`gh run list` / `gh run watch`, Recht „Actions: read“); das Mergen entscheidet
-  ohnehin GitHub per Auto-Merge. (2) Reicht das nicht, Classic Token mit genau `public_repo`,
-  `workflow`, `read:org`; der Bot hat nur Zugriff auf CC-Setup, die Reichweite bleibt also gleich.
+  ohnehin GitHub per Auto-Merge. (2) Reicht das nicht, Classic Token mit genau `public_repo` und
+  `read:org`, **ohne** `workflow` (G-E4); der Bot hat nur Zugriff auf CC-Setup, die Reichweite bleibt also gleich.
   (3) Langfristig Option (d).
 
 ### 4. Lokale Anmeldung (WSL)
