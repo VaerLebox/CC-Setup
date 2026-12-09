@@ -146,3 +146,29 @@ describe('N3: more detections', () => {
     expect(kinds({ a: '^\\\\w\\\\s+$ at 12:30:45 and std::vector' })).toEqual([]);
   });
 });
+
+describe('round 2 review fixes', () => {
+  const path = 'nodes[0].parameters.a';
+
+  it.each([
+    'https://partner-api.de/x?mail=marc.real@gmx.de',
+    'https://partner-api.de/x?ip=10.0.0.5',
+    'https://partner-api.de/x?p=C:\\Users\\marc\\secret.txt',
+    'https://partner-api.de/x?h=fe80::1',
+  ])('does not release findings nested in an excepted URL: %s', (value) => {
+    const meta = makeMeta([{ path, value, reason: 'partner api' }]);
+    expect(kinds({ a: value }, meta)).toContain('invalid-exception');
+  });
+
+  it('flags a private URL nested in an unknown-host URL', () => {
+    const value = 'https://partner-api.de/x?u=https://marc.duckdns.org/hook';
+    expect(kinds({ a: value })).toContain('private-url');
+    const meta = makeMeta([{ path, value, reason: 'x' }]);
+    expect(kinds({ a: value }, meta)).toContain('invalid-exception');
+  });
+
+  it('flags lowercase basic auth but not prose', () => {
+    expect(kinds({ a: 'basic YWRtaW46c2VjcmV0cGFzcw==' })).toContain('secret-pattern');
+    expect(kinds({ a: 'basic configuration of the node' })).toEqual([]);
+  });
+});

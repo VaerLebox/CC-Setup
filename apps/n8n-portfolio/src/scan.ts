@@ -32,8 +32,8 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\bapi\.telegram\.org\/bot[A-Za-z0-9:_-]{8,}/gi,
 ];
 const BEARER = /\bBearer\s+([A-Za-z0-9._~+/=-]{8,})/gi;
-/** `Basic <base64>`: nur Groß-/Kleinschreibung "Basic", damit normale Sätze selten treffen. */
-const BASIC = /\bBasic\s+([A-Za-z0-9+/]{8,}={0,2})/g;
+/** `Basic <base64>` in beliebiger Schreibweise; normale Sätze fängt BASE64_SHAPE ab. */
+const BASIC = /\bBasic\s+([A-Za-z0-9+/]{8,}={0,2})/gi;
 /** Base64 enthält fast immer Ziffern, Sonderzeichen oder Großbuchstaben mitten im Wort. */
 const BASE64_SHAPE = /[0-9+/=]|.[A-Z]/;
 /** Unsichtbare Formatzeichen (z. B. Zero-Width-Space), mit denen sich Muster zerteilen ließen. */
@@ -272,9 +272,13 @@ function classifyUrl(token: string): FindingKind | undefined {
 
 function scanUrls(text: string, hits: Hit[]): void {
   for (const match of text.matchAll(URL_TOKEN)) {
-    const kind = classifyUrl(match[0]);
-    if (kind !== undefined) {
-      hits.push({ kind, value: match[0] });
+    // Jedes `://` einzeln prüfen, damit eine verschachtelte URL nicht hinter dem äußeren Host verschwindet.
+    for (const start of match[0].matchAll(SCHEME_START)) {
+      const token = match[0].slice(start.index);
+      const kind = classifyUrl(token);
+      if (kind !== undefined) {
+        hits.push({ kind, value: token });
+      }
     }
   }
   for (const match of text.matchAll(LOCALHOST_WORD)) {

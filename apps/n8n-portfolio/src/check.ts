@@ -162,22 +162,16 @@ function checkStructure(workflow: unknown): Finding[] {
   return out;
 }
 
-/** Zählt Treffer, die nicht Teil eines größeren Treffers sind, einmal pro Wert. */
-function distinctOuterHits(hits: readonly Hit[]): number {
-  const outer = hits.filter(
-    (hit) =>
-      !hits.some(
-        (other) => other.value.length > hit.value.length && other.value.includes(hit.value),
-      ),
-  );
-  return new Set(outer.map((hit) => hit.value)).size;
+/** Zählt verschiedene Trefferwerte, auch solche innerhalb eines längeren Treffers. */
+function distinctHits(hits: readonly Hit[]): number {
+  return new Set(hits.map((hit) => hit.value)).size;
 }
 
 /** Eine Ausnahme ist nur gültig bei kurzem String, genau einem Treffer und freigebbarer Art. */
 function isValidException(text: string, hits: readonly Hit[]): boolean {
   return (
     text.length <= MAX_EXCEPTION_LENGTH &&
-    distinctOuterHits(hits) === 1 &&
+    distinctHits(hits) === 1 &&
     hits.every((hit) => ALLOWABLE_KINDS.has(hit.kind))
   );
 }
