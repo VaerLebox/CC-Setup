@@ -218,27 +218,40 @@ describe('sanitizeFileName', () => {
       return value.slice(0, targetLength);
     }
 
+    const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])$/i;
+    // eslint-disable-next-line no-control-regex -- Steuerzeichen sollen gerade geprüft werden.
+    const FORBIDDEN = /[\u0000-\u001f\u007f<>:"/\\|?*]/u;
+    const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
+    // Liefert den Namen der ersten verletzten Invariante oder null. Bewusst ohne expect() pro
+    // Prüfung: 3000 x 10 expect()-Aufrufe samt JSON.stringify der Eingabe als Kontext waren auf
+    // langsamen CI-Runnern der Zeitfresser (#56); die Eingabe wird nur im Fehlerfall ausgegeben.
+    function findViolation(result: string): string | null {
+      const beforeFirstDot = (result.split('.')[0] ?? '').trimEnd();
+      const checks: [string, boolean][] = [
+        ['nicht leer', result.length > 0],
+        ['maximale Länge', result.length <= MAX_FILE_NAME_LENGTH],
+        ['kein Punkt/Leerraum am Ende', !/[.\s]$/u.test(result)],
+        ['kein Punkt am Anfang', !/^\./u.test(result)],
+        ['keine verbotenen Zeichen', !FORBIDDEN.test(result)],
+        ['kein Leerraum/Punkt vor der Endung', !/[.\s]\.[^.]*$/u.test(result)],
+        ['keine einzelnen Surrogate', !LONE_SURROGATE.test(result)],
+        ['kein reservierter Gerätename', !RESERVED.test(beforeFirstDot)],
+      ];
+      const failed = checks.find(([, ok]) => !ok);
+      return failed ? failed[0] : null;
+    }
+
     it('hält alle Invarianten bei 3000 Eingaben ein', () => {
       const random = createRandom(20260101);
-      const reserved = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])$/i;
       for (let i = 0; i < 3000; i++) {
         const input = randomInput(random);
         const result = sanitizeFileName(input);
-        const context = JSON.stringify(input);
-
-        expect(result.length, context).toBeGreaterThan(0);
-        expect(result.length, context).toBeLessThanOrEqual(MAX_FILE_NAME_LENGTH);
-        expect(result, context).not.toMatch(/[.\s]$/u);
-        expect(result, context).not.toMatch(/^\./u);
-        // eslint-disable-next-line no-control-regex -- Steuerzeichen sollen gerade geprüft werden.
-        expect(result, context).not.toMatch(/[\u0000-\u001f\u007f<>:"/\\|?*]/u);
-        expect(sanitizeFileName(result), context).toBe(result);
-        expect(result, context).not.toMatch(/[.\s]\.[^.]*$/u);
-        expect(result, context).not.toMatch(
-          /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/,
-        );
-        const beforeFirstDot = (result.split('.')[0] ?? '').trimEnd();
-        expect(reserved.test(beforeFirstDot), context).toBe(false);
+        const violation =
+          findViolation(result) ?? (sanitizeFileName(result) === result ? null : 'idempotent');
+        if (violation !== null) {
+          expect.fail(`${violation}: ${JSON.stringify(input)} -> ${JSON.stringify(result)}`);
+        }
       }
     });
   });
