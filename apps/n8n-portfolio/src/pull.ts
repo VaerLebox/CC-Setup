@@ -17,6 +17,8 @@ export interface PullOptions {
   home: string;
   fetchImpl?: typeof fetch;
   now?: () => Date;
+  /** Plattform; nur für Tests überschreibbar. */
+  platform?: NodeJS.Platform;
 }
 
 export interface PullResult {
@@ -130,6 +132,11 @@ export async function runPull(
   options: PullOptions,
   write: (line: string) => void,
 ): Promise<number> {
+  // Dateirechte (0600/0700) gibt es nur unter POSIX; der Befehl läuft daher nur in WSL/Linux.
+  if ((options.platform ?? process.platform) === 'win32') {
+    write('pull: FAILED this command needs POSIX file permissions; run it in WSL.');
+    return 1;
+  }
   if (args.length !== 2) {
     write('usage: pull <workflowId> <slug>');
     return 2;

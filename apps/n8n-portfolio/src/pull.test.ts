@@ -10,6 +10,10 @@ const API_KEY = ['fake', 'key', 'for', 'tests', '0123456789'].join('-');
 const URL_OK = 'http://127.0.0.1:5678';
 const RAW = fs.readFileSync(new URL('../fixtures/raw-export.json', import.meta.url), 'utf8');
 
+// Die Rechteprüfung (0600) und die Ordnerrechte sind POSIX-spezifisch: Windows kennt keine
+// POSIX-Modi, der Befehl läuft dort nicht (siehe Test "refuses to run on Windows").
+const SKIP_ON_WINDOWS = process.platform === 'win32';
+
 let home: string;
 let root: string;
 
@@ -38,7 +42,7 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-describe('loadConfig', () => {
+describe.skipIf(SKIP_ON_WINDOWS)('loadConfig', () => {
   it('reads URL and key from the env file', () => {
     writeValidConfig();
     expect(loadConfig(home)).toEqual({ url: URL_OK, apiKey: API_KEY });
@@ -150,7 +154,7 @@ describe('fetchWorkflowRaw', () => {
   });
 });
 
-describe('pullWorkflow', () => {
+describe.skipIf(SKIP_ON_WINDOWS)('pullWorkflow', () => {
   const now = () => new Date('2030-01-15T10:20:30.456Z');
 
   it('writes sanitized workflow and meta stub, raw file outside the repo', async () => {
@@ -302,7 +306,7 @@ describe('pruneRawFiles', () => {
   });
 });
 
-describe('runPull', () => {
+describe.skipIf(SKIP_ON_WINDOWS)('runPull', () => {
   const run = async (args: string[], fetchImpl: typeof fetch) => {
     const lines: string[] = [];
     const code = await runPull(args, { packageRoot: root, home, fetchImpl }, (l) => lines.push(l));
@@ -362,5 +366,20 @@ describe('runPull', () => {
     bad.mockRestore();
     expect(code).toBe(1);
     expect(lines.join('\n')).toBe('pull: FAILED unexpected error.');
+  });
+});
+
+describe('runPull on Windows', () => {
+  it('refuses to run on Windows and asks for WSL, before reading anything', async () => {
+    const fetchImpl = respond(RAW);
+    const lines: string[] = [];
+    const code = await runPull(
+      ['abc', 'demo'],
+      { packageRoot: root, home, fetchImpl, platform: 'win32' },
+      (l) => lines.push(l),
+    );
+    expect(code).toBe(1);
+    expect(lines.join('\n')).toMatch(/WSL/);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

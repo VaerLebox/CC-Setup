@@ -41,20 +41,31 @@ function isLoopbackUrl(url: string): boolean {
 }
 
 function readConfigText(file: string): string {
+  let fd: number | undefined;
   try {
-    const stat = fs.statSync(file);
+    // Einmal öffnen, dann über denselben Deskriptor prüfen und lesen (kein TOCTOU);
+    // O_NOFOLLOW: kein Symlink, O_NONBLOCK: ein FIFO blockiert das Öffnen nicht.
+    fd = fs.openSync(
+      file,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+    );
+    const stat = fs.fstatSync(fd);
     if (!stat.isFile()) {
       return fail('n8n config file is not a regular file.');
     }
     if ((stat.mode & 0o077) !== 0) {
       return fail('n8n config file must not be accessible by group or others (chmod 600).');
     }
-    return fs.readFileSync(file, 'utf8');
+    return fs.readFileSync(fd, 'utf8');
   } catch (error) {
     if (error instanceof PortfolioInputError) {
       throw error;
     }
     return fail('n8n config file is missing or unreadable.');
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
   }
 }
 
