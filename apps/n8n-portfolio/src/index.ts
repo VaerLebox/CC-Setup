@@ -11,3 +11,8 @@ export {
 export { workflowFilePath } from './paths.js';
 export { MAX_DEPTH, sanitizeWorkflow } from './sanitize.js';
 export type * from './types.js';
+export { BuildError, buildShowcase, renderPortfolio, verifyOutput } from './build.js';
+export { escapeMarkdown, escapeText } from './escape.js';
+export { ALLOWED_URLS, CONTENT_SECURITY_POLICY, renderSite } from './render-site.js';
+export type { SiteEntry } from './render-site.js';
+export { renderWorkflowSvg } from './render-svg.js';
