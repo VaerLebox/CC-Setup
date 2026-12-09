@@ -33,10 +33,22 @@ gh api -X PUT "repos/$REPO/actions/permissions/fork-pr-contributor-approval" \
 
 echo "6/6 Ruleset für main"
 existing=$(gh api "repos/$REPO/rulesets" --jq '.[] | select(.name=="main schützen") | .id')
-if [ -n "$existing" ]; then
-  gh api -X PUT "repos/$REPO/rulesets/$existing" --input "$RULESET_FILE" >/dev/null
-else
-  gh api -X POST "repos/$REPO/rulesets" --input "$RULESET_FILE" >/dev/null
+apply_ruleset() {
+  if [ -n "$existing" ]; then
+    gh api -X PUT "repos/$REPO/rulesets/$existing" --input "$1" >/dev/null
+  else
+    gh api -X POST "repos/$REPO/rulesets" --input "$1" >/dev/null
+  fi
+}
+if ! apply_ruleset "$RULESET_FILE"; then
+  # Falls GitHub den Bypass für einzelne Personen (actor_type User) ablehnt: Rolle Admin nehmen.
+  command -v jq >/dev/null || { echo "Ruleset abgelehnt und jq fehlt für den Rückfall auf die Rolle Admin."; exit 1; }
+  echo "   Bypass für Person abgelehnt, nehme stattdessen die Rolle Admin (nur du bist Admin)."
+  fallback=$(mktemp)
+  trap 'rm -f "$fallback"' EXIT
+  jq '.bypass_actors = [{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"pull_request"}]' \
+    "$RULESET_FILE" > "$fallback"
+  apply_ruleset "$fallback"
 fi
 
 echo "Fertig. Prüfen: https://github.com/$REPO/settings/rules"
