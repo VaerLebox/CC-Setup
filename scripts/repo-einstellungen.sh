@@ -60,3 +60,14 @@ if ! err=$(apply_ruleset "$RULESET_FILE" 2>&1); then
 fi
 
 echo "Fertig. Prüfen: https://github.com/$REPO/settings/rules"
+
+# Nur der Name des Secrets wird abgefragt und gezeigt, nie der Wert.
+if names=$(gh api --paginate "repos/$REPO/actions/secrets" --jq '.secrets[].name' 2>/dev/null); then
+  if grep -qx 'CLAUDE_CODE_OAUTH_TOKEN' <<<"$names"; then
+    echo "OK: Secret CLAUDE_CODE_OAUTH_TOKEN ist vorhanden."
+  else
+    echo "WARNUNG: Secret CLAUDE_CODE_OAUTH_TOKEN fehlt. Bitte unter Settings -> Secrets and variables -> Actions neu anlegen." >&2
+  fi
+else
+  echo "WARNUNG: Secrets konnten nicht abgefragt werden. Bitte im Browser prüfen, ob CLAUDE_CODE_OAUTH_TOKEN existiert." >&2
+fi
