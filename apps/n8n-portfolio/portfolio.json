@@ -1,7 +1,7 @@
 {
-  "version": "0.1.0",
+  "version": "1.0.0",
   "title": "n8n Automation Portfolio",
-  "introEn": "A collection of sanitized n8n workflows. The first workflows will follow with the first release.",
-  "summaryDe": "Eine Sammlung bereinigter n8n-Workflows. Die ersten Workflows folgen mit dem ersten Release.",
+  "introEn": "Sanitized, importable n8n workflows from a bachelor thesis on AI-assisted business automation. Each workflow comes with a diagram, a plain-language description and the list of credentials you need to set up. All examples use synthetic test data only.",
+  "summaryDe": "Bereinigte, importierbare n8n-Workflows aus einer Bachelorarbeit zu KI-gestützter Büroautomatisierung: Rechnungserkennung aus E-Mails und Klassifikation von Kundennachrichten. Jeweils mit Diagramm, Beschreibung und Liste der benötigten Zugangsdaten. Alle Beispiele nutzen nur synthetische Testdaten.",
   "workflows": []
 }

@@ -1,0 +1,25 @@
+{
+  "slug": "customer-message-classification",
+  "title": "Multi-agent classification of customer messages",
+  "summary": "Three AI agents vote on the category of a customer message; unclear cases are escalated to a human.",
+  "problem": "Customer mails must reach the right team quickly. A single AI answer can be wrong or overconfident, and wrong routing costs time or annoys customers.",
+  "solution": "Three independent Claude classifiers receive the same message. A majority vote with an average confidence threshold decides. Without a clear majority or with low confidence the message is escalated for manual review. Clear cases are routed by category, and complaints and inquiries get a reply draft that a human must approve. Nothing is sent automatically. The texts inside the workflow are in German.",
+  "steps": [
+    "A manual start simulates one of five sample customer messages.",
+    "Three Claude agents classify the message independently as complaint, order, inquiry or other, with a confidence value.",
+    "A code node counts the votes and averages the confidence of the majority.",
+    "Without a majority or with an average confidence below 0.7 the message goes to manual review.",
+    "A switch routes clear cases by category and sets target channel and priority.",
+    "For complaints and inquiries Claude writes a reply draft that needs human approval.",
+    "A final code node builds the outgoing message (recipient, subject, priority, draft) without sending anything."
+  ],
+  "setup": [
+    "Import workflow.json into n8n.",
+    "Create an Anthropic credential and select it in the four Claude model nodes.",
+    "Run the workflow manually and change the SELECTED value in the simulation node to try the sample messages.",
+    "To use it for real, replace the simulation node with a mail trigger and the final code node with real send steps, keeping the human approval."
+  ],
+  "requiredCredentials": ["anthropicApi"],
+  "origin": "thesis",
+  "allowedValues": []
+}

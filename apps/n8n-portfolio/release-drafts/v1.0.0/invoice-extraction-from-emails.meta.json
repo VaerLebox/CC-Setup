@@ -1,0 +1,27 @@
+{
+  "slug": "invoice-extraction-from-emails",
+  "title": "AI invoice extraction from e-mails",
+  "summary": "Reads invoices from incoming mails with Claude, checks them with fixed rules and sorts them into an approved list or a review list.",
+  "problem": "Invoices arrive as text PDFs, scans or photos. Typing the data into a table by hand is slow and error-prone, and blindly trusting an AI model with financial data is risky.",
+  "solution": "A small model first decides whether a mail really contains an invoice. A stronger model then extracts fixed fields. A rule-based step (no AI) validates every field and the sum, and a separate check looks for text that tries to instruct the AI. Only fully valid invoices are added to the approved sheet; everything else goes to a review sheet with a reason code. The workflow ships with synthetic test data only and refuses to send anything to the AI service otherwise.",
+  "steps": [
+    "A manual start loads a synthetic test mail with one attachment.",
+    "Preflight checks verify the file type, size, page count and encryption.",
+    "A guard stops the run unless the item is marked as synthetic test data.",
+    "PDFs with a text layer use the cheap text path; scans and photos are read by Claude as document or image.",
+    "A small Claude model classifies the mail as invoice or not an invoice; low confidence goes to review.",
+    "A stronger Claude model extracts invoice number, date, issuer, recipient, net, VAT, gross and currency.",
+    "A code node validates required fields, formats, currency, date and net plus VAT equals gross, and flags prompt-injection patterns.",
+    "Valid rows are appended to the invoice sheet; all others are appended to the review sheet with a reason code."
+  ],
+  "setup": [
+    "Import workflow.json into n8n.",
+    "Create an Anthropic credential and select it in the two Claude read nodes and the two Claude model nodes.",
+    "Create a Google Sheets credential and a spreadsheet with an Invoices sheet and a Review sheet, then select it in both sheet nodes.",
+    "Run the workflow manually with synthetic test data first; real invoices need a separate privacy decision.",
+    "Optional: build a small error handler workflow and set it as error workflow in the workflow settings."
+  ],
+  "requiredCredentials": ["anthropicApi", "googleSheetsOAuth2Api"],
+  "origin": "thesis",
+  "allowedValues": []
+}
