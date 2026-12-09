@@ -1,0 +1,164 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parseAgentFrontmatter } from './index.js';
+
+// Echte Agentendateien, nur lesend (kein Kopieren, damit nichts veraltet).
+const AGENT_DIR = join(import.meta.dirname, '../../../.claude/agents');
+const agentFiles = readdirSync(AGENT_DIR).filter((file) => file.endsWith('.md'));
+
+const doc = (fields: string): string => `---\n${fields}\n---\n\nBody`;
+
+describe('parseAgentFrontmatter with real agent files', () => {
+  it('finds at least one agent file', () => {
+    expect(agentFiles.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it.each(agentFiles)('parses %s', (file) => {
+    const agent = parseAgentFrontmatter(readFileSync(join(AGENT_DIR, file), 'utf8'));
+    expect(agent).not.toBeNull();
+    expect(`${agent?.name ?? ''}.md`).toBe(file);
+    expect(agent?.description.length).toBeGreaterThan(0);
+    expect(agent?.description.length).toBeLessThanOrEqual(500);
+    expect(agent).not.toHaveProperty('hooks');
+    expect(agent).not.toHaveProperty('tools');
+  });
+});
+
+describe('parseAgentFrontmatter with synthetic examples', () => {
+  it('reads model and color and skips nested hooks', () => {
+    const md = [
+      '---',
+      'name: demo',
+      'description: Does demo things',
+      'tools: Read, Bash',
+      'model: sonnet',
+      'color: green',
+      'hooks:',
+      '  Stop:',
+      '    - hooks:',
+      '        - type: command',
+      '          command: "echo hi"',
+      '---',
+      '',
+      '# Body',
+    ].join('\n');
+    expect(parseAgentFrontmatter(md)).toEqual({
+      name: 'demo',
+      description: 'Does demo things',
+      model: 'sonnet',
+      color: 'green',
+    });
+  });
+
+  it('works for a minimal file', () => {
+    expect(parseAgentFrontmatter(doc('name: min\ndescription: x'))).toEqual({
+      name: 'min',
+      description: 'x',
+    });
+  });
+});
+
+describe('parseAgentFrontmatter', () => {
+  it('ignores nested fields', () => {
+    const agent = parseAgentFrontmatter(
+      doc('name: a\ndescription: d\nhooks:\n  Stop:\n    - name: evil\n      description: x'),
+    );
+    expect(agent).toEqual({ name: 'a', description: 'd' });
+  });
+
+  it('supports quotes and CRLF', () => {
+    expect(parseAgentFrontmatter('---\r\nname: "a"\r\ndescription: \'hi\'\r\n---\r\n')).toEqual({
+      name: 'a',
+      description: 'hi',
+    });
+  });
+
+  it('returns null without frontmatter or with unclosed frontmatter', () => {
+    expect(parseAgentFrontmatter('# Title')).toBeNull();
+    expect(parseAgentFrontmatter('---\nname: a\ndescription: d\n')).toBeNull();
+  });
+
+  it.each(['A', '1a', 'a_b', '', 'a'.repeat(41), '../x'])('rejects name %j', (name) => {
+    expect(parseAgentFrontmatter(doc(`name: ${name}\ndescription: d`))).toBeNull();
+  });
+
+  it('accepts a 40-character name', () => {
+    expect(parseAgentFrontmatter(doc(`name: ${'a'.repeat(40)}\ndescription: d`))).not.toBeNull();
+  });
+
+  it('returns null for missing or empty description or missing name', () => {
+    expect(parseAgentFrontmatter(doc('name: a'))).toBeNull();
+    expect(parseAgentFrontmatter(doc('name: a\ndescription:   '))).toBeNull();
+    expect(parseAgentFrontmatter(doc('description: d'))).toBeNull();
+  });
+
+  it('truncates description to 500 characters', () => {
+    const agent = parseAgentFrontmatter(doc(`name: a\ndescription: ${'x'.repeat(900)}`));
+    expect(agent?.description).toHaveLength(500);
+  });
+
+  it('only accepts colors from the fixed list', () => {
+    expect(parseAgentFrontmatter(doc('name: a\ndescription: d\ncolor: cyan'))?.color).toBe('cyan');
+    const bad = parseAgentFrontmatter(doc('name: a\ndescription: d\ncolor: <script>'));
+    expect(bad).toEqual({ name: 'a', description: 'd' });
+  });
+
+  it('only accepts well-formed models', () => {
+    expect(parseAgentFrontmatter(doc('name: a\ndescription: d\nmodel: claude-3.5'))?.model).toBe(
+      'claude-3.5',
+    );
+    for (const model of ['Opus X', 'a'.repeat(41), '']) {
+      expect(parseAgentFrontmatter(doc(`name: a\ndescription: d\nmodel: ${model}`))).toEqual({
+        name: 'a',
+        description: 'd',
+      });
+    }
+  });
+
+  it('strips control, bidi and invisible characters from the description', () => {
+    const agent = parseAgentFrontmatter(
+      doc('name: a\ndescription: he\u0007l\u0085l\u202Eo\u200B\u00AD\uFEFF'),
+    );
+    expect(agent?.description).toBe('hello');
+  });
+
+  it('returns null if the description only consists of invisible characters', () => {
+    expect(parseAgentFrontmatter(doc('name: a\ndescription: \u200B\u202E'))).toBeNull();
+  });
+
+  it('returns null for duplicate top-level keys', () => {
+    expect(parseAgentFrontmatter(doc('name: a\nname: evil\ndescription: d'))).toBeNull();
+    expect(parseAgentFrontmatter(doc('name: a\ndescription: d\ndescription: e'))).toBeNull();
+  });
+
+  it.each(['>', '>-', '|', '|-', '>+', '|2'])('returns null for block scalar %s', (marker) => {
+    expect(parseAgentFrontmatter(doc(`name: a\ndescription: ${marker}\n  text`))).toBeNull();
+  });
+
+  it('keeps ordinary values that merely contain > or |', () => {
+    expect(parseAgentFrontmatter(doc('name: a\ndescription: a > b | c'))?.description).toBe(
+      'a > b | c',
+    );
+  });
+
+  it('parses a file of exactly 64 KB and rejects 64 KB + 1', () => {
+    const base = doc('name: a\ndescription: ').length;
+    const exact = doc(`name: a\ndescription: ${'x'.repeat(65_536 - base)}`);
+    expect(exact).toHaveLength(65_536);
+    expect(parseAgentFrontmatter(exact)).toMatchObject({ name: 'a' });
+    const over = doc(`name: a\ndescription: ${'x'.repeat(65_537 - base)}`);
+    expect(over).toHaveLength(65_537);
+    expect(parseAgentFrontmatter(over)).toBeNull();
+  });
+
+  it('returns null for a 1 MB input', () => {
+    expect(parseAgentFrontmatter(doc(`name: a\ndescription: ${'x'.repeat(1_000_000)}`))).toBeNull();
+  });
+
+  it('returns null if the frontmatter is not closed within 200 lines', () => {
+    const input = `---\nname: a\ndescription: d\n${'x: y\n'.repeat(12_000)}---\n`;
+    expect(input.length).toBeLessThan(65_536);
+    expect(parseAgentFrontmatter(input)).toBeNull();
+  });
+});
