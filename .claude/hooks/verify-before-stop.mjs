@@ -4,12 +4,23 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { checkPrerequisites } from './verify-prereqs.mjs';
+import {
+  checkPrerequisites,
+  PNPM_VERSION_TIMEOUT_MS,
+  UNEXPECTED_ERROR_REASON,
+  VERIFY_TIMEOUT_MS,
+} from './verify-prereqs.mjs';
 
 let data = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => (data += chunk));
-process.stdin.on('end', () => {
+
+const block = (reason) => {
+  process.stdout.write(JSON.stringify({ decision: 'block', reason }));
+  process.exit(0);
+};
+
+function main() {
   let input = {};
   try {
     input = JSON.parse(data);
@@ -20,20 +31,17 @@ process.stdin.on('end', () => {
   if (input.stop_hook_active) process.exit(0);
 
   const cwd = input.cwd ?? process.cwd();
-  const block = (reason) => {
-    process.stdout.write(JSON.stringify({ decision: 'block', reason }));
-    process.exit(0);
-  };
 
   if (!existsSync(path.join(cwd, 'package.json'))) process.exit(0);
   const pnpmCheck = spawnSync('pnpm', ['--version'], {
     cwd,
     encoding: 'utf8',
     shell: process.platform === 'win32',
-    timeout: 60 * 1000,
+    timeout: PNPM_VERSION_TIMEOUT_MS,
   });
   const prerequisiteProblem = checkPrerequisites({
     pnpmAvailable: pnpmCheck.status === 0,
+    pnpmTimedOut: pnpmCheck.error?.code === 'ETIMEDOUT',
     nodeModulesExists: existsSync(path.join(cwd, 'node_modules')),
   });
   if (prerequisiteProblem) block(prerequisiteProblem);
@@ -42,7 +50,7 @@ process.stdin.on('end', () => {
     cwd,
     encoding: 'utf8',
     shell: process.platform === 'win32',
-    timeout: 9 * 60 * 1000,
+    timeout: VERIFY_TIMEOUT_MS,
   });
   if (result.status !== 0) {
     const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`
@@ -53,4 +61,13 @@ process.stdin.on('end', () => {
     block(`\`pnpm verify\` schlägt fehl. Behebe die Fehler, bevor du fertig meldest:\n${output}`);
   }
   process.exit(0);
+}
+
+// Jeder unerwartete Fehler blockiert (fail-closed); Exit 1 würde den Stopp erlauben.
+process.stdin.on('end', () => {
+  try {
+    main();
+  } catch {
+    block(UNEXPECTED_ERROR_REASON);
+  }
 });
