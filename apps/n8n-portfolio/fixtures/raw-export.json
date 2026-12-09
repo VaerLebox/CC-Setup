@@ -1,0 +1,102 @@
+{
+  "id": "FAKEWORKFLOWID01",
+  "name": "Synthetic demo workflow",
+  "active": true,
+  "isArchived": false,
+  "createdAt": "2000-01-01T00:00:00.000Z",
+  "updatedAt": "2000-01-02T00:00:00.000Z",
+  "versionId": "00000000-0000-4000-8000-000000000001",
+  "activeVersionId": "00000000-0000-4000-8000-000000000002",
+  "versionCounter": 7,
+  "activeVersion": { "versionId": "00000000-0000-4000-8000-000000000002" },
+  "staticData": { "node:Schedule": { "lastRun": "FAKE-STATIC-DATA" } },
+  "pinData": { "Fetch data": [{ "json": { "customer": "FAKE-PINNED-CUSTOMER" } }] },
+  "meta": { "instanceId": "FAKE-INSTANCE-ID-0000", "templateCredsSetupCompleted": true },
+  "tags": [{ "id": "t1", "name": "fake-tag" }],
+  "shared": [{ "role": "workflow:owner", "projectId": "FAKEPROJECT" }],
+  "nodeGroups": [],
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "FAKEERRORWF",
+    "callerIds": "FAKE-CALLER"
+  },
+  "nodes": [
+    {
+      "id": "node-0001",
+      "name": "Incoming hook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "00000000-0000-4000-8000-0000000000aa",
+      "parameters": { "path": "demo-hook", "httpMethod": "POST" }
+    },
+    {
+      "id": "node-0002",
+      "name": "Fetch data",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": { "id": "FAKECRED01", "name": "Fake header auth" }
+      },
+      "customTelemetryTags": ["x"],
+      "parameters": {
+        "url": "https://api.example.com/v1/items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer FAKE-NOT-A-REAL-TOKEN" },
+            { "name": "X-Api-Key", "value": "FAKE-NOT-A-REAL-KEY" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "api_key", "value": "FAKE-NOT-A-REAL-QUERY-KEY" },
+            { "name": "q", "value": "widgets" }
+          ]
+        },
+        "headers": { "Cookie": "session=FAKE-COOKIE", "Accept-Language": "en" }
+      }
+    },
+    {
+      "id": "node-0003",
+      "name": "Draft answer",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.1,
+      "position": [440, 0],
+      "disabled": false,
+      "notes": "Ask jane.doe@fake-corp.test before changing the prompt.",
+      "notesInFlow": true,
+      "credentials": {
+        "openAiApi": { "id": "FAKECRED02", "name": "Fake OpenAI" }
+      },
+      "parameters": { "prompt": "Write to max.mustermann@fake-corp.test and cc ok@example.com" }
+    },
+    {
+      "id": "node-0004",
+      "name": "Mail it",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [660, 0],
+      "alwaysOutputData": true,
+      "executeOnce": false,
+      "continueOnFail": false,
+      "credentials": {
+        "smtp": { "id": "FAKECRED03", "name": "Fake SMTP" },
+        "openAiApi": { "id": "FAKECRED02", "name": "Fake OpenAI" }
+      },
+      "parameters": { "toEmail": "customer@fake-corp.test", "subject": "Hello" }
+    }
+  ],
+  "connections": {
+    "Incoming hook": { "main": [[{ "node": "Fetch data", "type": "main", "index": 0 }]] },
+    "Fetch data": { "main": [[{ "node": "Draft answer", "type": "main", "index": 0 }]] },
+    "Draft answer": { "main": [[{ "node": "Mail it", "type": "main", "index": 0 }]] }
+  }
+}
