@@ -1,0 +1,64 @@
+{
+  "name": "Order alerts (demo)",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "Order webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 100],
+      "parameters": { "path": "orders", "httpMethod": "POST" }
+    },
+    {
+      "id": "n2",
+      "name": "Fetch customer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 100],
+      "parameters": { "url": "https://api.example.com/customers", "method": "GET" }
+    },
+    {
+      "id": "n3",
+      "name": "Large order?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [520, 100],
+      "parameters": {}
+    },
+    {
+      "id": "n4",
+      "name": "Notify team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [780, 20],
+      "parameters": { "text": "Large order received" }
+    },
+    {
+      "id": "n5",
+      "name": "Ignore",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [780, 180],
+      "parameters": {}
+    },
+    {
+      "id": "n6",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-20, -80],
+      "parameters": { "width": 420, "height": 120, "content": "Demo data only" }
+    }
+  ],
+  "connections": {
+    "Order webhook": { "main": [[{ "node": "Fetch customer", "type": "main", "index": 0 }]] },
+    "Fetch customer": { "main": [[{ "node": "Large order?", "type": "main", "index": 0 }]] },
+    "Large order?": {
+      "main": [
+        [{ "node": "Notify team", "type": "main", "index": 0 }],
+        [{ "node": "Ignore", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}
