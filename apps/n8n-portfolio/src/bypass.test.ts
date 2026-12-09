@@ -106,34 +106,33 @@ describe('bypass attempts: encodings that are caught', () => {
   });
 });
 
-describe('known gaps found in review of #36 (reported as bugs)', () => {
-  // it.fails: grün, solange die Lücke existiert; schlägt fehl, sobald sie behoben ist.
-  // Dann `.fails` entfernen.
-  it.fails('flags a Stripe live key (sk_live_ uses an underscore)', () => {
+describe('gaps found in review of #36 (now closed)', () => {
+  // Früher bekannte Lücken (Review von #36), jetzt geschlossen.
+  it('flags a Stripe live key (sk_live_ uses an underscore)', () => {
     expect(withParameters({ a: FAKE_STRIPE })).toContain('secret-pattern');
   });
 
-  it.fails('flags a lowercase "bearer" token', () => {
+  it('flags a lowercase "bearer" token', () => {
     expect(withParameters({ a: 'Authorization: bearer abcdefgh12345678' })).toContain(
       'secret-pattern',
     );
   });
 
-  it.fails('flags a Slack webhook URL (the path is the secret)', () => {
+  it('flags a Slack webhook URL (the path is the secret)', () => {
     expect(withParameters({ a: FAKE_SLACK_HOOK })).not.toEqual([]);
   });
 
-  it.fails('flags a zero-width character inside a token', () => {
+  it('flags a zero-width character inside a token', () => {
     expect(withParameters({ a: FAKE_OPENAI.replace('sk', 'sk​') })).not.toEqual([]);
   });
 
-  it.fails('does not flag a long camelCase identifier (false positive)', () => {
+  it('does not flag a long camelCase identifier (false positive)', () => {
     expect(withParameters({ a: 'getCustomerOrderLineItemsWithDiscountAndShipping_v2' })).toEqual(
       [],
     );
   });
 
-  it.fails('does not flag a file name like logo@2x.png as an email (false positive)', () => {
+  it('does not flag a file name like logo@2x.png as an email (false positive)', () => {
     expect(withParameters({ a: 'logo@2x.png' })).toEqual([]);
   });
 });
