@@ -14,6 +14,12 @@ winget install GitHub.cli
 corepack enable
 ```
 
+In WSL (Node über nvm) ebenfalls `corepack enable pnpm` ausführen. Das legt `pnpm` im bin-Ordner
+der nvm-Node-Version ab (keine Root-Rechte, keine globale npm-Installation). Danach muss
+`pnpm --version` die Version aus `packageManager` in `package.json` zeigen. Nach einem Wechsel
+der Node-Version den Befehl in der neuen Version wiederholen. Fehlt `pnpm`, blockiert der
+Stop-Hook mit genau diesem Hinweis.
+
 Claude Code installieren und anmelden: siehe <https://code.claude.com/docs/en/setup>.
 
 ## 2. Bei GitHub anmelden und Repo holen

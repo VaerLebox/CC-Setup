@@ -4,6 +4,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { checkPrerequisites } from './verify-prereqs.mjs';
 
 let data = '';
 process.stdin.setEncoding('utf8');
@@ -25,11 +26,17 @@ process.stdin.on('end', () => {
   };
 
   if (!existsSync(path.join(cwd, 'package.json'))) process.exit(0);
-  if (!existsSync(path.join(cwd, 'node_modules'))) {
-    block(
-      'Abhängigkeiten fehlen. Führe `pnpm install --frozen-lockfile` aus und danach `pnpm verify`.',
-    );
-  }
+  const pnpmCheck = spawnSync('pnpm', ['--version'], {
+    cwd,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+    timeout: 60 * 1000,
+  });
+  const prerequisiteProblem = checkPrerequisites({
+    pnpmAvailable: pnpmCheck.status === 0,
+    nodeModulesExists: existsSync(path.join(cwd, 'node_modules')),
+  });
+  if (prerequisiteProblem) block(prerequisiteProblem);
 
   const result = spawnSync('pnpm', ['run', 'verify'], {
     cwd,
