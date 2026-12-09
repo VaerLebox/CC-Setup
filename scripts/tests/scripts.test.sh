@@ -324,6 +324,113 @@ test_repo_secret_reported() {
   teardown
 }
 
+# --- cleanup-worktrees.sh ---
+
+CLEANUP="cleanup-worktrees.sh"
+
+# g <Ordner> <git-Argumente...>: echtes git mit festem Autor, ohne Benutzerkonfiguration.
+g() {
+  local dir="$1"
+  shift
+  "$REAL_GIT" -C "$dir" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@"
+}
+
+# Baut origin (bare) + Hauptrepo mit einem Commit auf main unter $TMP/repo.
+cleanup_repo() {
+  REPO="$TMP/repo"
+  "$REAL_GIT" init -q --bare -b main "$TMP/origin.git"
+  "$REAL_GIT" init -q -b main "$REPO"
+  g "$REPO" remote add origin "$TMP/origin.git"
+  g "$REPO" commit -q --allow-empty -m base
+  g "$REPO" push -q origin main
+  g "$REPO" fetch -q origin
+  mkdir -p "$REPO/.claude/worktrees"
+}
+
+# add_wt <Name> <Branch>: neuer Worktree agent-<Name> auf neuem Branch ab main.
+add_wt() {
+  g "$REPO" worktree add -q -b "$2" "$REPO/.claude/worktrees/agent-$1" main
+}
+
+# run_cleanup [Argumente...]: Skript aus dem Hauptrepo heraus starten.
+run_cleanup() {
+  OUT="$(cd "$REPO" && bash "$SCRIPTS_DIR/$CLEANUP" "$@" 2>&1)"
+  CODE=$?
+}
+
+wt_exists() { [ -d "$REPO/.claude/worktrees/agent-$1" ]; }
+wt_gone() { ! wt_exists "$1"; }
+
+test_cleanup_selection() {
+  setup
+  cleanup_repo
+  add_wt merged b-merged
+  add_wt dirty b-dirty
+  echo x >"$REPO/.claude/worktrees/agent-dirty/new.txt"
+  add_wt unpushed b-unpushed
+  g "$REPO/.claude/worktrees/agent-unpushed" commit -q --allow-empty -m local-only
+  add_wt pushed b-pushed
+  g "$REPO/.claude/worktrees/agent-pushed" commit -q --allow-empty -m on-remote
+  g "$REPO/.claude/worktrees/agent-pushed" push -q origin b-pushed
+  add_wt locked b-locked
+  g "$REPO" worktree lock "$REPO/.claude/worktrees/agent-locked"
+  g "$REPO" worktree add -q --detach "$TMP/outside" main
+
+  run_cleanup
+  check "cleanup: Probelauf Exit 0" exit_is 0
+  check "cleanup: sauber+gemergt wird markiert" contains "ENTFERNEN  $REPO/.claude/worktrees/agent-merged"
+  check "cleanup: schmutzig bleibt" contains "BEHALTEN   $REPO/.claude/worktrees/agent-dirty [b-dirty]: uncommittete Änderungen"
+  check "cleanup: ungepusht bleibt" contains "BEHALTEN   $REPO/.claude/worktrees/agent-unpushed [b-unpushed]: 1 nicht gepushte Commits"
+  check "cleanup: gepusht wird markiert" contains "ENTFERNEN  $REPO/.claude/worktrees/agent-pushed"
+  check "cleanup: gesperrt bleibt" contains "agent-locked [b-locked]: gesperrt"
+  check "cleanup: fremder Ordner bleibt" contains "nicht unter .claude/worktrees/agent-*"
+  check "cleanup: Zusammenfassung" contains "2 entfernbar, 4 behalten, 0 Fehler"
+  check "cleanup: Probelauf löscht nichts" wt_exists merged
+
+  run_cleanup --apply
+  check "cleanup: apply Exit 0" exit_is 0
+  check "cleanup: gemergt gelöscht" wt_gone merged
+  check "cleanup: gepusht gelöscht" wt_gone pushed
+  check "cleanup: schmutzig bleibt nach apply" wt_exists dirty
+  check "cleanup: ungepusht bleibt nach apply" wt_exists unpushed
+  check "cleanup: gesperrt bleibt nach apply" wt_exists locked
+  check "cleanup: Branch bleibt erhalten" g "$REPO" rev-parse --verify -q refs/heads/b-merged >/dev/null
+  teardown
+}
+
+test_cleanup_detached_and_current() {
+  setup
+  cleanup_repo
+  g "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/agent-det" main
+  g "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/agent-detnew" main
+  g "$REPO/.claude/worktrees/agent-detnew" commit -q --allow-empty -m lost
+  run_cleanup
+  check "cleanup: detached gemergt wird markiert" contains "ENTFERNEN  $REPO/.claude/worktrees/agent-det [detached]"
+  check "cleanup: detached mit Commit bleibt" contains "agent-detnew [detached]: 1 nicht gepushte Commits"
+
+  OUT="$(cd "$REPO/.claude/worktrees/agent-det" && bash "$SCRIPTS_DIR/$CLEANUP" --apply 2>&1)"
+  CODE=$?
+  check "cleanup: aktueller Worktree bleibt" wt_exists det
+  check "cleanup: aktueller Worktree gemeldet" contains "agent-det [detached]: aktueller Worktree"
+  teardown
+}
+
+test_cleanup_fail_safe() {
+  setup
+  cleanup_repo
+  add_wt merged b-merged
+  run_cleanup --bogus
+  check "cleanup: unbekannte Option Exit 2" exit_is 2
+  CLEANUP_BASE_REF=origin/gibtsnicht run_cleanup --apply
+  check "cleanup: fehlende Basis bricht ab" exit_is 1
+  check "cleanup: fehlende Basis löscht nichts" wt_exists merged
+  rm -rf "$REPO/.claude/worktrees/agent-merged/.git"
+  run_cleanup --apply
+  check "cleanup: kaputter Worktree bleibt" contains "BEHALTEN"
+  check "cleanup: kaputter Worktree nicht gelöscht" wt_exists merged
+  teardown
+}
+
 for t in $(declare -F | awk '{print $3}' | grep '^test_'); do
   "$t"
 done
