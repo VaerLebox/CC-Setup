@@ -1,6 +1,6 @@
 # 0003 – GitHub-Identität und Organisationsstruktur
 
-- Status: vorgeschlagen (wartet auf Marcs Entscheidung, siehe „Offene Entscheidungen“)
+- Status: angenommen (2026-12-09), siehe „Entscheidungen von Marc (2026-12-09)“
 - Datum: 2026-12-09
 - Issues: #23 (Agenten umgehen den Branch-Schutz), #24 (n8n-Portfolio)
 
@@ -11,7 +11,7 @@ darf „du“ am Schutz von `main` vorbei mergen, und weil die PRs von „dir“
 Freigabe als Code-Owner nie verlangt. Die Prüfungen gelten für die Agenten also nur, solange sie
 sich freiwillig daran halten.
 
-**Empfehlung:**
+**Entscheidung (von Marc am 2026-12-09 angenommen):**
 
 1. **Ein eigenes Bot-Konto für die Agenten** (GitHub erlaubt neben deinem Konto genau ein
    kostenloses „Maschinenkonto“). Der Bot darf schreiben, aber nichts einstellen und nichts am
@@ -51,19 +51,20 @@ Liste auf Deutsch steht im Issue „Marcs manuelle Schritte“.
 
 ## Recherche (geprüft am 2026-12-09)
 
-| Thema                              | Befund                                                                                                                                                                                                                                                                                    | Quelle                                                                                                                                                              |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Maschinenkonto                     | „You may maintain no more than one free machine account in addition to your free Personal Account.“ Es muss von einem Menschen angelegt werden, der dafür verantwortlich ist, und wird nur für automatisierte Aufgaben genutzt.                                                           | [GitHub Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service)                                                              |
-| Fine-grained Token                 | Gilt für **genau einen** Besitzer (Nutzer oder Organisation) und ausgewählte Repos. Funktioniert **nicht** für Repos, in denen man nur Collaborator ist. Organisationen können eine Freigabe verlangen und Laufzeiten begrenzen. **Kein Zugriff auf die Checks-API.**                     | [Managing personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)              |
-| Checks mit Fine-grained Token      | Nutzer berichten, dass `gh pr checks` und `statusCheckRollup` mit Fine-grained Tokens „Resource not accessible“ liefern. **Unbestätigt**, muss bei der Einrichtung getestet werden (Akzeptanzkriterium).                                                                                  | [Community #111324](https://github.com/orgs/community/discussions/111324), [Community #67181](https://github.com/orgs/community/discussions/67181)                  |
-| Classic Token                      | Zugriff auf **alle** Repos, auf die das Konto Zugriff hat. Nur damit können Collaborators fremder persönlicher Repos arbeiten.                                                                                                                                                            | wie oben                                                                                                                                                            |
-| Collaborator in persönlichem Repo  | Darf pushen, PRs mergen, Releases anlegen, als Code-Owner agieren; darf keine Einstellungen, Deploy-Keys oder Webhooks verwalten. Rollen lassen sich nicht feiner einstellen.                                                                                                             | [Permission levels for a personal account repository](https://docs.github.com/en/account-and-profile/reference/permission-levels-for-a-personal-account-repository) |
-| Ruleset-Bypass                     | `bypass_actors[].actor_type`: `Integration`, `OrganizationAdmin`, `RepositoryRole`, `Team`, `DeployKey`, `User`. Modus `pull_request` gilt nicht für Deploy-Keys. Regeltypen u. a. `update`, `creation`, `deletion`, `non_fast_forward`.                                                  | [REST API: Repository rules](https://docs.github.com/en/rest/repos/rules)                                                                                           |
-| Rulesets im Free-Tarif             | Sind auf dem öffentlichen CC-Setup heute aktiv und greifen (Rule-Suites aus #23). Die Doku-Seite nennt Tarife nicht vollständig; für öffentliche Repos in Free-Organisationen gilt dasselbe „full feature set“ für öffentliche Repos.                                                     | [GitHub's plans](https://docs.github.com/en/get-started/learning-about-github/githubs-plans)                                                                        |
-| Environments                       | Pflicht-Freigaben (required reviewers) und Environment-Secrets sind im Free-Tarif **nur in öffentlichen Repos** verfügbar; Einschränkung auf Branches ebenfalls.                                                                                                                          | [Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)                                     |
-| Repo-Transfer                      | Issues, PRs, Wiki, Sterne, Beobachter wandern mit. Webhooks, Secrets und Deploy-Keys bleiben verbunden. Alte Links werden umgeleitet. GitHub Pages wird **nicht** umgeleitet. Lokale Klone brauchen `git remote set-url`. Rulesets werden nicht erwähnt → nach dem Transfer neu anwenden. | [Transferring a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository)                                   |
-| GitHub Pages / Deployment-Schutz   | In öffentlichen Repos auch in Free-Organisationen verfügbar.                                                                                                                                                                                                                              | [GitHub's plans](https://docs.github.com/en/get-started/learning-about-github/githubs-plans)                                                                        |
-| Lokale Lage (auf Marcs PC geprüft) | WSL im NAT-Modus (`wslinfo --networking-mode`), keine `.wslconfig`. Unter Windows ist Git mit Git Credential Manager installiert. Über WSL-Interop können Agenten Windows-Programme starten (`cmd.exe` funktioniert).                                                                     | lokal                                                                                                                                                               |
+| Thema                              | Befund                                                                                                                                                                                                                                                                                                                                                 | Quelle                                                                                                                                                                                                                                                                    |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Maschinenkonto                     | „You may maintain no more than one free machine account in addition to your free Personal Account.“ Es muss von einem Menschen angelegt werden, der dafür verantwortlich ist, und wird nur für automatisierte Aufgaben genutzt.                                                                                                                        | [GitHub Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service)                                                                                                                                                                    |
+| Fine-grained Token                 | Gilt für **genau einen** Besitzer (Nutzer oder Organisation) und ausgewählte Repos. Funktioniert **nicht** für Repos, in denen man nur Collaborator ist. Organisationen können eine Freigabe verlangen und Laufzeiten begrenzen. **Kein Zugriff auf die Checks-API.**                                                                                  | [Managing personal access tokens](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)                                                                                                                    |
+| Checks mit Fine-grained Token      | Nutzer berichten, dass `gh pr checks` und `statusCheckRollup` mit Fine-grained Tokens „Resource not accessible“ liefern. **Unbestätigt**, muss bei der Einrichtung getestet werden (Akzeptanzkriterium).                                                                                                                                               | [Community #111324](https://github.com/orgs/community/discussions/111324), [Community #67181](https://github.com/orgs/community/discussions/67181)                                                                                                                        |
+| Classic Token                      | Zugriff auf **alle** Repos, auf die das Konto Zugriff hat. Nur damit können Collaborators fremder persönlicher Repos arbeiten.                                                                                                                                                                                                                         | wie oben                                                                                                                                                                                                                                                                  |
+| Collaborator in persönlichem Repo  | Darf pushen, PRs mergen, Releases anlegen, als Code-Owner agieren; darf keine Einstellungen, Deploy-Keys oder Webhooks verwalten. Rollen lassen sich nicht feiner einstellen.                                                                                                                                                                          | [Permission levels for a personal account repository](https://docs.github.com/en/account-and-profile/reference/permission-levels-for-a-personal-account-repository)                                                                                                       |
+| Ruleset-Bypass                     | `bypass_actors[].actor_type`: `Integration`, `OrganizationAdmin`, `RepositoryRole`, `Team`, `DeployKey`, `User`. Modus `pull_request` gilt nicht für Deploy-Keys. Regeltypen u. a. `update`, `creation`, `deletion`, `non_fast_forward`.                                                                                                               | [REST API: Repository rules](https://docs.github.com/en/rest/repos/rules)                                                                                                                                                                                                 |
+| Rulesets im Free-Tarif             | Sind auf dem öffentlichen CC-Setup heute aktiv und greifen (Rule-Suites aus #23). Die Doku-Seite nennt Tarife nicht vollständig; für öffentliche Repos in Free-Organisationen gilt dasselbe „full feature set“ für öffentliche Repos.                                                                                                                  | [GitHub's plans](https://docs.github.com/en/get-started/learning-about-github/githubs-plans)                                                                                                                                                                              |
+| Environments                       | Pflicht-Freigaben (required reviewers) und Environment-Secrets sind im Free-Tarif **nur in öffentlichen Repos** verfügbar; Einschränkung auf Branches ebenfalls.                                                                                                                                                                                       | [Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)                                                                                                                                           |
+| Repo-Transfer                      | Issues, PRs, Wiki, Sterne, Beobachter wandern mit. Webhooks, Secrets und Deploy-Keys bleiben verbunden. Alte Links werden umgeleitet. GitHub Pages wird **nicht** umgeleitet. Lokale Klone brauchen `git remote set-url`. Rulesets werden nicht erwähnt → nach dem Transfer neu anwenden.                                                              | [Transferring a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/transferring-a-repository)                                                                                                                                         |
+| GitHub Pages / Deployment-Schutz   | In öffentlichen Repos auch in Free-Organisationen verfügbar.                                                                                                                                                                                                                                                                                           | [GitHub's plans](https://docs.github.com/en/get-started/learning-about-github/githubs-plans)                                                                                                                                                                              |
+| `gh auth logout`                   | Bis einschließlich der in WSL installierten Version 2.46.0 entfernt `gh auth logout` den Token nur lokal; OAuth-Tokens der GitHub CLI laufen nicht ab. Erst seit v2.106.0 (Nov. 2026) widerruft der Befehl den Token bei GitHub (`--no-revoke` für das alte Verhalten). Widerruf im Browser: Settings → Applications → Authorized OAuth Apps → Revoke. | [gh auth logout](https://cli.github.com/manual/gh_auth_logout), [gh v2.106.0](https://github.com/cli/cli/releases/tag/v2.106.0), [Reviewing your authorized OAuth apps](https://docs.github.com/en/apps/oauth-apps/using-oauth-apps/reviewing-your-authorized-oauth-apps) |
+| Lokale Lage (auf Marcs PC geprüft) | WSL im NAT-Modus (`wslinfo --networking-mode`), keine `.wslconfig`. Unter Windows ist Git mit Git Credential Manager installiert. Über WSL-Interop können Agenten Windows-Programme starten (`cmd.exe` funktioniert).                                                                                                                                  | lokal                                                                                                                                                                                                                                                                     |
 
 ## Optionen
 
@@ -98,7 +99,7 @@ Liste auf Deutsch steht im Issue „Marcs manuelle Schritte“.
   Mehr Aufwand für Marc. **Nicht jetzt**, aber der Ausweg, falls Fine-grained Tokens dauerhaft
   nicht reichen.
 
-## Entscheidung (Vorschlag)
+## Entscheidung
 
 ### 1. Konten
 
@@ -166,7 +167,10 @@ Ablauf (auf Deutsch auch in #27 Teil C und später in `docs/einrichtung.md`):
 2. **Eigenes, neues Ubuntu-Terminal** öffnen.
 3. Einen Wegwerf-Ordner nur für diese Anmeldung setzen:
    `export GH_CONFIG_DIR="$(mktemp -d)"`. Die GitHub-CLI speichert die Anmeldung dann nur dort,
-   nicht in `~/.config/gh`, wo der Bot angemeldet ist.
+   nicht in `~/.config/gh`, wo der Bot angemeldet ist. Direkt danach
+   `trap 'rm -rf "$GH_CONFIG_DIR"' EXIT` eingeben: Dann wird der Ordner auch gelöscht, wenn das
+   Terminal unerwartet beendet wird (bei einem harten Absturz greift das nicht, deshalb die
+   Prüfung in Schritt 9).
 4. Als Marc anmelden: `gh auth login --hostname github.com --web --insecure-storage`.
    `--insecure-storage` heißt hier: Die Anmeldung landet als Datei im Wegwerf-Ordner statt im
    Schlüsselbund und verschwindet so sicher mit dem Ordner. **Nicht** `gh auth setup-git`
@@ -175,7 +179,16 @@ Ablauf (auf Deutsch auch in #27 Teil C und später in `docs/einrichtung.md`):
 6. Das Skript bzw. den Befehl aus dem Issue ausführen.
 7. Abmelden und aufräumen: `gh auth logout --hostname github.com`, dann
    `rm -rf "$GH_CONFIG_DIR"` und das Terminal schließen.
-8. In einem neuen Terminal prüfen: `gh api user --jq .login` zeigt wieder den Bot.
+8. **Anmeldung bei GitHub widerrufen** (im Browser, als Marc): github.com → Profilbild →
+   Settings → Applications → Reiter „Authorized OAuth Apps“ → bei „GitHub CLI“ das Drei-Punkte-
+   Menü → **Revoke**. Grund: Die in WSL installierte GitHub-CLI (Ubuntu-Paket 2.46.0) löscht beim
+   Abmelden nur die lokale Kopie; die Anmeldung selbst bleibt bei GitHub gültig und läuft nicht
+   von allein ab. Erst ab gh v2.106.0 widerruft `gh auth logout` sie selbst. Der Klick schadet
+   nicht, weil Marc sonst nirgends über die GitHub-CLI angemeldet ist (der Bot nutzt einen
+   eigenen Token).
+9. In einem neuen Terminal prüfen: `gh api user --jq .login` zeigt wieder den Bot, und
+   `ls -d /tmp/tmp.*` zeigt keinen übrig gebliebenen Wegwerf-Ordner (falls doch: mit
+   `rm -rf /tmp/tmp.<name>` löschen).
 
 Alternative ohne Terminal: Einzelne Einstellungen klickt Marc im Browser nach einer Anleitung
 (z. B. Settings → Rules → Rulesets). Agenten liefern für jede Admin-Aufgabe beide Varianten:
@@ -233,8 +246,8 @@ Der Schutz liegt jetzt auf dem Server (Bot ohne Rechte). Der Guard ergänzt:
 - Das Schaufenster-Ruleset erlaubt Änderungen an `main` und Tags `v*` nur GitHub Actions
   (`actor_type: Integration`, `actor_id: 15368`) und Marc (`User`).
 - Nachteil: Das Schaufenster enthält eine Workflow-Datei (`.github/workflows/`), ist also nicht
-  mehr „nur Doku“. Marc kann das umkehren (Entscheidung E4 in ADR 0004); der Weg mit Deploy-Key
-  steht dort als Alternative.
+  mehr „nur Doku“. Marc hat das bewusst so gewählt (E4 in ADR 0004), es ist umkehrbar; der Weg
+  mit Deploy-Key steht dort als Alternative.
 
 ### 9. Kosten
 
@@ -288,12 +301,13 @@ Die Schritte für Marc stehen als deutsche Checkliste in #27 (Teil A); die Agent
   Bedrohungsmodell bewertet, ob WSL-Interop eingeschränkt wird (bricht u. a. das Öffnen des
   Browsers für OAuth-Anmeldungen).
 
-## Offene Entscheidung für Marc
+## Entscheidungen von Marc (2026-12-09)
 
-**E1 – Organisationsstruktur.** Zwei Organisationen (Option a) oder CC-Setup im persönlichen
-Konto lassen und nur eine Schaufenster-Organisation anlegen (Option c)?
-**Empfehlung (Standard): Option a.** Nur dort bekommt der Bot einen eng begrenzten Token, und
+Quelle: #24.
+
+**E1 – Organisationsstruktur:** Option a (zwei Organisationen, Werkstatt und Schaufenster).
+Begründung aus der Abwägung: Nur dort bekommt der Bot einen eng begrenzten Token, und
 die Organisation erzwingt 2FA, Token-Freigabe und -Laufzeit. Option c spart den Transfer, braucht
 aber einen gröberen Classic Token.
 
-(E2 bis E4 stehen in ADR 0004.)
+(E2 bis E4 stehen in ADR 0004, ebenfalls am 2026-12-09 entschieden.)

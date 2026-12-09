@@ -1,12 +1,12 @@
 # 0004 – n8n-Portfolio: Werkstatt, Schaufenster und Veröffentlichung
 
-- Status: vorgeschlagen (wartet auf Marcs Entscheidung, siehe „Offene Entscheidungen“)
+- Status: angenommen (2026-12-09), siehe „Entscheidungen von Marc (2026-12-09)“
 - Datum: 2026-12-09
 - Issue: #24 (hängt von ADR 0003 / #23 ab)
 
 ## Kurzfassung (für Marc)
 
-**Empfehlung:**
+**Entscheidung (von Marc am 2026-12-09 angenommen):**
 
 - **Werkstatt:** Die Agenten arbeiten in CC-Setup in einem neuen Paket `apps/n8n-portfolio`.
   Dort liegen nur **bereinigte** Workflows, Beschreibungen und ein kleines Werkzeug, das
@@ -113,7 +113,7 @@ Quellen: [Use n8n MCP server](https://docs.n8n.io/connect/connect-to-n8n-mcp-ser
 | Mermaid ([GitHub rendert Mermaid in Markdown](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams)) | Aus den Verbindungen lässt sich ein Flussdiagramm erzeugen. Auf GitHub Pages bräuchte es die Mermaid-Bibliothek (JavaScript). Das Layout weicht von der n8n-Arbeitsfläche ab.                                                                    | Verworfen als Hauptweg (zweite Darstellung, JS auf der Seite).                                                |
 | **Eigenes SVG aus `position` und `connections`**                                                                                                            | Die Knoten haben feste Koordinaten aus der Arbeitsfläche. Ein kleines, getestetes TypeScript-Modul zeichnet Kästen, Namen, Typ-Kürzel und Verbindungslinien.                                                                                     | **Gewählt:** keine Abhängigkeit, keine externen Anfragen, überall anzeigbar (README und Seite).               |
 
-## Entscheidung (Vorschlag)
+## Entscheidung
 
 ### 1. Werkstatt und Schaufenster
 
@@ -482,22 +482,22 @@ Reihenfolge (gemeinsam mit ADR 0003; sicherheitsrelevant = Label `security`):
 10. #33 – Erstes Release v1.0.0 mit den zwei Prototypen (backend) · sicherheitsrelevant · nach
     #30, #31, #32, #27 Teil B und C
 
-## Offene Entscheidungen für Marc
+## Entscheidungen von Marc (2026-12-09)
 
-**E2 – WSL auf Mirrored-Modus umstellen?** Damit erreichen die Agenten n8n unter
-`127.0.0.1`, und n8n muss nicht im Heimnetz sichtbar sein.
-**Empfehlung (Standard): ja.** Alternative: NAT behalten und n8n an die wechselnde WSL-Adapter-
-Adresse binden (fehleranfällig).
+Quelle: #24.
 
-**E3 – Interaktive n8n-Vorschau auf der Seite einbetten?** Sieht aus wie auf n8n.io, lädt aber
-bei jedem Besucher Inhalte von n8n-Servern und hängt an einer nicht offiziell gepflegten
-Komponente.
-**Empfehlung (Standard): nein**, nur eigene SVG-Bilder. Kann später nachgerüstet werden.
+**E2 – Mirrored-Modus:** ja (MCP muss funktionieren). Damit erreichen die Agenten n8n unter
+`127.0.0.1`, und n8n muss nicht im Heimnetz sichtbar sein. Verworfene Alternative: NAT behalten
+und n8n an die wechselnde WSL-Adapter-Adresse binden (fehleranfällig).
 
-**E4 – Workflow-Datei im Schaufenster („Pull statt Push“)?** Das Schaufenster holt sich jedes
-Release selbst aus CC-Setup. Dafür liegt dort eine Workflow-Datei, das Repo ist also nicht mehr
-reine Doku.
-**Empfehlung (Standard): ja.** Kein Schlüssel in CC-Setup, weniger Handgriffe für dich. Umkehrbar:
-Alternative ist der Push aus CC-Setup mit Deploy-Key (siehe „Alternativen“).
+**E3 – Interaktive Vorschau:** nein; statische Bilder (erzeugtes SVG oder Screenshots, je
+nachdem, was einfacher ist) reichen. Die eingebettete Vorschau hätte bei jedem Besucher Inhalte
+von n8n-Servern geladen und an einer nicht offiziell gepflegten Komponente gehangen. Kann später
+nachgerüstet werden.
 
-(E1 steht in ADR 0003.)
+**E4 – Veröffentlichung:** Variante A, „Pull statt Push“. Das Schaufenster holt sich jedes
+Release selbst aus CC-Setup; dafür liegt dort eine Workflow-Datei. Vorteil: kein Schlüssel in
+CC-Setup, weniger Handgriffe für Marc. Umkehrbar: Alternative ist der Push aus CC-Setup mit
+Deploy-Key (siehe „Alternativen“).
+
+(E1 steht in ADR 0003: Option a, zwei Organisationen.)
