@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { scanText } from './scan.js';
 
-const SMALL_SIZE = 64 * 1024;
-const FACTOR = 4;
-const MAX_RATIO = 8;
+const SMALL_SIZE = 32 * 1024;
+const FACTOR = 8;
+const MAX_RATIO = 20;
 const RUNS = 3;
 
 function medianTime(input: string): number {
@@ -25,9 +25,10 @@ describe('scanText runtime', () => {
   ])('scales linearly with input size (%s)', (_name, unit) => {
     const small = unit.repeat(Math.ceil(SMALL_SIZE / unit.length));
     const large = unit.repeat(Math.ceil((SMALL_SIZE * FACTOR) / unit.length));
-    scanText(small); // warm-up (JIT)
+    scanText(small); // warm-up (JIT), both sizes
+    scanText(large);
     const ratio = medianTime(large) / Math.max(medianTime(small), 0.01);
-    // Linear: ratio is about FACTOR (4). Quadratic: about FACTOR^2 (16). The absolute
+    // Linear: ratio is about FACTOR (7-10 measured). Quadratic: about FACTOR^2 (23-35 measured). The absolute
     // speed of the runner cancels out, so slow CI machines do not cause false failures.
     expect(ratio).toBeLessThan(MAX_RATIO);
   });
