@@ -68,6 +68,39 @@ describe('sanitizeWorkflow – URL credentials and query secrets (H1, H2)', () =
     expect(paramsOf(wrapNode({ url })).url).toBe('https://host.test/x?mail=user@example.com');
   });
 
+  it.each([
+    [
+      'http://localhost:5678/webhook/x?to=jane@mail.test',
+      'http://localhost:5678/webhook/x?to=user@example.com',
+    ],
+    ['https://registry.test:443/@scope/pkg', 'https://registry.test:443/@scope/pkg'],
+    ['https://host.test:8080/x?mail=a@b.test', 'https://host.test:8080/x?mail=user@example.com'],
+    ['https://host.test/x#a@b.test', 'https://host.test/x#user@example.com'],
+  ])('keeps host, port and path without credentials (%s)', (url, expected) => {
+    const result = sanitizeWorkflow(wrapNode({ url }));
+    expect(result.workflow.nodes[0]?.parameters.url).toBe(expected);
+    expect(result.replacements.some((r) => r.kind === 'secret-url')).toBe(false);
+  });
+
+  it.each([
+    [
+      'https://u:pw@host.test/p?email=a@b.test',
+      'https://YOUR_USER:YOUR_PASSWORD@host.test/p?email=user@example.com',
+    ],
+    [
+      'https://u:pw@host.test#a@b.test',
+      'https://YOUR_USER:YOUR_PASSWORD@host.test#user@example.com',
+    ],
+    [
+      'https://u:pa/ss?x@host.test/p?e=a@b.test',
+      'https://YOUR_USER:YOUR_PASSWORD@host.test/p?e=user@example.com',
+    ],
+  ])('keeps the real host with credentials plus later @ (%s)', (url, expected) => {
+    const result = sanitizeWorkflow(wrapNode({ url }));
+    expect(result.workflow.nodes[0]?.parameters.url).toBe(expected);
+    expect(JSON.stringify(result)).not.toMatch(/pw@|u:pa|b\.test/);
+  });
+
   it('replaces secret query parameters in URLs', () => {
     const url = 'https://api.test/v1?api_key=FAKEKEY123&key=AIzaFAKE&q=widgets#frag';
     const result = sanitizeWorkflow(wrapNode({ url }));

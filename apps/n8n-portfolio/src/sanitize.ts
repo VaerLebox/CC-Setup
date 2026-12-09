@@ -176,19 +176,22 @@ function cleanQueryParam(param: string): string {
  * nicht als Zugangsdaten gilt.
  */
 function splitAuthority(rest: string): { authority: string; tail: string; hasUserinfo: boolean } {
-  const firstDelimiter = rest.search(/[/?@]/);
-  const colon = rest.indexOf(':');
-  const passwordForm = colon >= 0 && (firstDelimiter < 0 || colon < firstDelimiter);
-  const lastAt = rest.lastIndexOf('@');
-  if (passwordForm && lastAt >= 0) {
-    const hostEnd = rest.slice(lastAt + 1).search(/[/?]/);
-    const end = hostEnd < 0 ? rest.length : lastAt + 1 + hostEnd;
-    return { authority: rest.slice(0, end), tail: rest.slice(end), hasUserinfo: true };
+  const standardEnd = rest.search(/[/?#]/);
+  const end = standardEnd < 0 ? rest.length : standardEnd;
+  const standard = rest.slice(0, end);
+  if (standard.includes('@')) {
+    return { authority: standard, tail: rest.slice(end), hasUserinfo: true };
   }
-  const authorityEnd = rest.search(/[/?]/);
-  const end = authorityEnd < 0 ? rest.length : authorityEnd;
-  const authority = rest.slice(0, end);
-  return { authority, tail: rest.slice(end), hasUserinfo: authority.includes('@') };
+  // `host:5678/...` ist ein Port, kein Passwort.
+  const isPort = /^[^/?#@:]*:\d*(?:[/?#]|$)/.test(rest);
+  const firstAt = rest.indexOf('@');
+  if (!isPort && standard.includes(':') && firstAt >= 0) {
+    // Passwort mit `/`, `?` oder `#`: Hostende erst nach dem ersten `@` suchen.
+    const hostEnd = rest.slice(firstAt + 1).search(/[/?#]/);
+    const credEnd = hostEnd < 0 ? rest.length : firstAt + 1 + hostEnd;
+    return { authority: rest.slice(0, credEnd), tail: rest.slice(credEnd), hasUserinfo: true };
+  }
+  return { authority: standard, tail: rest.slice(end), hasUserinfo: false };
 }
 
 /** Ersetzt Zugangsdaten (`user:pass@`) und geheime Query-Parameter in einer URL, Host bleibt. */
