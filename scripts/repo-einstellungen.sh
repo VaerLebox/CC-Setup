@@ -62,7 +62,7 @@ fi
 echo "Fertig. Prüfen: https://github.com/$REPO/settings/rules"
 
 # Nur der Name des Secrets wird abgefragt und gezeigt, nie der Wert.
-if names=$(gh api "repos/$REPO/actions/secrets" --jq '.secrets[].name' 2>/dev/null); then
+if names=$(gh api --paginate "repos/$REPO/actions/secrets" --jq '.secrets[].name' 2>/dev/null); then
   if grep -qx 'CLAUDE_CODE_OAUTH_TOKEN' <<<"$names"; then
     echo "OK: Secret CLAUDE_CODE_OAUTH_TOKEN ist vorhanden."
   else

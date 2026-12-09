@@ -21,7 +21,8 @@ setup() {
   mkdir -p "$HOME" "$FAKE_STATE"
   export GIT_CONFIG_NOSYSTEM=1
   export PATH="$TESTS_DIR/fake-bin:$ORIGINAL_PATH"
-  unset GH_TOKEN GITHUB_TOKEN FAKE_SECRETS FAKE_SECRETS_FAIL FAKE_SECOND_ACCOUNT
+  unset XDG_CONFIG_HOME GH_TOKEN GITHUB_TOKEN FAKE_SECRETS FAKE_SECRETS_FAIL FAKE_SECOND_ACCOUNT
+  unset FAKE_LOGOUT_FAIL FAKE_LOGIN_FAIL
 }
 
 teardown() {
@@ -138,14 +139,78 @@ test_wsl_env_token_set() {
   check "wsl: gesetztes GH_TOKEN bricht ab" exit_is 1
   check "wsl: gesetztes GH_TOKEN meldet nicht ab" no_logout
   teardown
+  setup
+  export GITHUB_TOKEN=whatever
+  run 'j\nbot-token\n' "$WSL" test-bot "$BOT_EMAIL"
+  check "wsl: gesetztes GITHUB_TOKEN bricht ab" exit_is 1
+  check "wsl: gesetztes GITHUB_TOKEN meldet nicht ab" no_logout
+  teardown
 }
 
 test_wsl_second_account() {
   setup
   export FAKE_SECOND_ACCOUNT=1
+  printf 'marc-token' >"$FAKE_STATE/token"
   run 'j\nbot-token\n' "$WSL" test-bot "$BOT_EMAIL"
-  check "wsl: zweites Konto wird erkannt" exit_is 1
-  check "wsl: zweites Konto meldet keinen Erfolg" not_contains "OK: nur Bot"
+  check "wsl: zweites Konto bricht ab" exit_is 1
+  check "wsl: zweites Konto nennt nichts geändert" contains "Es wurde nichts geändert"
+  check "wsl: zweites Konto meldet nicht ab" no_logout
+  teardown
+}
+
+test_wsl_store_helper() {
+  setup
+  "$REAL_GIT" config --file "$HOME/.gitconfig" credential.helper store
+  printf 'marc-token' >"$FAKE_STATE/token"
+  run 'j\nbot-token\n' "$WSL" test-bot "$BOT_EMAIL"
+  check "wsl: store-Helper bricht ab" exit_is 1
+  check "wsl: store-Helper nennt .git-credentials" contains ".git-credentials"
+  check "wsl: store-Helper nennt nichts geändert" contains "Es wurde nichts geändert"
+  check "wsl: store-Helper meldet nicht ab" no_logout
+  check "wsl: store-Helper lässt Konfiguration" grep -q store "$HOME/.gitconfig"
+  teardown
+}
+
+test_wsl_cache_helper() {
+  setup
+  "$REAL_GIT" config --file "$HOME/.gitconfig" credential.helper cache
+  printf 'marc-token' >"$FAKE_STATE/token"
+  run 'j\nbot-token\n' "$WSL" test-bot "$BOT_EMAIL"
+  check "wsl: cache-Helper bricht ab" exit_is 1
+  check "wsl: cache-Helper nennt nichts geändert" contains "Es wurde nichts geändert"
+  check "wsl: cache-Helper meldet nicht ab" no_logout
+  teardown
+}
+
+test_wsl_duplicate_helper_key() {
+  setup
+  "$REAL_GIT" config --file "$HOME/.gitconfig" --add credential.helper manager
+  "$REAL_GIT" config --file "$HOME/.gitconfig" --add credential.helper manager-core
+  run 'j\nbot-token\n' "$WSL" test-bot "$BOT_EMAIL"
+  check "wsl: doppelter Helper-Schlüssel klappt" exit_is 0
+  check "wsl: doppelter Helper-Schlüssel entfernt manager" file_lacks "manager" "$HOME/.gitconfig"
+  teardown
+}
+
+test_wsl_logout_failure() {
+  setup
+  export FAKE_LOGOUT_FAIL=1
+  printf 'marc-token' >"$FAKE_STATE/token"
+  run 'j\nbot-token\n' "$WSL" test-bot "$BOT_EMAIL"
+  check "wsl: Logout-Fehler bricht ab" exit_is 1
+  check "wsl: Logout-Fehler nennt echte Ursache" contains "logout kaputt"
+  check "wsl: Logout-Fehler behauptet nicht 'nicht angemeldet'" not_contains "war nicht angemeldet"
+  teardown
+}
+
+test_wsl_bot_login_failure() {
+  setup
+  export FAKE_LOGIN_FAIL=1
+  printf 'marc-token' >"$FAKE_STATE/token"
+  run 'j\nbot-token\n' "$WSL" test-bot "$BOT_EMAIL"
+  check "wsl: Bot-Login-Fehler bricht ab" exit_is 1
+  check "wsl: Bot-Login-Fehler erklärt nächsten Schritt" contains "Starte das Skript noch einmal"
+  check "wsl: Bot-Login-Fehler nennt Moderator" contains "Moderator"
   teardown
 }
 
@@ -157,32 +222,32 @@ mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 
 test_n8n_success() {
   setup
-  run 'secret-key-123\n' "$N8N"
+  run 'secret-key-1234567890abc\n' "$N8N"
   local file="$HOME/.config/cc-setup/n8n.env"
   check "n8n: Erfolg" exit_is 0
-  check "n8n: Schlüssel nicht in der Ausgabe" not_contains "secret-key-123"
+  check "n8n: Schlüssel nicht in der Ausgabe" not_contains "secret-key-1234567890abc"
   check "n8n: Ordner 700" test "$(mode_of "$HOME/.config/cc-setup")" = "700"
   check "n8n: Datei 600" test "$(mode_of "$file")" = "600"
   check "n8n: URL in Datei" grep -qx 'N8N_URL=http://127.0.0.1:5678' "$file"
-  check "n8n: Schlüssel in Datei" grep -qx 'N8N_API_KEY=secret-key-123' "$file"
+  check "n8n: Schlüssel in Datei" grep -qx 'N8N_API_KEY=secret-key-1234567890abc' "$file"
   teardown
 }
 
 test_n8n_overwrite_declined() {
   setup
-  run 'first-key\n' "$N8N"
+  run 'first-key-1234567890abcdef\n' "$N8N"
   run 'n\n' "$N8N"
   check "n8n: Nein bricht ab" exit_is 1
-  check "n8n: Datei unverändert" grep -qx 'N8N_API_KEY=first-key' "$HOME/.config/cc-setup/n8n.env"
+  check "n8n: Datei unverändert" grep -qx 'N8N_API_KEY=first-key-1234567890abcdef' "$HOME/.config/cc-setup/n8n.env"
   teardown
 }
 
 test_n8n_overwrite_confirmed() {
   setup
-  run 'first-key\n' "$N8N"
-  run 'j\nsecond-key\n' "$N8N"
+  run 'first-key-1234567890abcdef\n' "$N8N"
+  run 'j\nsecond-key-1234567890abcde\n' "$N8N"
   check "n8n: Ja überschreibt" exit_is 0
-  check "n8n: neuer Schlüssel in Datei" grep -qx 'N8N_API_KEY=second-key' "$HOME/.config/cc-setup/n8n.env"
+  check "n8n: neuer Schlüssel in Datei" grep -qx 'N8N_API_KEY=second-key-1234567890abcde' "$HOME/.config/cc-setup/n8n.env"
   teardown
 }
 
@@ -194,6 +259,45 @@ test_n8n_invalid_key() {
   run 'two words\n' "$N8N"
   check "n8n: Schlüssel mit Leerzeichen bricht ab" exit_is 1
   check "n8n: Schlüssel mit Leerzeichen schreibt nichts" test ! -e "$HOME/.config/cc-setup/n8n.env"
+  run 'short-key\n' "$N8N"
+  check "n8n: zu kurzer Schlüssel bricht ab" exit_is 1
+  check "n8n: zu kurzer Schlüssel schreibt nichts" test ! -e "$HOME/.config/cc-setup/n8n.env"
+  run 'abcdefghij$(touch-x)abcdefghij\n' "$N8N"
+  check "n8n: Sonderzeichen im Schlüssel brechen ab" exit_is 1
+  run "abcdefghij'abcdefghij;abcdefghij\\n" "$N8N"
+  check "n8n: Anführungszeichen im Schlüssel brechen ab" exit_is 1
+  check "n8n: Sonderzeichen legen keinen Ordner an" test ! -e "$HOME/.config/cc-setup"
+  teardown
+}
+
+test_n8n_folder_permissions_fixed() {
+  setup
+  mkdir -p "$HOME/.config/cc-setup"
+  chmod 755 "$HOME/.config/cc-setup"
+  run 'secret-key-1234567890abc\n' "$N8N"
+  check "n8n: vorhandener Ordner Erfolg" exit_is 0
+  check "n8n: vorhandener Ordner wird 700" test "$(mode_of "$HOME/.config/cc-setup")" = "700"
+  teardown
+}
+
+test_n8n_folder_unchanged_on_abort() {
+  setup
+  mkdir -p "$HOME/.config/cc-setup"
+  chmod 755 "$HOME/.config/cc-setup"
+  run '\n' "$N8N"
+  check "n8n: Abbruch bei leerem Schlüssel" exit_is 1
+  check "n8n: Abbruch lässt Ordnerrechte" test "$(mode_of "$HOME/.config/cc-setup")" = "755"
+  teardown
+}
+
+test_n8n_symlink_folder() {
+  setup
+  mkdir -p "$HOME/.config" "$TMP/elsewhere"
+  ln -s "$TMP/elsewhere" "$HOME/.config/cc-setup"
+  run 'secret-key-1234567890abc\n' "$N8N"
+  check "n8n: Symlink-Ordner bricht ab" exit_is 1
+  check "n8n: Symlink-Ordner nennt nichts geändert" contains "Es wurde nichts geändert"
+  check "n8n: Symlink-Ziel bleibt leer" test -z "$(ls -A "$TMP/elsewhere")"
   teardown
 }
 
@@ -208,6 +312,7 @@ test_repo_secret_reported() {
   run '' "$REPO_SCRIPT" org/repo
   check "repo: vorhandenes Secret wird gemeldet" contains "OK: Secret CLAUDE_CODE_OAUTH_TOKEN ist vorhanden"
   check "repo: Erfolg-Exitcode" exit_is 0
+  check "repo: Secrets mit --paginate abgefragt" grep -q 'api --paginate repos/org/repo/actions/secrets' "$FAKE_STATE/calls"
 
   export FAKE_SECRETS="OTHER"
   run '' "$REPO_SCRIPT" org/repo

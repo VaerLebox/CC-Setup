@@ -14,8 +14,13 @@ fail() {
 }
 
 umask 077
-mkdir -p "$CONFIG_DIR"
-chmod 700 "$CONFIG_DIR"
+
+# Prüfungen zuerst: bis zum Schreiben wird nichts angelegt oder geändert.
+[ ! -L "$CONFIG_DIR" ] || fail "$CONFIG_DIR ist ein Symlink. Bitte dem Moderator melden. Es wurde nichts geändert."
+if [ -e "$CONFIG_DIR" ]; then
+  [ -d "$CONFIG_DIR" ] || fail "$CONFIG_DIR ist kein Ordner. Es wurde nichts geändert."
+  [ -O "$CONFIG_DIR" ] || fail "$CONFIG_DIR gehört nicht dir. Bitte dem Moderator melden. Es wurde nichts geändert."
+fi
 
 if [ -e "$ENV_FILE" ]; then
   read -r -p "$ENV_FILE existiert schon. Überschreiben? (j/N) " answer || answer=""
@@ -26,7 +31,11 @@ echo "n8n-API-Schlüssel einfügen (wird nicht angezeigt) und Enter drücken:"
 IFS= read -rs key || key=""
 echo
 [ -n "$key" ] || fail "Kein Schlüssel eingegeben. Es wurde nichts geändert."
-[[ ! "$key" =~ [[:space:]] ]] || fail "Der Schlüssel enthält Leerzeichen. Es wurde nichts geändert."
+[[ "$key" =~ ^[A-Za-z0-9._-]{20,4096}$ ]] ||
+  fail "Der Schlüssel hat ein unerwartetes Format (erlaubt: 20 bis 4096 Zeichen aus Buchstaben, Ziffern, Punkt, Unterstrich, Bindestrich). Es wurde nichts geändert."
+
+mkdir -p "$CONFIG_DIR"
+chmod 700 "$CONFIG_DIR"
 
 # Erst in eine Temp-Datei im selben Ordner schreiben, dann umbenennen: nie eine halbe Datei.
 tmp=$(mktemp "$CONFIG_DIR/n8n.env.XXXXXX")
