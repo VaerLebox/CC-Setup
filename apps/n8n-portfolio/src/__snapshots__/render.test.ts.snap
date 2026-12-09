@@ -1,0 +1,19 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderWorkflowSvg > matches the stored snapshot for a fixed fixture 1`] = `
+"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-82 -182 1482 674" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+<title id="t">WF</title>
+<desc id="d">Diagram of the workflow &quot;WF&quot; with 5 steps</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#6b7280"/></marker></defs>
+<rect x="-50" y="-150" width="500" height="100" rx="6" fill="#fff6d6" stroke="#e0c96b"/>
+<rect x="0" y="300" width="240" height="160" rx="6" fill="#fff6d6" stroke="#e0c96b"/>
+<path d="M168 28 C234 28 234 128 300 128" fill="none" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<path d="M468 128 C534 128 534 28 600 28" fill="none" stroke="#6b7280" stroke-width="2" marker-end="url(#arrow)"/>
+<g><rect x="0" y="0" width="168" height="56" rx="8" fill="#1b6e3c"/><text x="12" y="24" font-size="14" font-weight="600" fill="#ffffff">Hook</text><text x="12" y="43" font-size="11" fill="#ffffff" fill-opacity="0.9">webhook</text></g>
+<g><rect x="300" y="100" width="168" height="56" rx="8" fill="#6d3fb3"/><text x="312" y="124" font-size="14" font-weight="600" fill="#ffffff">Ask</text><text x="312" y="143" font-size="11" fill="#ffffff" fill-opacity="0.9">agent</text></g>
+<g opacity="0.5"><rect x="600" y="0" width="168" height="56" rx="8" fill="#b04a00"/><text x="612" y="24" font-size="14" font-weight="600" fill="#ffffff">Call</text><text x="612" y="43" font-size="11" fill="#ffffff" fill-opacity="0.9">httpRequest</text></g>
+<g><rect x="900" y="0" width="168" height="56" rx="8" fill="#4a5568"/><text x="912" y="24" font-size="14" font-weight="600" fill="#ffffff">Pick</text><text x="912" y="43" font-size="11" fill="#ffffff" fill-opacity="0.9">if</text></g>
+<g><rect x="1200" y="0" width="168" height="56" rx="8" fill="#1f5fa8"/><text x="1212" y="24" font-size="14" font-weight="600" fill="#ffffff">Chat</text><text x="1212" y="43" font-size="11" fill="#ffffff" fill-opacity="0.9">slack</text></g>
+</svg>
+"
+`;
