@@ -1,0 +1,154 @@
+# Vorlage, läuft in CC-Setup NICHT (nur Dateien in .github/workflows/ laufen).
+# Marc kopiert sie einmalig im Browser in das Schaufenster-Repo
+# (marc-schlueter-automation/n8n-automation-portfolio) nach
+# .github/workflows/publish-portfolio.yml. Anleitung: docs/einrichtung.md, Abschnitt "Schaufenster".
+# Entwurf und Begründung: docs/adr/0004-n8n-portfolio.md (Abschnitt 10), Bedrohungsmodell
+# docs/threat-models/n8n-portfolio.md (N-T7, N-E4).
+#
+# Ablauf: Marc startet "Run workflow" mit einer Versionsnummer. Das Schaufenster holt sich den
+# Tag portfolio-v<version> aus dem öffentlichen CC-Setup, baut die Seite und macht genau einen
+# Commit "release: v<version>". Es gibt kein Geheimnis in CC-Setup; der Schreib-Token ist der
+# eigene GITHUB_TOKEN des Schaufensters.
+name: Publish portfolio
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish, e.g. 1.0.0 (tag portfolio-v<version> in CC-Setup)'
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: publish-portfolio
+  cancel-in-progress: false
+
+env:
+  # Nach dem Umzug von CC-Setup in die Werkstatt-Org (#28) hier den neuen Besitzer eintragen
+  # (GitHub leitet den alten Namen zwar weiter, ein Eintrag mit dem echten Namen ist sauberer).
+  SOURCE_REPO: VaerLebox/CC-Setup
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      source_sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Validate input
+        env:
+          VERSION: ${{ inputs.version }}
+          REF: ${{ github.ref }}
+        run: |
+          if ! printf '%s' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+            echo "Version must look like 1.2.3" >&2
+            exit 1
+          fi
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "Start this workflow from branch main only" >&2
+            exit 1
+          fi
+
+      - name: Check out CC-Setup at the release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: refs/tags/portfolio-v${{ inputs.version }}
+          path: cc-setup
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tag commit must be on main and portfolio.json must match
+        id: source
+        working-directory: cc-setup
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          git merge-base --is-ancestor HEAD origin/main \
+            || { echo "Tag commit is not part of main" >&2; exit 1; }
+          manifest_version=$(node -p "JSON.parse(require('node:fs').readFileSync('apps/n8n-portfolio/portfolio.json','utf8')).version")
+          if [ "$manifest_version" != "$VERSION" ]; then
+            echo "portfolio.json has version $manifest_version, expected $VERSION" >&2
+            exit 1
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: cc-setup/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: cc-setup/.nvmrc
+
+      - name: Install dependencies
+        working-directory: cc-setup
+        run: pnpm install --frozen-lockfile
+
+      - name: Check workshop content
+        working-directory: cc-setup
+        run: pnpm --filter @cc-setup/n8n-portfolio run check
+
+      - name: Build showcase
+        working-directory: cc-setup
+        run: pnpm --filter @cc-setup/n8n-portfolio run build
+
+      # Der Build prüft seine Ausgabe selbst (verifyOutput); der Job publish prüft sie
+      # noch einmal (Dateityp-Liste, kein <script, Größe) und gilt als letzte Sperre.
+      - name: Upload showcase
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: showcase
+          path: cc-setup/apps/n8n-portfolio/dist/showcase
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 1
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # Exakt der Commit, der gebaut wurde (nicht noch einmal der Tag-Name). Nur das
+      # Skript-Verzeichnis, kein pnpm install, keine Abhängigkeiten mit Schreib-Token.
+      - name: Check out the publish script from the exact built commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ needs.build.outputs.source_sha }}
+          path: cc-setup
+          sparse-checkout: apps/n8n-portfolio/publish
+          persist-credentials: false
+
+      - name: Download showcase
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: showcase
+          path: artifact
+
+      # Nur dieser Checkout behält den Token (zum Pushen); er gehört dem Schaufenster selbst.
+      - name: Check out this repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: showcase
+          fetch-depth: 0
+
+      - name: Assemble, commit, tag and push
+        env:
+          VERSION: ${{ inputs.version }}
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+        run: |
+          node cc-setup/apps/n8n-portfolio/publish/assemble-release.mjs \
+            --artifact artifact \
+            --repo showcase \
+            --version "$VERSION" \
+            --source-sha "$SOURCE_SHA"
