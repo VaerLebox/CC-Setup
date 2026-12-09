@@ -1,17 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { scanText } from './scan.js';
 
+const SMALL_SIZE = 256 * 1024;
+const FACTOR = 4;
+const MAX_RATIO = 8;
+const RUNS = 5;
+
+function medianTime(input: string): number {
+  const times: number[] = [];
+  for (let i = 0; i < RUNS; i++) {
+    const started = performance.now();
+    scanText(input);
+    times.push(performance.now() - started);
+  }
+  times.sort((x, y) => x - y);
+  return times[Math.floor(RUNS / 2)] ?? 0;
+}
+
 describe('scanText runtime', () => {
   it.each([
     ['repeated scheme starts', 'a://'],
     ['repeated nested urls', 'http://x.example.com/'],
     ['repeated userinfo', 'a://u@'],
-  ])('stays linear on a 1 MB adversarial input (%s)', (name, unit) => {
-    const input = unit.repeat(Math.ceil((1024 * 1024) / unit.length));
-    const started = performance.now();
-    scanText(input);
-    const elapsed = performance.now() - started;
-    expect(elapsed).toBeLessThan(2000);
+  ])('scales linearly with input size (%s)', (_name, unit) => {
+    const small = unit.repeat(Math.ceil(SMALL_SIZE / unit.length));
+    const large = unit.repeat(Math.ceil((SMALL_SIZE * FACTOR) / unit.length));
+    scanText(small); // warm-up (JIT)
+    const ratio = medianTime(large) / Math.max(medianTime(small), 0.01);
+    // Linear: ratio is about FACTOR (4). Quadratic: about FACTOR^2 (16). The absolute
+    // speed of the runner cancels out, so slow CI machines do not cause false failures.
+    expect(ratio).toBeLessThan(MAX_RATIO);
   });
 
   it('still finds a nested private url inside a long token', () => {
