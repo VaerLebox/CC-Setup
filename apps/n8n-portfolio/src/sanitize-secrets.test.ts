@@ -45,6 +45,11 @@ describe('sanitizeWorkflow – URL credentials and query secrets (H1, H2)', () =
       'https://YOUR_USER:YOUR_PASSWORD@host.test/x',
     ],
     ['at sign in password', 'ftp://u:p@ss@host.test', 'ftp://YOUR_USER:YOUR_PASSWORD@host.test'],
+    [
+      'slash and question mark in password',
+      'https://u:pa/ss?x@host.test/x',
+      'https://YOUR_USER:YOUR_PASSWORD@host.test/x',
+    ],
     ['user only', 'https://admin@host.test/x', 'https://YOUR_USER:YOUR_PASSWORD@host.test/x'],
     [
       'inside text',
@@ -55,7 +60,7 @@ describe('sanitizeWorkflow – URL credentials and query secrets (H1, H2)', () =
     const result = sanitizeWorkflow(wrapNode({ url }));
     expect(result.workflow.nodes[0]?.parameters.url).toBe(expected);
     expect(result.replacements).toEqual([{ path: 'nodes[0].parameters.url', kind: 'secret-url' }]);
-    expect(JSON.stringify(result)).not.toMatch(/hunter2|S3cr|example\.com|ss@/);
+    expect(JSON.stringify(result)).not.toMatch(/hunter2|S3cr|example\.com|ss@|pa\/ss/);
   });
 
   it('does not treat an e-mail in the query as userinfo', () => {

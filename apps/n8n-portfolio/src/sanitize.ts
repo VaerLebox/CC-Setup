@@ -169,17 +169,38 @@ function cleanQueryParam(param: string): string {
   return isSecretName(decoded) ? `${name}=${secretPlaceholder(decoded)}` : param;
 }
 
+/**
+ * Trennt Authority und Rest. Hat die URL die Form `user:pass@...` (Doppelpunkt vor dem ersten
+ * `/`, `?`, `@`), endet die Authority am letzten `@`, damit `/` oder `?` im Passwort kein
+ * Praefix leaken (L4). Sonst endet sie am ersten `/` oder `?`, damit eine E-Mail in der Query
+ * nicht als Zugangsdaten gilt.
+ */
+function splitAuthority(rest: string): { authority: string; tail: string; hasUserinfo: boolean } {
+  const firstDelimiter = rest.search(/[/?@]/);
+  const colon = rest.indexOf(':');
+  const passwordForm = colon >= 0 && (firstDelimiter < 0 || colon < firstDelimiter);
+  const lastAt = rest.lastIndexOf('@');
+  if (passwordForm && lastAt >= 0) {
+    const hostEnd = rest.slice(lastAt + 1).search(/[/?]/);
+    const end = hostEnd < 0 ? rest.length : lastAt + 1 + hostEnd;
+    return { authority: rest.slice(0, end), tail: rest.slice(end), hasUserinfo: true };
+  }
+  const authorityEnd = rest.search(/[/?]/);
+  const end = authorityEnd < 0 ? rest.length : authorityEnd;
+  const authority = rest.slice(0, end);
+  return { authority, tail: rest.slice(end), hasUserinfo: authority.includes('@') };
+}
+
 /** Ersetzt Zugangsdaten (`user:pass@`) und geheime Query-Parameter in einer URL, Host bleibt. */
 function cleanUrl(token: string): string {
   const schemeEnd = token.indexOf('://') + 3;
   const scheme = token.slice(0, schemeEnd);
   const rest = token.slice(schemeEnd);
-  const authorityEnd = rest.search(/[/?]/);
-  const authority = authorityEnd < 0 ? rest : rest.slice(0, authorityEnd);
-  const tail = authorityEnd < 0 ? '' : rest.slice(authorityEnd);
+  const { authority, tail, hasUserinfo } = splitAuthority(rest);
   const at = authority.lastIndexOf('@');
-  const cleanAuthority =
-    at < 0 ? authority : `${URL_PLACEHOLDER_USERINFO}@${authority.slice(at + 1)}`;
+  const cleanAuthority = hasUserinfo
+    ? `${URL_PLACEHOLDER_USERINFO}@${authority.slice(at + 1)}`
+    : authority;
   const hash = tail.indexOf('#');
   const beforeHash = hash < 0 ? tail : tail.slice(0, hash);
   const fragment = hash < 0 ? '' : tail.slice(hash);
