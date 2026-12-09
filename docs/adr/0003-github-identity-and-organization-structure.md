@@ -191,8 +191,11 @@ Actions auf Standard-Runnern. **0 €.**
 
 ## Migration (Reihenfolge)
 
-1. **Vorbereitung (Agenten, vor dem Transfer):** Fix für `ai-review` (Punkt 6) und Ruleset-
-   Vorlage (Punkt 5) per PR; Marc mergt (Regeldateien).
+Die Schritte für Marc stehen als deutsche Checkliste in #27 (Teil A); die Agenten-Arbeit in
+#26 und #28. Bedrohungsmodell: #25.
+
+1. **Vorbereitung (Agenten, vor dem Transfer, #26):** Fix für `ai-review` (Punkt 6) und
+   Ruleset-Vorlage (Punkt 5) per PR; Marc mergt (Regeldateien).
 2. **Marc:** Bot-Konto mit 2FA anlegen; Werkstatt- und Schaufenster-Org anlegen und einstellen.
 3. **Marc:** CC-Setup in die Werkstatt-Org übertragen (Settings → Danger Zone → Transfer).
 4. **Marc:** In WSL `git remote set-url origin https://github.com/<werkstatt-org>/CC-Setup.git`;
@@ -200,7 +203,7 @@ Actions auf Standard-Runnern. **0 €.**
    ausführen (Ruleset, Secret Scanning usw. neu anwenden), danach in WSL abmelden.
 5. **Marc:** Bot einladen (Write auf CC-Setup), als Bot Token erzeugen, Token-Freigabe in der
    Org bestätigen, in WSL als Bot anmelden, Git-Identität setzen.
-6. **Agenten (devops):** Abnahmetest (siehe unten), Doku und Skripte auf neue Adresse.
+6. **Agenten (devops, #28):** Abnahmetest (siehe unten), Doku und Skripte auf neue Adresse.
 7. **Abnahmetest (aus #23):** Ein Test-PR des Bots, der `.claude/` ändert, zeigt in der
    Rule-Suite `pull_request: fail`, bis Marc freigibt. Ein Entwurf bekommt nie ein grünes
    `ai-review`. Der Bot kann weder `--admin` mergen noch Rulesets lesen/ändern (403).

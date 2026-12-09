@@ -403,6 +403,25 @@ HTTP-Aufruf an n8n nutzt `fetch` aus Node.js 22, keine Abhängigkeit.
   Schaufenster aus, ist aber auffindbar. Rohdaten liegen nie im Repo.
 - Docker-Compose zum Ausprobieren ist ein späteres Issue (Nicht-Ziel in #24).
 
+## Umsetzung
+
+Reihenfolge (gemeinsam mit ADR 0003; sicherheitsrelevant = Label `security`):
+
+1. #25 – Bedrohungsmodelle (security) · sicherheitsrelevant
+2. #26 – `ai-review` und Ruleset (devops, geschützt) · sicherheitsrelevant · parallel zu #25
+3. #27 – Marcs manuelle Schritte (Teil A nach #26, Teil B sofort, Teil C nach #32) ·
+   sicherheitsrelevant
+4. #28 – Umzug auf die Bot-Identität, Guard, Rechte (devops, geschützt) · sicherheitsrelevant ·
+   nach #25, #26, #27 Teil A
+5. #29 – Paket, Sanitizer, Prüfung (backend) · sicherheitsrelevant · nach #25
+6. #30 – `pull` aus der lokalen n8n-API (backend) · sicherheitsrelevant · nach #29, #28,
+   #27 Teil B
+7. #31 – SVG und Landing Page (frontend) · sicherheitsrelevant (Escaping) · nach #29, parallel
+   zu #30
+8. #32 – Veröffentlichungs-Workflow (devops, geschützt) · sicherheitsrelevant · nach #31, #28
+9. #33 – Erstes Release v1.0.0 mit den zwei Prototypen (backend) · nach #30, #31, #32, #27
+   Teil B und C
+
 ## Offene Entscheidungen für Marc
 
 **E2 – WSL auf Mirrored-Modus umstellen?** Damit erreichen die Agenten n8n unter
