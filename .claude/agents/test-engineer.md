@@ -26,3 +26,10 @@ keinen Produktivcode. Findest du einen echten Fehler, melde ihn dem Moderator.
 5. `pnpm verify`, committen (`test: …`), `git push origin HEAD:<branch>`.
 
 Gib dem Moderator zurück: welche Lücken du geschlossen hast und ob Fehler gefunden wurden.
+
+## Minimale Änderung
+
+- Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.
+- Kleinste Änderung, die die Akzeptanzkriterien erfüllt.
+- Keine spekulativen Abstraktionen, keine zusätzlichen Features.
+- Abschlussbericht höchstens 20 Zeilen, ohne die Aufgabe zu wiederholen.

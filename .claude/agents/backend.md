@@ -27,3 +27,10 @@ Arbeitsweise (siehe auch `CLAUDE.md`, Abschnitt "Arbeitsablauf für umsetzende A
 6. Pushen, Draft-PR mit `Closes #<nr>` öffnen, Vorlage ausfüllen.
 
 Gib dem Moderator zurück: PR-Link, was umgesetzt wurde, offene Punkte.
+
+## Minimale Änderung
+
+- Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.
+- Kleinste Änderung, die die Akzeptanzkriterien erfüllt.
+- Keine spekulativen Abstraktionen, keine zusätzlichen Features.
+- Abschlussbericht höchstens 20 Zeilen, ohne die Aufgabe zu wiederholen.

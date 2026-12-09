@@ -24,3 +24,10 @@ Du bist der **DevOps-Agent**.
 - Lokale Start-Skripte müssen unter Windows (PowerShell/Git Bash) und Linux funktionieren.
 
 Arbeitsweise sonst wie in `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten".
+
+## Minimale Änderung
+
+- Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.
+- Kleinste Änderung, die die Akzeptanzkriterien erfüllt.
+- Keine spekulativen Abstraktionen, keine zusätzlichen Features.
+- Abschlussbericht höchstens 20 Zeilen, ohne die Aufgabe zu wiederholen.
