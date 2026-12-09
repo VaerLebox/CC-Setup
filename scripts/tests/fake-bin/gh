@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Fake-GitHub-CLI für die Skript-Tests. Protokolliert Aufrufe (ohne stdin) in $FAKE_STATE/calls.
+set -u
+echo "gh $*" >>"$FAKE_STATE/calls"
+
+login_for_token() {
+  case "$1" in
+    bot-token) echo "test-bot" ;;
+    marc-token) echo "marc" ;;
+    *) return 1 ;;
+  esac
+}
+
+case "$1 ${2:-}" in
+  "auth logout")
+    rm -f "$FAKE_STATE/token"
+    ;;
+  "auth login")
+    IFS= read -r token
+    login_for_token "$token" >/dev/null || exit 1
+    printf '%s' "$token" >"$FAKE_STATE/token"
+    ;;
+  "auth setup-git")
+    git config --global --add credential.https://github.com.helper ''
+    git config --global --add credential.https://github.com.helper '!gh auth git-credential'
+    ;;
+  "auth status")
+    [ -f "$FAKE_STATE/token" ] || exit 1
+    echo "github.com"
+    echo "  ✓ Logged in to github.com account $(login_for_token "$(cat "$FAKE_STATE/token")")"
+    [ -z "${FAKE_SECOND_ACCOUNT:-}" ] || echo "  ✓ Logged in to github.com account second"
+    ;;
+  "api user")
+    token="${GH_TOKEN:-}"
+    [ -n "$token" ] || { [ -f "$FAKE_STATE/token" ] && token=$(cat "$FAKE_STATE/token"); }
+    login_for_token "$token"
+    ;;
+  "api repos/"*/actions/secrets)
+    [ -z "${FAKE_SECRETS_FAIL:-}" ] || exit 1
+    [ -z "${FAKE_SECRETS:-}" ] || printf '%s\n' "$FAKE_SECRETS"
+    ;;
+  *) ;;
+esac

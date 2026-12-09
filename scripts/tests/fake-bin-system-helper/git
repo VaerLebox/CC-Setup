@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Fake-git: wie echtes git, meldet aber zusätzlich einen Windows-Helper aus /etc/gitconfig.
+case " $* " in
+  *" --show-origin "*)
+    "$REAL_GIT" "$@"
+    printf 'file:/etc/gitconfig\tcredential.helper manager\n'
+    ;;
+  *) exec "$REAL_GIT" "$@" ;;
+esac
