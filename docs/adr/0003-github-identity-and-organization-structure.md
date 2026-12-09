@@ -20,8 +20,10 @@ sich freiwillig daran halten.
    - **Werkstatt** (z. B. `<werkstatt-org>`): hier liegt CC-Setup, hier arbeiten die Agenten.
    - **Schaufenster** (z. B. `<schaufenster-org>`): enthält **nur** das n8n-Portfolio. Firmen
      sehen dort nichts anderes. Der Bot ist dort **kein** Mitglied.
-3. **Veröffentlichen ins Schaufenster startest du selbst** per Knopfdruck auf GitHub und gibst
-   es frei. Kein Agent hat Schreibzugriff auf das Schaufenster.
+3. **Veröffentlichen ins Schaufenster startest du selbst** per Knopfdruck im Schaufenster-Repo
+   auf GitHub. Das Schaufenster holt sich den fertigen Stand selbst aus CC-Setup („Pull statt
+   Push“). Kein Agent hat Schreibzugriff auf das Schaufenster, und in CC-Setup liegt kein
+   Schlüssel dafür.
 4. **Kosten: 0 €.** Alles läuft mit kostenlosen Tarifen, weil beide Repos öffentlich sind.
 
 **Was du dafür tun musst:** ein Bot-Konto anlegen, zwei Organisationen gründen, CC-Setup in die
@@ -122,6 +124,13 @@ Einstellungen (Marc, einmalig):
   `.github/workflows/`, die ohnehin Marcs Code-Owner-Freigabe brauchen), Actions R,
   Commit statuses R, Metadata R. **Keine** Rechte für Administration, Secrets, Environments,
   Deployments, Pages, Webhooks.
+- **Offener Punkt „Workflows R/W“ (bewertet in #25):** Damit kann der Bot Branches mit
+  geänderten Workflow-Dateien pushen. Bei `pull_request` aus demselben Repo laufen diese
+  geänderten Workflows **vor** jedem Review und mit den Repo-Geheimnissen (heute
+  `CLAUDE_CODE_OAUTH_TOKEN`). Die Code-Owner-Freigabe schützt nur den Merge, nicht diesen
+  Lauf. #25 entscheidet zwischen: Recht weglassen (Workflow-Änderungen pusht dann Marc, ein
+  Agent liefert sie als Patch), Geheimnisse nur in Environments mit Pflicht-Freigabe, oder
+  Restrisiko bewusst akzeptieren.
 - Gespeichert nur lokal in WSL über `gh auth login --with-token` (ohne Schlüsselbund landet er in
   `~/.config/gh/hosts.yml`, Rechte `0600`). Nie im Repo, nie in `.env` des Repos.
 - **Rückfallregel Checks:** Liefert `gh pr checks` bzw. `statusCheckRollup` mit dem Token
@@ -140,18 +149,53 @@ Einstellungen (Marc, einmalig):
 - Auf Windows bleiben **keine** GitHub-Zugangsdaten von Marc gespeichert (Git Credential Manager,
   `gh`), weil Agenten über WSL-Interop Windows-Programme starten können. Marc arbeitet mit GitHub
   nur im Browser.
+- Git in WSL darf nicht den Windows-Credential-Manager nutzen: `credential.helper` (global und
+  system) zeigt nur auf `gh auth git-credential`, nicht auf `git-credential-manager` oder einen
+  Pfad unter `/mnt/c/` (Prüfschritt in #27 Teil A).
+
+### 4a. Spätere Admin-Aufgaben (fester Ablauf)
+
+Ab #27 Teil A hat Marc in WSL **keinen** Admin-Login mehr. Manche Aufgaben brauchen ihn trotzdem
+(z. B. `scripts/repo-einstellungen.sh` erneut ausführen, Ruleset ändern, Einstellungen des
+Schaufensters). Würde Marc sich dafür einfach wieder normal in der GitHub-CLI anmelden, wäre sein
+Admin-Konto das aktive Konto aller Agenten, und #23 wäre zurück. Deshalb gilt **immer** dieser
+Ablauf (auf Deutsch auch in #27 Teil C und später in `docs/einrichtung.md`):
+
+1. **Kein Agent läuft:** alle Claude-Code-Fenster schließen. Prüfen mit `pgrep -af claude`
+   (keine Ausgabe).
+2. **Eigenes, neues Ubuntu-Terminal** öffnen.
+3. Einen Wegwerf-Ordner nur für diese Anmeldung setzen:
+   `export GH_CONFIG_DIR="$(mktemp -d)"`. Die GitHub-CLI speichert die Anmeldung dann nur dort,
+   nicht in `~/.config/gh`, wo der Bot angemeldet ist.
+4. Als Marc anmelden: `gh auth login --hostname github.com --web --insecure-storage`.
+   `--insecure-storage` heißt hier: Die Anmeldung landet als Datei im Wegwerf-Ordner statt im
+   Schlüsselbund und verschwindet so sicher mit dem Ordner. **Nicht** `gh auth setup-git`
+   ausführen.
+5. Prüfen: `gh api user --jq .login` zeigt `VaerLebox`.
+6. Das Skript bzw. den Befehl aus dem Issue ausführen.
+7. Abmelden und aufräumen: `gh auth logout --hostname github.com`, dann
+   `rm -rf "$GH_CONFIG_DIR"` und das Terminal schließen.
+8. In einem neuen Terminal prüfen: `gh api user --jq .login` zeigt wieder den Bot.
+
+Alternative ohne Terminal: Einzelne Einstellungen klickt Marc im Browser nach einer Anleitung
+(z. B. Settings → Rules → Rulesets). Agenten liefern für jede Admin-Aufgabe beide Varianten:
+Skript **und** Klick-Anleitung.
 
 ### 5. Ruleset `main schützen` (CC-Setup)
 
 Änderungen gegenüber heute:
 
-- `require_last_push_approval: true` (der letzte Push muss von jemand anderem freigegeben werden
-  als dem, der gepusht hat).
 - Bypass nur für Marc persönlich (`actor_type: User`, Marcs User-ID, Modus `pull_request`)
   statt für die Rolle Admin. Falls `User` im Free-Tarif abgelehnt wird: Rolle Admin wie bisher
   (nur Marc ist Admin).
 - Unverändert: Code-Owner-Review, `required_approving_review_count: 0` (normale PRs mergen nach
-  grünen Checks automatisch, Regeldateien brauchen Marcs Freigabe), Pflicht-Checks, CodeQL.
+  grünen Checks automatisch, Regeldateien brauchen Marcs Freigabe), Pflicht-Checks, CodeQL,
+  `dismiss_stale_reviews_on_push: true`.
+- **Bewusst nicht:** `require_last_push_approval`. Mit `required_approving_review_count: 0`
+  würde es entweder jeden PR blockieren, bis ein Mensch zustimmt (Auto-Merge kaputt; in der
+  Übergangszeit, in der Agenten noch als Marc pushen, bliebe nur der Bypass, also das Problem
+  aus #23), oder es hätte keine Wirkung. Den eigentlichen Fall „Push nach der Freigabe“ deckt
+  `dismiss_stale_reviews_on_push` ab: Marcs Freigabe verfällt bei jedem neuen Push.
 
 ### 6. `ai-review` ohne „übersprungen = bestanden“
 
@@ -178,16 +222,24 @@ Der Schutz liegt jetzt auf dem Server (Bot ohne Rechte). Der Guard ergänzt:
 
 - Der Bot hat **keinen** Zugang zur Schaufenster-Org (ein zweiter Token wäre nötig, und Agenten
   könnten dann öffentlich sichtbar Branches, Tags oder Releases anlegen).
-- Stattdessen: ein Workflow in CC-Setup, den Marc startet. Er nutzt das Environment
-  `showcase-release` (Pflicht-Freigabe durch Marc, nur Branch `main`) und darin einen
-  **Deploy-Key** mit Schreibrecht für genau das Schaufenster-Repo. Details in ADR 0004.
-- Das Schaufenster-Ruleset erlaubt Änderungen an `main` und Tags nur dem Deploy-Key und Marc.
+- **Pull statt Push (Standard):** Der Veröffentlichungs-Workflow liegt **im Schaufenster-Repo**
+  (`workflow_dispatch`). Er checkt das öffentliche CC-Setup am Release-Tag aus, baut, prüft und
+  committet mit dem eigenen `GITHUB_TOKEN` des Schaufensters (`contents: write`). Starten kann
+  ihn nur, wer Schreibrecht im Schaufenster hat, also nur Marc. Details in ADR 0004,
+  Abschnitt 10.
+- Dadurch entfallen Deploy-Key, Environment `showcase-release` und jedes Geheimnis für das
+  Schaufenster in CC-Setup. In CC-Setup liegt also nichts, was ein Bot-Branch mit geändertem
+  Workflow abgreifen könnte.
+- Das Schaufenster-Ruleset erlaubt Änderungen an `main` und Tags `v*` nur GitHub Actions
+  (`actor_type: Integration`, `actor_id: 15368`) und Marc (`User`).
+- Nachteil: Das Schaufenster enthält eine Workflow-Datei (`.github/workflows/`), ist also nicht
+  mehr „nur Doku“. Marc kann das umkehren (Entscheidung E4 in ADR 0004); der Weg mit Deploy-Key
+  steht dort als Alternative.
 
 ### 9. Kosten
 
 Alles im Free-Tarif: Organisationen Free, öffentliche Repos mit Rulesets, Pflicht-Checks,
-CodeQL, Secret Scanning mit Push-Schutz, Environments mit Pflicht-Freigabe, GitHub Pages und
-Actions auf Standard-Runnern. **0 €.**
+CodeQL, Secret Scanning mit Push-Schutz, GitHub Pages und Actions auf Standard-Runnern. **0 €.**
 
 ## Migration (Reihenfolge)
 
@@ -200,7 +252,8 @@ Die Schritte für Marc stehen als deutsche Checkliste in #27 (Teil A); die Agent
 3. **Marc:** CC-Setup in die Werkstatt-Org übertragen (Settings → Danger Zone → Transfer).
 4. **Marc:** In WSL `git remote set-url origin https://github.com/<werkstatt-org>/CC-Setup.git`;
    `bash scripts/repo-einstellungen.sh <werkstatt-org>/CC-Setup` mit seinem eigenen Login
-   ausführen (Ruleset, Secret Scanning usw. neu anwenden), danach in WSL abmelden.
+   ausführen (Ruleset, Secret Scanning usw. neu anwenden), danach in WSL abmelden. Alle
+   späteren Admin-Aufgaben nur noch nach Abschnitt 4a.
 5. **Marc:** Bot einladen (Write auf CC-Setup), als Bot Token erzeugen, Token-Freigabe in der
    Org bestätigen, in WSL als Bot anmelden, Git-Identität setzen.
 6. **Agenten (devops, #28):** Abnahmetest (siehe unten), Doku und Skripte auf neue Adresse.
@@ -220,6 +273,8 @@ Die Schritte für Marc stehen als deutsche Checkliste in #27 (Teil A); die Agent
 
 - Sicherheitsgewinn: Pflicht-Checks und Code-Owner-Freigabe gelten serverseitig auch für Agenten.
 - Marc muss Regeländerungen aktiv im Browser freigeben; Interimsregel aus #23 entfällt danach.
+- Admin-Aufgaben in WSL sind etwas umständlicher (fester Ablauf aus Abschnitt 4a), dafür ist
+  Marcs Admin-Login nie dauerhaft auf dem PC gespeichert.
 - Der Token läuft nach 90 Tagen ab; Marc erneuert ihn (Erinnerung als Issue mit Fälligkeit).
 - Das Agenten-Dashboard (ADR 0002) nutzt `statusCheckRollup`. Greift die Rückfallregel, braucht
   es die Actions-API als Quelle (eigenes Issue, falls nötig).
@@ -241,4 +296,4 @@ Konto lassen und nur eine Schaufenster-Organisation anlegen (Option c)?
 die Organisation erzwingt 2FA, Token-Freigabe und -Laufzeit. Option c spart den Transfer, braucht
 aber einen gröberen Classic Token.
 
-(E2 und E3 stehen in ADR 0004.)
+(E2 bis E4 stehen in ADR 0004.)

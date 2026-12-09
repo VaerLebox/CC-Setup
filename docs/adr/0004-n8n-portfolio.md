@@ -14,8 +14,9 @@
 - **Schaufenster:** Das öffentliche Repo `n8n-automation-portfolio` in der Schaufenster-Org
   enthält nur das Ergebnis: Webseite, Workflows zum Herunterladen, Bilder. **Ein Commit pro
   Veröffentlichung**, keine Arbeitshistorie.
-- **Veröffentlichen:** Du klickst auf GitHub „Run workflow“ und bestätigst. Kein Agent kann
-  allein etwas ins Schaufenster stellen.
+- **Veröffentlichen:** Du klickst im Schaufenster-Repo auf GitHub „Run workflow“ und gibst die
+  Versionsnummer ein. Das Schaufenster holt sich den geprüften Stand selbst aus CC-Setup. Kein
+  Agent kann allein etwas ins Schaufenster stellen.
 - **n8n-Zugang für die Agenten:** der **offizielle MCP-Server von n8n** (in n8n eingebaut,
   Anmeldung per Browser), dazu ein **nur lesender** API-Schlüssel für den Export. Beides liegt nur
   auf deinem PC. Die Agenten bekommen in n8n ein **eigenes Benutzerkonto** und sehen deine
@@ -94,6 +95,10 @@ Quellen: [Use n8n MCP server](https://docs.n8n.io/connect/connect-to-n8n-mcp-ser
   Marcs Build 26300 erfüllt das): Linux erreicht Windows-Dienste über **`127.0.0.1`** (`::1` wird
   nicht unterstützt) ([Microsoft: WSL networking](https://learn.microsoft.com/en-us/windows/wsl/networking)).
   Der Zugriff von Windows auf WSL-Dienste über `127.0.0.1` bleibt erhalten (ADR 0002).
+- **Nebenwirkung des Mirrored-Modus:** Microsoft nennt als Eigenschaft ausdrücklich „Connect to
+  WSL directly from your LAN“. Ein Dienst in WSL, der auf `0.0.0.0` bzw. `::` lauscht, kann dann
+  im Heimnetz sichtbar werden (geregelt durch die Hyper-V-Firewall von Windows). Im NAT-Modus
+  war das ohne Portweiterleitung nicht der Fall.
 - n8n lauscht standardmäßig auf **allen** Schnittstellen (`N8N_LISTEN_ADDRESS`, Standard `::`,
   [Deployment-Variablen](https://docs.n8n.io/deploy/host-n8n/configure-n8n/basic-configuration/use-environment-variables/deployment.md)).
   Hat Marc beim ersten Start die Windows-Firewall-Frage bestätigt, ist sein n8n heute im Heimnetz
@@ -156,12 +161,31 @@ workflows/<slug>/index.html  workflow.json  diagram.svg  README.md
 - Workflows werden **einzeln** für MCP freigegeben; „Auto-expose“ bleibt aus.
 - Im Agenten-Nutzer nur **Test-Zugangsdaten** (keine echten Konten, keine Kosten-Schlüssel
   ohne Limit).
-- Erlaubte MCP-Werkzeuge (Allowlist in `.claude/settings.json`, geschützt): lesen/suchen
-  (`search_*`, `get_*`, `list_*`, `explore_node_resources`), bauen (`validate_workflow`,
-  `validate_node_config`, `create_workflow_from_code`, `update_workflow`), testen
-  (`test_workflow`, `prepare_workflow_pin_data`). **Gesperrt:** `publish_workflow`,
-  `unpublish_workflow`, `execute_workflow`, `archive_workflow`, `restore_workflow_version`,
-  Zugangsdaten-, Agenten-, Skill- und Datentabellen-Werkzeuge.
+- In n8n: _Instance-level MCP → Allowed callback URLs_ auf **Only trusted URLs** stellen
+  (Standard ist „jede URL“). Eingetragen wird nur die Rückruf-Adresse von Claude Code mit fest
+  eingestelltem Port (`claude mcp add … --callback-port <port>` →
+  `http://localhost:<port>/callback`).
+- Erlaubte MCP-Werkzeuge: **einzeln mit vollem Namen** in `.claude/settings.json` (geschützt),
+  keine Muster wie `get_*` oder `list_*`. Namen laut
+  [Tool-Referenz](https://docs.n8n.io/connect/connect-to-n8n-mcp-server/mcp-server-tools-reference.md),
+  in Claude Code jeweils als `mcp__n8n__<name>`:
+
+  | Zweck           | Erlaubt                                                                                                                                                                                      |
+  | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Workflows lesen | `search_workflows`, `get_workflow_details`, `get_workflow_history`, `get_workflow_version`, `get_workflow_versions_diff`, `search_projects`, `search_folders`, `list_workflow_tags`          |
+  | Bauen (Hilfe)   | `get_workflow_sdk_reference`, `get_workflow_best_practices`, `search_nodes`, `get_node_types`, `explore_node_resources` (löst Listen wie Tabellen/Kanäle über die **Test**-Zugangsdaten auf) |
+  | Bauen (Ändern)  | `validate_workflow`, `validate_node_config`, `create_workflow_from_code`, `update_workflow`                                                                                                  |
+  | Testen          | `prepare_workflow_pin_data`, `test_workflow` (mit Testdaten statt echter Dienste)                                                                                                            |
+
+  **Ausdrücklich gesperrt** (Deny-Regeln, damit sie auch nicht nachgefragt werden):
+  Zugangsdaten (`list_credentials`, `update_credential_description`), Ausführungen
+  (`execute_workflow`, `get_workflow_execution`, `search_workflow_executions`; können echte
+  Daten enthalten), Instanz-Aktivität (`get_instance_context`, `get_instance_activity`,
+  `expand_instance_activity`, `get_node_usage`), Veröffentlichen und Verwerfen
+  (`publish_workflow`, `unpublish_workflow`, `archive_workflow`, `restore_workflow_version`),
+  sowie alle Agenten-, Skill-, Nutzereinstellungs- und Datentabellen-Werkzeuge. Neue Werkzeuge
+  künftiger n8n-Versionen sind damit nicht freigegeben; sie kommen nur per PR (Marcs Freigabe)
+  dazu. Vor der Umsetzung gleicht #28 die Liste mit der dann installierten n8n-Version ab.
 
 ### 3. API-Schlüssel für den Export
 
@@ -177,6 +201,10 @@ workflows/<slug>/index.html  workflow.json  diagram.svg  README.md
 
 - WSL auf **Mirrored-Modus** umstellen (siehe E2); n8n auf Windows mit
   `N8N_LISTEN_ADDRESS=127.0.0.1` starten. Einheitliche Adresse: `http://127.0.0.1:5678`.
+- Weil der Mirrored-Modus WSL aus dem Heimnetz erreichbar machen kann: **Alle Dienste in WSL
+  binden an `127.0.0.1`** (z. B. das Dashboard aus ADR 0002, Dev-Server). Das Bedrohungsmodell
+  (#25) prüft die Hyper-V-Firewall-Einstellung und ob eingehende Verbindungen nach WSL
+  ausdrücklich gesperrt werden sollen.
 - Verworfen: NAT + n8n auf allen Schnittstellen (im Heimnetz sichtbar); NAT + Bindung an die
   WSL-Adapter-IP (ändert sich bei Neustarts, Firewall-Regel nötig).
 
@@ -256,17 +284,40 @@ Abnahme: Eine bereinigte Datei lässt sich in n8n über „Import from File“ w
 1. Agenten bauen/ändern Workflows in n8n (MCP), exportieren mit `pull`, beschreiben sie in
    `meta.json`, PR in CC-Setup (normale Prüfungen, Auto-Merge).
 2. Release-PR: Version in `portfolio.json` erhöhen, Abschnitt in `CHANGELOG.md`.
-3. **Marc** startet auf GitHub _Actions → „Publish portfolio“ → Run workflow_ und bestätigt das
-   Environment `showcase-release`.
-4. Der Workflow (in `.github/workflows/`, geschützt): Checkout von `main`, `pnpm install
---frozen-lockfile`, `check`, `build`, `check` auf der Ausgabe, Klon des Schaufensters per
-   Deploy-Key (fest hinterlegte GitHub-Host-Schlüssel), Inhalt ersetzen, **ein Commit**
-   `release: vX.Y.Z` als `github-actions[bot]`, Tag `vX.Y.Z`, normaler Push (kein Force).
-   Abbruch, wenn der Tag schon existiert.
-5. Schaufenster-Ruleset: `main` und Tags `v*` – Löschen, Force-Push und Änderungen nur für den
-   Deploy-Key und Marc (`bypass_actors`: `DeployKey`, `User`).
-6. Environment `showcase-release`: Pflicht-Freigabe Marc, nur Branch `main`, Secret
-   `SHOWCASE_DEPLOY_KEY`; Repo-Variable `SHOWCASE_REPO`.
+3. Nach dem Merge setzt ein Agent den Tag `portfolio-vX.Y.Z` auf den Merge-Commit in `main`.
+   Ein Tag-Ruleset in CC-Setup (`refs/tags/portfolio-v*`: Löschen, Verschieben und
+   Force-Push gesperrt, kein Bypass für den Bot) verhindert, dass ein Tag später auf anderen
+   Code zeigt.
+4. **Pull statt Push:** **Marc** startet im **Schaufenster-Repo** _Actions → „Publish
+   portfolio“ → Run workflow_ und gibt die Version `X.Y.Z` ein. Nur wer Schreibrecht im
+   Schaufenster hat (nur Marc; der Bot ist kein Mitglied), kann den Workflow starten.
+5. Der Workflow `.github/workflows/publish-portfolio.yml` **im Schaufenster-Repo**
+   (`on: workflow_dispatch`, Actions per SHA fixiert, keine Geheimnisse):
+   - Eingabe als SemVer prüfen (über `env:`, nie direkt in `run:` eingesetzt).
+   - Job `build` (`permissions: contents: read`): öffentliches CC-Setup am Tag
+     `portfolio-vX.Y.Z` auschecken (`persist-credentials: false`); prüfen, dass der Tag-Commit
+     in `main` enthalten ist und `portfolio.json` dieselbe Version hat; `pnpm install
+--frozen-lockfile`, `check`, `build`, `check` auf der Ausgabe; `dist/showcase/` als
+     Artefakt hochladen.
+   - Job `publish` (`needs: build`, `permissions: contents: write`, **kein** `pnpm install`):
+     Artefakt laden, eigenes Repo auschecken, Abbruch wenn Tag `vX.Y.Z` schon existiert, alles
+     außer `.git/` und `.github/` durch das Artefakt ersetzen, **ein Commit** `release: vX.Y.Z`
+     (Quell-Commit von CC-Setup in der Nachricht) als `github-actions[bot]`, Tag `vX.Y.Z`,
+     normaler Push mit dem eigenen `GITHUB_TOKEN` (kein Force). Die Commit-Logik ist ein
+     getestetes Node-Skript ohne Abhängigkeiten aus CC-Setup (gleicher geprüfter Commit).
+6. Die Workflow-Datei hat ihre Vorlage in CC-Setup unter `.github/showcase/publish-portfolio.yml`
+   (geschützt durch CODEOWNERS, läuft dort nicht). Marc legt sie einmalig im Schaufenster an und
+   aktualisiert sie nur selbst; der `GITHUB_TOKEN` darf Workflow-Dateien ohnehin nicht ändern.
+7. Schaufenster-Ruleset: `main` und Tags `v*` – Löschen, Force-Push und Änderungen nur für
+   GitHub Actions (`actor_type: Integration`, `actor_id: 15368`) und Marc (`User`).
+8. Historie im Schaufenster: ein Einrichtungs-Commit (Workflow-Datei) und danach **ein Commit pro
+   Release**.
+
+Abwägung: Gegenüber dem früheren Entwurf (Workflow in CC-Setup, Deploy-Key im Environment
+`showcase-release`) entfallen Deploy-Key, Environment und Geheimnis in CC-Setup sowie der
+fehleranfälligste Handgriff für Marc (SSH-Schlüssel erzeugen und kopieren). In CC-Setup liegt
+damit kein Schlüssel, den ein Bot-Branch mit geändertem Workflow abgreifen könnte. Preis: Das
+Schaufenster enthält eine Workflow-Datei. Siehe Entscheidung E4.
 
 ## Schnittstellen (Vorschlag, im Paket `apps/n8n-portfolio`)
 
@@ -388,16 +439,23 @@ HTTP-Aufruf an n8n nutzt `fetch` aus Node.js 22, keine Abhängigkeit.
 - Static-Site-Generator (Astro, Eleventy, Jekyll): neue Abhängigkeit für wenige Seiten.
   Verworfen.
 - Bot-Token für das Schaufenster: siehe ADR 0003, Punkt 8. Verworfen.
+- Veröffentlichen per Push aus CC-Setup (Workflow in CC-Setup, Deploy-Key mit Schreibrecht im
+  Environment `showcase-release` mit Marcs Pflicht-Freigabe): hält das Schaufenster frei von
+  Workflow-Dateien, legt aber einen Schreibschlüssel in CC-Setup ab und braucht mehr Handgriffe.
+  Zurückgestellt zugunsten „Pull statt Push“ (E4, umkehrbar).
 
 ## Folgen
 
 - Neues Paket `apps/n8n-portfolio` ohne Laufzeit-Abhängigkeiten.
-- Geschützte Dateien betroffen: `.github/workflows/publish-portfolio.yml`,
-  `.claude/settings.json` (MCP-Allowlist, Lesesperre `~/.config/cc-setup/n8n.env`) → Marcs
-  Freigabe.
+- Geschützte Dateien betroffen: `.github/showcase/publish-portfolio.yml` (Vorlage),
+  `.github/rulesets/` (Tag-Ruleset `portfolio-v*`), `.claude/settings.json` (MCP-Allowlist,
+  Lesesperre `~/.config/cc-setup/n8n.env`) → Marcs Freigabe.
+- Das Schaufenster enthält eine Workflow-Datei (E4).
+- Mirrored-Modus: WSL kann aus dem Heimnetz erreichbar werden. Alle WSL-Dienste binden deshalb
+  an `127.0.0.1`; #25 bewertet die Hyper-V-Firewall.
 - Sicherheitsrelevant (Bedrohungsmodell vor Umsetzung): Sanitizer und Prüfung, API-Schlüssel,
-  MCP-Rechte, Netzwerk (n8n-Bindung, Mirrored-Modus), Veröffentlichungs-Workflow mit Deploy-Key,
-  HTML/SVG-Ausgabe (Escaping).
+  MCP-Rechte, Netzwerk (n8n-Bindung, Mirrored-Modus), Veröffentlichungs-Workflow im
+  Schaufenster, HTML/SVG-Ausgabe (Escaping).
 - n8n muss aktualisiert werden; Marc sichert vorher.
 - Der Inhalt in CC-Setup ist öffentlich (bereinigt). Die Werkstatt verlinkt nicht vom
   Schaufenster aus, ist aber auffindbar. Rohdaten liegen nie im Repo.
@@ -413,14 +471,16 @@ Reihenfolge (gemeinsam mit ADR 0003; sicherheitsrelevant = Label `security`):
    sicherheitsrelevant
 4. #28 – Umzug auf die Bot-Identität, Guard, Rechte (devops, geschützt) · sicherheitsrelevant ·
    nach #25, #26, #27 Teil A
-5. #29 – Paket, Sanitizer, Prüfung (backend) · sicherheitsrelevant · nach #25
-6. #30 – `pull` aus der lokalen n8n-API (backend) · sicherheitsrelevant · nach #29, #28,
+5. #29 – Paket, Parser, Sanitizer (backend) · sicherheitsrelevant · nach #25
+6. #36 – Prüfung (`check`) und CLI (backend) · sicherheitsrelevant · nach #29
+7. #30 – `pull` aus der lokalen n8n-API (backend) · sicherheitsrelevant · nach #29, #36, #28,
    #27 Teil B
-7. #31 – SVG und Landing Page (frontend) · sicherheitsrelevant (Escaping) · nach #29, parallel
-   zu #30
-8. #32 – Veröffentlichungs-Workflow (devops, geschützt) · sicherheitsrelevant · nach #31, #28
-9. #33 – Erstes Release v1.0.0 mit den zwei Prototypen (backend) · nach #30, #31, #32, #27
-   Teil B und C
+8. #31 – SVG und Landing Page (frontend) · sicherheitsrelevant (Escaping) · nach #29, #36,
+   parallel zu #30
+9. #32 – Veröffentlichungs-Workflow im Schaufenster (devops, geschützt) · sicherheitsrelevant ·
+   nach #31, #28
+10. #33 – Erstes Release v1.0.0 mit den zwei Prototypen (backend) · sicherheitsrelevant · nach
+    #30, #31, #32, #27 Teil B und C
 
 ## Offene Entscheidungen für Marc
 
@@ -433,5 +493,11 @@ Adresse binden (fehleranfällig).
 bei jedem Besucher Inhalte von n8n-Servern und hängt an einer nicht offiziell gepflegten
 Komponente.
 **Empfehlung (Standard): nein**, nur eigene SVG-Bilder. Kann später nachgerüstet werden.
+
+**E4 – Workflow-Datei im Schaufenster („Pull statt Push“)?** Das Schaufenster holt sich jedes
+Release selbst aus CC-Setup. Dafür liegt dort eine Workflow-Datei, das Repo ist also nicht mehr
+reine Doku.
+**Empfehlung (Standard): ja.** Kein Schlüssel in CC-Setup, weniger Handgriffe für dich. Umkehrbar:
+Alternative ist der Push aus CC-Setup mit Deploy-Key (siehe „Alternativen“).
 
 (E1 steht in ADR 0003.)
