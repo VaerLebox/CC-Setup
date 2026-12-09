@@ -109,6 +109,10 @@ describe('renderWorkflowSvg', () => {
     expect(svg).toContain('<title id="t">WF</title>');
   });
 
+  it('matches the stored snapshot for a fixed fixture', () => {
+    expect(renderWorkflowSvg(wf)).toMatchSnapshot();
+  });
+
   it('is deterministic', () => {
     expect(renderWorkflowSvg(wf)).toBe(renderWorkflowSvg(wf));
   });
@@ -153,7 +157,9 @@ describe('renderSite', () => {
   });
 
   it('sets the CSP and loads no scripts', () => {
-    expect(CONTENT_SECURITY_POLICY).toContain("base-uri 'none'; form-action 'none'");
+    expect(CONTENT_SECURITY_POLICY).toBe(
+      "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'",
+    );
     for (const name of ['index.html', 'workflows/evil/index.html']) {
       const html = files.get(name) ?? '';
       expect(html).toContain(`content="${CONTENT_SECURITY_POLICY}"`);
@@ -214,6 +220,17 @@ describe('verifyOutput', () => {
     );
     const leaks = verifyOutput(new Map([['README.md', 'mail me: jane@corp.test']]), []);
     expect(leaks.join()).toContain('email');
+  });
+
+  it('finds an email that Markdown escaping hides (corp\\.test)', () => {
+    const entry = evilEntry();
+    entry.meta.summary = 'Contact jane@corp.test for help';
+    const files = renderSite({ ...manifest, title: 'T', introEn: 'I', summaryDe: 'S' }, [entry]);
+    expect(files.get('README.md')).toContain('corp\\.test');
+    const problems = verifyOutput(files, [entry]);
+    expect(problems.filter((p) => p.startsWith('README.md:') && p.includes('email'))).toHaveLength(
+      1,
+    );
   });
 
   it('runs checkWorkflow on every workflow.json', () => {

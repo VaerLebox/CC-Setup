@@ -15,7 +15,7 @@ export const ALLOWED_URLS: readonly string[] = [
 const IMPORT_DOCS_URL = 'https://docs.n8n.io/workflows/export-import/';
 
 export const CONTENT_SECURITY_POLICY =
-  "default-src 'self'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'";
+  "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'";
 
 const MIT_LICENSE = `MIT License
 

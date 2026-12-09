@@ -25,6 +25,20 @@ const FORBIDDEN_MARKUP: readonly [RegExp, string][] = [
   [/foreignobject/i, 'foreignObject'],
 ];
 
+const HTML_ENTITY = /&(amp|lt|gt|quot|#39);/g;
+const ENTITY_CHARS: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+
+/** Macht das Escaping rückgängig, damit Textprüfungen nicht durch Escapen umgangen werden. */
+function unescapeOutput(name: string, content: string): string {
+  if (name.endsWith('.md')) {
+    return content.replace(/\\([\\`*_{}[\]<>()#+\-.!|~&])/g, '$1');
+  }
+  if (MARKUP_FILE.test(name)) {
+    return content.replace(HTML_ENTITY, (_, entity: string) => ENTITY_CHARS[entity] ?? '');
+  }
+  return content;
+}
+
 /**
  * Prüft die komplette Ausgabe (N-E2, N-I2): verbotene Konstrukte in HTML/SVG, absolute Adressen
  * außerhalb der Allowlist (alle Textdateien) und die Textprüfungen aus `check.ts` auf jeder Datei.
@@ -48,8 +62,18 @@ export function verifyOutput(files: Map<string, string>, entries: SiteEntry[]): 
         }
       }
     }
-    for (const item of checkPlainText(content)) {
-      problems.push(`${name}: ${item.kind} at ${item.path} (${item.excerpt}).`);
+    // Roh- und Klartext-Fassung prüfen, damit Escaping (z. B. `corp\.test`) nichts verdeckt.
+    const unescaped = unescapeOutput(name, content);
+    const texts = unescaped === content ? [content] : [content, unescaped];
+    const seen = new Set<string>();
+    for (const text of texts) {
+      for (const item of checkPlainText(text)) {
+        const line = `${name}: ${item.kind} at ${item.path} (${item.excerpt}).`;
+        if (!seen.has(line)) {
+          seen.add(line);
+          problems.push(line);
+        }
+      }
     }
     const slug = /^workflows\/([^/]+)\/workflow\.json$/.exec(name)?.[1];
     const meta = slug === undefined ? undefined : metaBySlug.get(slug);
