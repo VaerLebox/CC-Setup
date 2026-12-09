@@ -15,7 +15,8 @@ export function mask(value: string): string {
   return `${head}…(${String(value.length)})`;
 }
 
-// Alle Muster folgen der Regel aus #36 (N-D2): keine verschachtelten Quantoren, Längen begrenzt.
+// Alle Muster folgen der Regel aus #36 (N-D2): keine verschachtelten Quantoren (kein
+// katastrophales Backtracking); manche Quantoren sind nach oben offen, die Laufzeit bleibt linear.
 const SECRET_PATTERNS: readonly RegExp[] = [
   /\bsk-[A-Za-z0-9_-]{10,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
@@ -257,13 +258,26 @@ function isKnownHost(host: string): boolean {
   return KNOWN_HOSTS.has(host) || EXAMPLE_DOMAINS.has(base);
 }
 
+/** Pro `://` wird nur dieses Fenster betrachtet, sonst wird `a://a://…` quadratisch. */
+const URL_WINDOW = 2048;
+
+/** Pfad dieser URL bis zur nächsten eingebetteten (die separat geprüft wird); hält die Summe linear. */
+function ownPath(token: string, hostEnd: number): string {
+  const nested = token.indexOf('://', hostEnd);
+  return token.slice(hostEnd, nested < 0 ? undefined : nested);
+}
+
 function classifyUrl(token: string): FindingKind | undefined {
-  const host = (URL_HOST.exec(token)?.[1] ?? '').toLowerCase().replace(/^\[|\]$/g, '');
+  const parsed = URL_HOST.exec(token);
+  const host = (parsed?.[1] ?? '').toLowerCase().replace(/^\[|\]$/g, '');
   if (host.includes('{') || host.includes('$')) {
     return undefined; // Platzhalter oder Ausdruck, kein fester Host.
   }
-  const hostEnd = token.toLowerCase().indexOf(host) + host.length;
-  if (isPrivateHost(host) || UUID.test(token.slice(hostEnd))) {
+  if (host === '') {
+    return 'unknown-host'; // Kein Host erkennbar (z. B. `a://`): im Zweifel melden.
+  }
+  const hostEnd = parsed?.[0].length ?? 0;
+  if (isPrivateHost(host) || UUID.test(ownPath(token, hostEnd))) {
     return 'private-url';
   }
   const isIpLiteral = ipv4Octets(host) !== undefined || host.includes(':');
@@ -274,7 +288,7 @@ function scanUrls(text: string, hits: Hit[]): void {
   for (const match of text.matchAll(URL_TOKEN)) {
     // Jedes `://` einzeln prüfen, damit eine verschachtelte URL nicht hinter dem äußeren Host verschwindet.
     for (const start of match[0].matchAll(SCHEME_START)) {
-      const token = match[0].slice(start.index);
+      const token = match[0].slice(start.index, start.index + URL_WINDOW);
       const kind = classifyUrl(token);
       if (kind !== undefined) {
         hits.push({ kind, value: token });
