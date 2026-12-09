@@ -2,7 +2,7 @@ name: KI-Review
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
@@ -14,8 +14,8 @@ concurrency:
 jobs:
   ai-review:
     name: ai-review
-    # Entwürfe werden noch nicht geprüft (spart Kontingent); Dependabot-Updates prüfen CI und Security.
-    if: github.event.pull_request.draft == false && github.event.pull_request.user.login != 'dependabot[bot]'
+    # Bewusst keine Bedingung auf Job-Ebene: Ein übersprungener Pflicht-Check gilt auf GitHub als
+    # bestanden. Entwurf und Autor werden im ersten Schritt zur Laufzeit geprüft.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -23,12 +23,41 @@ jobs:
       pull-requests: write
       issues: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Zustand des PR prüfen
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Aktueller Zustand von GitHub, nicht der (evtl. veraltete) Event-Payload.
+          state=$(gh pr view "$PR_NUMBER" --json isDraft,author)
+          if [ "$(jq -r '.isDraft' <<<"$state")" != "false" ]; then
+            echo "::error::Entwurf: Entwürfe werden nicht geprüft, daher ist ai-review absichtlich rot. Mit 'Ready for review' startet ein neuer Lauf."
+            exit 1
+          fi
+          # Ausnahme nur, wenn der PR von Dependabot stammt UND jeder Commit von dependabot[bot]
+          # verfasst und von GitHub verifiziert ist. Sonst läuft das echte Review.
+          review=true
+          if jq -e '.author.is_bot == true and (.author.login | test("^(app/)?dependabot(\\[bot\\])?$"))' <<<"$state" >/dev/null; then
+            commits=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER/commits" --paginate | jq -s 'add')
+            if jq -e 'length > 0 and all(.[]; .author.login == "dependabot[bot]" and .commit.verification.verified == true)' <<<"$commits" >/dev/null; then
+              echo "Dependabot-PR mit ausschließlich verifizierten Dependabot-Commits: kein KI-Review nötig."
+              review=false
+            else
+              echo "Dependabot-PR enthält fremde oder unverifizierte Commits: echtes Review läuft."
+            fi
+          fi
+          echo "review=$review" >> "$GITHUB_OUTPUT"
+
+      - if: steps.gate.outputs.review == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
 
       - id: review
+        if: steps.gate.outputs.review == 'true'
         uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -67,6 +96,7 @@ jobs:
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking_findings":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["verdict","blocking_findings","summary"]}'
 
       - name: Urteil auswerten
+        if: steps.gate.outputs.review == 'true'
         env:
           RESULT: ${{ steps.review.outputs.structured_output }}
         run: |
@@ -79,5 +109,16 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$verdict" != "approve" ]; then
             echo "::error::KI-Review verlangt Änderungen oder lieferte kein Urteil."
+            exit 1
+          fi
+
+      - name: Gate-Ergebnis erzwingen
+        if: always()
+        env:
+          REVIEW: ${{ steps.gate.outputs.review }}
+        run: |
+          # Fail-closed: Ohne eindeutiges Gate-Ergebnis darf der Check nicht grün werden.
+          if [ "$REVIEW" != "true" ] && [ "$REVIEW" != "false" ]; then
+            echo "::error::Gate lieferte kein gültiges Ergebnis (review='$REVIEW')."
             exit 1
           fi
