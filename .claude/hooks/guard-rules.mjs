@@ -59,6 +59,76 @@ export function checkEdit({ toolName, filePath, agentType, projectDir, realPath 
   return null;
 }
 
+// --- Geheimnis-Schutz in Shell-Befehlen (fail-closed: im Zweifel blockieren) ---
+
+/** Programme, die Dateiinhalte lesen, kopieren oder ausgeben. */
+const READ_HELPERS = new Set(
+  `cat less more head tail type bat source . grep egrep fgrep rg strings cp mv wc sort uniq cut tr
+   jq diff cmp od xxd hexdump base64 awk sed tac nl paste column fold comm join rev get-content gc
+   findstr echo printf xargs find`.split(/\s+/),
+);
+
+/** Ordner mit Geheimnissen außerhalb des Repos (Pfad in Kleinschreibung, mit "/"). */
+const SECRET_DIRS = [
+  /\.config\/cc-setup(\/|$)/,
+  /\.local\/share\/cc-setup(\/|$)/,
+  /xdg_(config|data)_home\}?\/cc-setup(\/|$)/,
+  /(^|\/)n8n-raw(\/|$)/,
+];
+
+const cleanToken = (t) =>
+  t
+    .replace(/^[<>&]+/, '')
+    .replace(/['"`]/g, '')
+    .replace(/\\/g, '/')
+    .toLowerCase();
+
+const isSecretPath = (t) => {
+  const c = cleanToken(t);
+  return c !== '' && (isSecretFile(c) || SECRET_DIRS.some((re) => re.test(c)));
+};
+
+const isProtectedPath = (t) => {
+  const c = normalizePath(cleanToken(t), '');
+  return c !== '' && PROTECTED_PATHS.some((re) => new RegExp(re.source, 'i').test(c));
+};
+
+/** Wörter eines Befehls, auch innerhalb von $( ), Backticks und hinter "--opt=". */
+const words = (cmd) =>
+  cmd
+    .split(/[\s()`]+/)
+    .flatMap((w) => (w.includes('=') ? [w, w.slice(w.indexOf('=') + 1)] : [w]))
+    .filter(Boolean);
+
+const firstWord = (cmd) => cleanToken(cmd.replace(/^(\w+=\S*\s+)*/, '').split(/\s+/)[0] ?? '');
+
+/** Ziele von > und >> sowie Argumente von tee. */
+function outputTargets(cmd) {
+  const targets = [...cmd.matchAll(/(?:^|[^<>\d&])\d*>>?\|?\s*([^\s&<>|;]+)/g)].map((m) => m[1]);
+  const tee = cmd.match(/\btee\b(.*)$/);
+  if (tee) targets.push(...tee[1].split(/\s+/).filter((w) => w && !w.startsWith('-')));
+  return targets;
+}
+
+/** Ziele von < (Eingabeumleitung), ohne Here-Documents (<<) und <( ). */
+const inputTargets = (cmd) =>
+  [...cmd.matchAll(/(?<!<)<(?![<(])\s*([^\s&<>|;]+)/g)].map((m) => m[1]);
+
+function touchesSecrets(cmd, inSecretDir) {
+  const targets = outputTargets(cmd);
+  const inputs = inputTargets(cmd);
+  if ([...targets, ...inputs].some(isSecretPath)) return true;
+  // Auch Lese-Befehle in $( ) oder Backticks erkennen, ohne die Befehlsliste zu verlassen.
+  const reads =
+    words(cmd).some((w) => READ_HELPERS.has(cleanToken(w))) || READ_HELPERS.has(firstWord(cmd));
+  if (reads && words(cmd).some(isSecretPath)) return true;
+  // Nach `cd <Geheimnis-Ordner>` sind relative Namen nicht prüfbar: alles Lesende/Schreibende blockieren.
+  return inSecretDir && (reads || inputs.length > 0 || targets.length > 0);
+}
+
+const isSecretDirCd = (cmd) =>
+  /^(cd|pushd|set-location|sl)\b/i.test(cmd) && words(cmd).slice(1).some(isSecretPath);
+
 /** Teilt eine Befehlszeile grob in Einzelbefehle (&&, ||, ;, |, Zeilenumbruch). */
 function splitCommands(command) {
   return String(command)
@@ -86,6 +156,7 @@ export function checkBash({ command, agentType, currentBranch }) {
     return deny('Skripte aus dem Internet direkt auszuführen ist verboten.');
   }
 
+  let inSecretDir = false;
   for (const cmd of splitCommands(full)) {
     if (agentType === 'moderator' && MODERATOR_FORBIDDEN_GIT.test(cmd)) {
       return deny(
@@ -177,13 +248,17 @@ export function checkBash({ command, agentType, currentBranch }) {
       return deny('Rekursives Löschen von Wurzel-, Home- oder Elternverzeichnissen ist verboten.');
     }
 
-    if (
-      /\b(cat|less|more|head|tail|type|bat|source|grep|strings|cp|mv)\b[^|]*(^|[\s/])\.env(?!\.example)(\.[\w-]+)?(\s|$)/.test(
-        cmd,
-      )
-    ) {
-      return deny('Agenten lesen keine .env-Dateien mit Geheimnissen.');
+    if (touchesSecrets(cmd, inSecretDir)) {
+      return deny(
+        'Agenten lesen oder schreiben keine Geheimnis-Dateien (.env, Schlüssel, n8n.env, ~/.config/cc-setup).',
+      );
     }
+    if (outputTargets(cmd).some(isProtectedPath)) {
+      return deny(
+        'Umleitungen und tee auf geschützte Dateien (.claude/, .github/, CLAUDE.md, SECURITY.md, LICENSE) sind verboten.',
+      );
+    }
+    if (isSecretDirCd(cmd)) inSecretDir = true;
 
     if (/\bsudo\b/.test(cmd)) {
       return deny('sudo ist verboten.');

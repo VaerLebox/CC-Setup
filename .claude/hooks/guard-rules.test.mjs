@@ -100,6 +100,73 @@ describe('checkBash', () => {
     }
   });
 
+  it('sperrt Lesen von Geheimnissen mit allen erlaubten Lese-Helfern', () => {
+    for (const cmd of [
+      'sort .env',
+      'jq -R . .env',
+      'diff /dev/null .env',
+      'cut -c1- apps/web/.env.local',
+      'tr a a < .env',
+      'head -n 5 .env',
+      'tail n8n.env',
+      'wc -c .env.production',
+      'cat < .env',
+      'cat ~/.config/cc-setup/n8n.env',
+      'head ~/.local/share/cc-setup/n8n-raw/x.json',
+      'grep -r KEY ~/.config/cc-setup/',
+      'cat "$HOME/.config/cc-setup/n8n.env"',
+      'echo $(cat .env)',
+      'jq . --argfile x=.env',
+      'cat secrets/server.key',
+      'cd ~/.config/cc-setup && head n8n.env',
+      'cd ~/.config/cc-setup && head *',
+      'cd ~/.local/share/cc-setup/n8n-raw; cat x.json',
+      'cd ~/.config/cc-setup && tr a a < file',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('sperrt Ausgabeumleitung auf Geheimnis- und geschützte Dateien', () => {
+    for (const cmd of [
+      'echo x > .env',
+      'echo x >> apps/web/.env.local',
+      'echo x | tee .env',
+      'echo x | tee -a n8n.env',
+      'echo x > ~/.config/cc-setup/n8n.env',
+      'echo x > CLAUDE.md',
+      'echo x >> .claude/settings.json',
+      'echo x > .github/CODEOWNERS',
+      'echo x >SECURITY.md',
+      'echo x | tee LICENSE',
+      'echo x 2> .claude/hooks/guard.mjs',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt normale Nutzung der Lese-Helfer und Umleitungen', () => {
+    for (const cmd of [
+      'cat .env.example',
+      'echo x > .env.example',
+      'head -n 5 package.json',
+      'cat < README.md',
+      'wc -l src/a.ts | sort | uniq',
+      'jq . package.json',
+      'diff a.txt b.txt',
+      'grep -r foo packages/shared/src',
+      'grep x node_modules/@cc-setup/shared/package.json',
+      'cd apps/web && head index.ts',
+      'echo hi > out.txt',
+      'echo hi > /dev/null 2>&1',
+      'pnpm test 2>&1 | tail -n 20',
+      'cat .claude/settings.json',
+      'tr a-z A-Z <<EOF',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
   it('lässt den Moderator nicht committen oder pushen', () => {
     assert.equal(decision(bash('git commit -m x', { agentType: 'moderator' })), 'deny');
     assert.equal(decision(bash('git push -u origin feat/1-x', { agentType: 'moderator' })), 'deny');
