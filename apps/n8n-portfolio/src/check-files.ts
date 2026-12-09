@@ -24,12 +24,26 @@ function displayName(name: string): string {
   return isValidSlug(name) ? name : mask(name);
 }
 
-/** Liest eine Textdatei mit Größenlimit; `undefined` und ein Eintrag im Bericht bei Fehlern. */
-function readText(root: string, relative: string, report: CheckReport): string | undefined {
+/**
+ * Liest eine Textdatei mit Größenlimit; `undefined` und ein Eintrag im Bericht bei Fehlern.
+ * `optional`: eine fehlende Datei ist kein Fehler. Die Datei wird genau einmal geöffnet; Prüfung und Lesen laufen über denselben Deskriptor,
+ * damit sie zwischen Prüfung und Lesen nicht ausgetauscht werden kann (kein TOCTOU).
+ */
+function readText(
+  root: string,
+  relative: string,
+  report: CheckReport,
+  { optional = false } = {},
+): string | undefined {
   const file = path.join(root, ...relative.split('/'));
+  let fd: number | undefined;
   try {
-    const stat = fs.lstatSync(file);
-    if (!stat.isFile()) {
+    // Unter Windows fehlt O_NOFOLLOW (zur Laufzeit undefined); dort greift der lstat-Vergleich.
+    const noFollow = (fs.constants.O_NOFOLLOW as number | undefined) ?? 0;
+    fd = fs.openSync(file, fs.constants.O_RDONLY | noFollow);
+    const stat = fs.fstatSync(fd);
+    const link = fs.lstatSync(file);
+    if (!stat.isFile() || link.isSymbolicLink() || stat.ino !== link.ino || stat.dev !== link.dev) {
       report.errors.push(`${relative}: is not a regular file.`);
       return undefined;
     }
@@ -37,10 +51,19 @@ function readText(root: string, relative: string, report: CheckReport): string |
       report.findings.push({ file: relative, kind: 'too-large', path: '', excerpt: 'file' });
       return undefined;
     }
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    report.errors.push(`${relative}: could not be read.`);
+    return fs.readFileSync(fd, 'utf8');
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (optional && code === 'ENOENT') {
+      return undefined; // Nicht vorhanden und nicht verlangt (hängende Symlinks liefern ELOOP).
+    }
+    const symlink = code === 'ELOOP';
+    report.errors.push(`${relative}: ${symlink ? 'is not a regular file' : 'could not be read'}.`);
     return undefined;
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
   }
 }
 
@@ -87,11 +110,9 @@ function checkManifest(root: string, report: CheckReport): PortfolioManifest | u
 
 function checkChangelog(root: string, report: CheckReport): void {
   const file = 'CHANGELOG.md';
-  if (fs.existsSync(path.join(root, file))) {
-    const text = readText(root, file, report);
-    if (text !== undefined) {
-      addFindings(report, file, checkPlainText(text));
-    }
+  const text = readText(root, file, report, { optional: true });
+  if (text !== undefined) {
+    addFindings(report, file, checkPlainText(text));
   }
 }
 

@@ -199,6 +199,26 @@ describe('checkPortfolio', () => {
     }
     expect(checkPortfolio(root).errors).toContain('workflows: unexpected entry (demo).');
   });
+
+  it('rejects a symbolic link to a regular file', () => {
+    write('real.json', manifest());
+    try {
+      fs.symlinkSync(path.join(root, 'real.json'), path.join(root, 'portfolio.json'));
+    } catch {
+      return; // Symlinks sind auf diesem System nicht erlaubt.
+    }
+    expect(checkPortfolio(root).errors).toEqual(['portfolio.json: is not a regular file.']);
+  });
+
+  it('reports a dangling CHANGELOG.md symlink instead of skipping it', () => {
+    write('portfolio.json', manifest());
+    try {
+      fs.symlinkSync(path.join(root, 'missing.md'), path.join(root, 'CHANGELOG.md'));
+    } catch {
+      return; // Symlinks sind auf diesem System nicht erlaubt.
+    }
+    expect(checkPortfolio(root).errors).toEqual(['CHANGELOG.md: is not a regular file.']);
+  });
 });
 
 describe('runCheck and output', () => {

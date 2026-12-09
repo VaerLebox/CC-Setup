@@ -11,7 +11,6 @@ describe('scanText runtime', () => {
     const started = performance.now();
     scanText(input);
     const elapsed = performance.now() - started;
-    console.log(`${name}: ${String(Math.round(elapsed))} ms`);
     expect(elapsed).toBeLessThan(2000);
   });
 
