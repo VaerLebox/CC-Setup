@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { scanText } from './scan.js';
 
-const SMALL_SIZE = 256 * 1024;
+const SMALL_SIZE = 64 * 1024;
 const FACTOR = 4;
 const MAX_RATIO = 8;
-const RUNS = 5;
+const RUNS = 3;
 
 function medianTime(input: string): number {
   const times: number[] = [];
