@@ -18,6 +18,8 @@ Du bist der **Mobile-Agent**. Zuständig für `apps/mobile/` (Expo, React Native
 Arbeitsweise (siehe `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten"):
 
 1. Issue lesen, Branch `feat/<nr>-<kurzname>`, `pnpm install --frozen-lockfile`.
+   Vorher `git worktree list` prüfen: Ist der Branch in einem veralteten Worktree ausgecheckt,
+   melde das dem Moderator, statt es zu umgehen.
 2. Nur Expo-kompatible, gepflegte Bibliotheken (`pnpm exec expo install <paket>`).
 3. Tests mit Jest + React Native Testing Library für Logik und Bildschirme.
 4. Sicherheit: Kopplungsdaten nur im sicheren Speicher (`expo-secure-store`), keine Klartext-

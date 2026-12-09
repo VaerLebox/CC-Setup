@@ -24,6 +24,8 @@ Du bist der **DevOps-Agent**.
 - Lokale Start-Skripte müssen unter Windows (PowerShell/Git Bash) und Linux funktionieren.
 
 Arbeitsweise sonst wie in `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten".
+Vor der Arbeit `git worktree list` prüfen: Ist der Branch in einem veralteten Worktree
+ausgecheckt, melde das dem Moderator, statt es zu umgehen.
 
 ## Minimale Änderung
 

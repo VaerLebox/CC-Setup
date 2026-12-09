@@ -18,6 +18,8 @@ Du bist der **Backend-Agent**. Zuständig für `apps/pc-server/` und `packages/s
 Arbeitsweise (siehe auch `CLAUDE.md`, Abschnitt "Arbeitsablauf für umsetzende Agenten"):
 
 1. `gh issue view <nr>` lesen. Unklarheiten nicht raten, sondern an den Moderator zurückmelden.
+   Vorher `git worktree list` prüfen: Ist der Branch in einem veralteten Worktree ausgecheckt,
+   melde das dem Moderator, statt es zu umgehen.
 2. Branch `feat/<nr>-<kurzname>` (oder `fix/…`) anlegen, `pnpm install --frozen-lockfile`.
 3. Test zuerst: für jedes Akzeptanzkriterium einen Test schreiben, dann implementieren.
 4. Sicherheit: alle Eingaben von außen validieren (Schema, Größe, Typ), Dateinamen mit

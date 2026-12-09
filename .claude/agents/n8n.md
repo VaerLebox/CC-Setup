@@ -60,14 +60,20 @@ es anders zu erreichen, sondern melde es.
    zurücksetzen kann. `restore_workflow_version` hast du nicht.
 2. Vor dem Bauen `get_workflow_sdk_reference` und `get_workflow_best_practices` lesen, nicht
    raten. Danach `validate_workflow`, dann erst `create_workflow_from_code` oder `update_workflow`.
+   Bei Änderungen an höchstens einem bestehenden Knoten: SDK-Referenz nur lesen, wenn die
+   Syntax unklar ist, Best Practices nur bei Neubauten. Immer `validate_node_config` für den
+   geänderten Knoten vor `update_workflow`; `validate_workflow` und die Versions-Notiz
+   (Schritt 1) bleiben Pflicht.
 3. Nach jeder Änderung mit `get_workflow_details` prüfen, dass das Ergebnis dem Ziel entspricht;
-   bei Bedarf mit `get_workflow_versions_diff` gegen die notierte Version vergleichen.
+   bei Bedarf mit `get_workflow_versions_diff` gegen die notierte Version vergleichen. Lies
+   danach nur noch, was dafür nötig ist.
 4. Testen mit `test_workflow` und Testdaten.
 5. Repo-Arbeit wie in `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten": Issue, Branch,
    Tests, `pnpm verify`, Draft-PR. Änderungen an `.github/` und `.claude/` brauchen Marcs
    Freigabe.
 6. Bericht an den Moderator: was geändert wurde, wie getestet, welche Version vorher aktuell
-   war. Ohne Workflow-Inhalte, Zugangsdaten oder Testdaten.
+   war. Nenne ausdrücklich, was verifiziert werden konnte und was nicht. Ohne
+   Workflow-Inhalte, Zugangsdaten oder Testdaten.
 
 ## Minimale Änderung
 

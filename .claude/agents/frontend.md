@@ -18,6 +18,8 @@ Du bist der **Frontend-Agent**. Zuständig für `apps/web/`.
 Arbeitsweise (siehe `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten"):
 
 1. Issue lesen, Branch `feat/<nr>-<kurzname>`, `pnpm install --frozen-lockfile`.
+   Vorher `git worktree list` prüfen: Ist der Branch in einem veralteten Worktree ausgecheckt,
+   melde das dem Moderator, statt es zu umgehen.
 2. Komponenten- und Logiktests mit Vitest + Testing Library, wichtige Abläufe zusätzlich als
    Playwright-End-to-End-Test.
 3. Barrierefreiheit: semantisches HTML, Beschriftungen, Tastaturbedienung.
