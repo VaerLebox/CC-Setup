@@ -158,6 +158,10 @@ workflows/<slug>/index.html  workflow.json  diagram.svg  README.md
   damit es in allen Worktrees gilt und nichts davon im Repo liegt.
 - Voraussetzung: n8n auf aktuelle `stable`-Version aktualisieren (mindestens 2.20 für
   teilweise Updates; heute 2.49.9), vorher vollständige Sicherung.
+- Nachtrag: Der MCP-Server ist als `http://localhost:5678/mcp-server/http` eingetragen, weil
+  die OAuth-Metadaten von n8n `localhost` nennen (siehe #27 Teil B, Schritt 9). Sicherheitstechnisch
+  gleichwertig, da n8n nur auf `127.0.0.1` lauscht. Das Export-Werkzeug (§3) akzeptiert weiterhin
+  nur `127.0.0.1`.
 - Workflows werden **einzeln** für MCP freigegeben; „Auto-expose“ bleibt aus.
 - Im Agenten-Nutzer nur **Test-Zugangsdaten** (keine echten Konten, keine Kosten-Schlüssel
   ohne Limit).
