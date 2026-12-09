@@ -40,13 +40,18 @@ apply_ruleset() {
     gh api -X POST "repos/$REPO/rulesets" --input "$1" >/dev/null
   fi
 }
-if ! apply_ruleset "$RULESET_FILE"; then
-  # Falls GitHub den Bypass für einzelne Personen (actor_type User) ablehnt: Rolle Admin nehmen.
-  command -v jq >/dev/null || { echo "Ruleset abgelehnt und jq fehlt für den Rückfall auf die Rolle Admin."; exit 1; }
+if ! err=$(apply_ruleset "$RULESET_FILE" 2>&1); then
+  # Nur wenn GitHub den Bypass für Personen (actor_type User) ablehnt: Rolle Admin nehmen.
+  # Jeder andere Fehler bricht ab.
+  if ! grep -qiE "actor_type|bypass" <<<"$err"; then
+    echo "Ruleset abgelehnt: $err" >&2
+    exit 1
+  fi
+  command -v jq >/dev/null || { echo "Ruleset abgelehnt und jq fehlt für den Rückfall auf die Rolle Admin." >&2; exit 1; }
   echo "WARNUNG: GitHub hat den engeren Bypass (nur Marc als Person) abgelehnt." >&2
   echo "WARNUNG: Stattdessen wird die Rolle Admin als Bypass eingetragen." >&2
-  echo "WARNUNG: Das heißt: jeder, der als Marc handelt (auch Agenten mit Marcs Zugang), kann" >&2
-  echo "WARNUNG: den Branch-Schutz umgehen, bis Agenten auf die Bot-Identität umgezogen sind (#28)." >&2
+  echo "WARNUNG: 'Nur Marc darf umgehen' gilt erst, wenn Agenten die Bot-Identität nutzen (#28)." >&2
+  echo "WARNUNG: Bis dahin kann jeder, der mit Marcs Zugang handelt (auch Agenten), den Schutz umgehen." >&2
   fallback=$(mktemp)
   trap 'rm -f "$fallback"' EXIT
   jq '.bypass_actors = [{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"pull_request"}]' \

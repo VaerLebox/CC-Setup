@@ -36,12 +36,19 @@ jobs:
             echo "::error::Entwurf: Entwürfe werden nicht geprüft, daher ist ai-review absichtlich rot. Mit 'Ready for review' startet ein neuer Lauf."
             exit 1
           fi
+          # Ausnahme nur, wenn der PR von Dependabot stammt UND jeder Commit von dependabot[bot]
+          # verfasst und von GitHub verifiziert ist. Sonst läuft das echte Review.
+          review=true
           if jq -e '.author.is_bot == true and (.author.login | test("^(app/)?dependabot(\\[bot\\])?$"))' <<<"$state" >/dev/null; then
-            echo "Dependabot-PR: CI und Security prüfen ihn, kein KI-Review nötig."
-            echo "review=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "review=true" >> "$GITHUB_OUTPUT"
+            commits=$(gh api "repos/$GH_REPO/pulls/$PR_NUMBER/commits" --paginate | jq -s 'add')
+            if jq -e 'length > 0 and all(.[]; .author.login == "dependabot[bot]" and .commit.verification.verified == true)' <<<"$commits" >/dev/null; then
+              echo "Dependabot-PR mit ausschließlich verifizierten Dependabot-Commits: kein KI-Review nötig."
+              review=false
+            else
+              echo "Dependabot-PR enthält fremde oder unverifizierte Commits: echtes Review läuft."
+            fi
           fi
+          echo "review=$review" >> "$GITHUB_OUTPUT"
 
       - if: steps.gate.outputs.review == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,5 +109,16 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           if [ "$verdict" != "approve" ]; then
             echo "::error::KI-Review verlangt Änderungen oder lieferte kein Urteil."
+            exit 1
+          fi
+
+      - name: Gate-Ergebnis erzwingen
+        if: always()
+        env:
+          REVIEW: ${{ steps.gate.outputs.review }}
+        run: |
+          # Fail-closed: Ohne eindeutiges Gate-Ergebnis darf der Check nicht grün werden.
+          if [ "$REVIEW" != "true" ] && [ "$REVIEW" != "false" ]; then
+            echo "::error::Gate lieferte kein gültiges Ergebnis (review='$REVIEW')."
             exit 1
           fi
