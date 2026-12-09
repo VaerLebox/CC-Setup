@@ -6,11 +6,17 @@
 #
 # Ein Worktree wird nur entfernt, wenn ALLE Bedingungen sicher erfüllt sind:
 #   - Ordner liegt unter <Hauptrepo>/.claude/worktrees/agent-*, ist nicht gesperrt und nicht der aktuelle
-#   - keine uncommitteten Änderungen (inkl. neuer, nicht ignorierter Dateien)
-#   - alle Commits stecken schon in origin/main ODER sind auf irgendeinem Remote-Branch gesichert
+#   - keine uncommitteten Änderungen (inkl. neuer Dateien) und keine ignorierten Dateien (z. B. .env),
+#     ausser in klar wiederherstellbaren Ordnern (node_modules/, dist/, coverage/, .turbo/)
+#   - alle Commits stecken schon in origin/main ODER auf einem Remote-Branch, den es nach
+#     "git fetch --prune" noch gibt (schlägt der Abruf fehl, passiert nichts)
 # Bei jedem Zweifel oder Git-Fehler bleibt der Worktree erhalten. Branches werden nie gelöscht,
 # entfernt wird nur der Arbeitsordner (git worktree remove, ohne --force). Am Ende läuft git worktree prune.
+# Hinweis: Branches, die per Squash-Merge eingegangen und danach auf dem Remote gelöscht wurden, bleiben
+# immer erhalten (die Commits sind nicht in origin/main). Das ist sicher, räumt aber weniger auf.
 # Mit CLEANUP_BASE_REF kann statt origin/main eine andere Basis gesetzt werden (für Tests).
+# Bewusst OHNE -e: Jeder Git-Aufruf wird einzeln geprüft, und ein Fehler muss zu "BEHALTEN" führen,
+# nicht zum Abbruch mitten in der Liste. Deshalb steht die Fehlerbehandlung explizit im Code.
 set -uo pipefail
 
 BASE_REF="${CLEANUP_BASE_REF:-origin/main}"
@@ -29,6 +35,16 @@ git rev-parse --verify --quiet "$BASE_REF^{commit}" >/dev/null || {
   exit 1
 }
 
+# Veraltete Remote-Referenzen würden gelöschte Remote-Branches als "gesichert" zählen.
+git fetch --all --prune --quiet || {
+  echo "Fehler: git fetch --prune fehlgeschlagen. Nichts getan."
+  exit 1
+}
+git rev-parse --verify --quiet "$BASE_REF^{commit}" >/dev/null || {
+  echo "Fehler: Basis $BASE_REF nicht gefunden nach fetch. Nichts getan."
+  exit 1
+}
+
 LIST="$(git worktree list --porcelain)" || { echo "Fehler: Worktree-Liste nicht lesbar."; exit 1; }
 MAIN_DIR="$(printf '%s\n' "$LIST" | sed -n '1s/^worktree //p')"
 [ -n "$MAIN_DIR" ] || { echo "Fehler: Hauptordner nicht ermittelbar."; exit 1; }
@@ -38,6 +54,24 @@ REMOVE=0
 KEEP=0
 FAILED=0
 declare -a REMOVE_PATHS=()
+
+# ignored_outside_regenerable <git-status-Ausgabe>: Exit 0, wenn eine ignorierte Datei (!!) ausserhalb
+# der kleinen, festen Liste wiederherstellbarer Ordner liegt.
+ignored_outside_regenerable() {
+  local line entry
+  while IFS= read -r line; do
+    case "$line" in
+      "!! "*) ;;
+      *) continue ;;
+    esac
+    entry="${line#!! }"
+    case "$entry" in
+      node_modules/ | dist/ | coverage/ | .turbo/ | */node_modules/ | */dist/ | */coverage/ | */.turbo/) ;;
+      *) return 0 ;;
+    esac
+  done <<<"$1"
+  return 1
+}
 
 # verdict <Pfad> <HEAD> <gesperrt 0/1> <prunable 0/1>: setzt VERDICT (remove|keep) und REASON.
 verdict() {
@@ -51,8 +85,15 @@ verdict() {
   [ "$locked" -eq 0 ] || { REASON="gesperrt"; return; }
   [ "$prunable" -eq 0 ] || { REASON="Ordner fehlt (macht git worktree prune)"; return; }
   [ -n "$head" ] || { REASON="HEAD unbekannt"; return; }
-  status="$(git -C "$path" status --porcelain 2>/dev/null)" || { REASON="git status fehlgeschlagen"; return; }
-  [ -z "$status" ] || { REASON="uncommittete Änderungen"; return; }
+  status="$(git -C "$path" status --porcelain --ignored 2>/dev/null)" || { REASON="git status fehlgeschlagen"; return; }
+  if printf '%s\n' "$status" | grep -qv -e '^!! ' -e '^$'; then
+    REASON="uncommittete Änderungen"
+    return
+  fi
+  if ignored_outside_regenerable "$status"; then
+    REASON="ignorierte Dateien (z. B. .env) vorhanden"
+    return
+  fi
   git merge-base --is-ancestor "$head" "$BASE_REF" 2>/dev/null
   rc=$?
   if [ "$rc" -eq 0 ]; then

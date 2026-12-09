@@ -431,6 +431,60 @@ test_cleanup_fail_safe() {
   teardown
 }
 
+test_cleanup_ignored_files() {
+  setup
+  cleanup_repo
+  printf '.env\nnode_modules/\n' >"$REPO/.gitignore"
+  g "$REPO" add .gitignore
+  g "$REPO" commit -q -m ignore
+  g "$REPO" push -q origin main
+  add_wt env b-env
+  add_wt mods b-mods
+  echo secret >"$REPO/.claude/worktrees/agent-env/.env"
+  mkdir "$REPO/.claude/worktrees/agent-mods/node_modules"
+  echo x >"$REPO/.claude/worktrees/agent-mods/node_modules/a.js"
+  run_cleanup --apply
+  check "cleanup: ignorierte .env bleibt" contains "agent-env [b-env]: ignorierte Dateien"
+  check "cleanup: .env-Worktree nicht gelöscht" wt_exists env
+  check "cleanup: nur node_modules wird gelöscht" wt_gone mods
+  teardown
+}
+
+test_cleanup_stale_remote_ref() {
+  setup
+  cleanup_repo
+  g "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/agent-gone" main
+  g "$REPO/.claude/worktrees/agent-gone" commit -q --allow-empty -m only-on-deleted
+  g "$REPO/.claude/worktrees/agent-gone" push -q origin HEAD:refs/heads/tmp-branch
+  g "$REPO" fetch -q origin
+  g "$REPO" push -q origin --delete tmp-branch
+  run_cleanup --apply
+  check "cleanup: gelöschter Remote-Branch zählt nicht" contains "agent-gone [detached]: 1 nicht gepushte Commits"
+  check "cleanup: Commit nur auf gelöschtem Remote bleibt" wt_exists gone
+  teardown
+}
+
+test_cleanup_fetch_failure() {
+  setup
+  cleanup_repo
+  add_wt merged b-merged
+  g "$REPO" remote set-url origin "$TMP/gibtsnicht.git"
+  run_cleanup --apply
+  check "cleanup: fetch-Fehler Exit 1" exit_is 1
+  check "cleanup: fetch-Fehler löscht nichts" wt_exists merged
+  teardown
+}
+
+test_cleanup_path_with_spaces() {
+  setup
+  cleanup_repo
+  g "$REPO" worktree add -q --detach "$REPO/.claude/worktrees/agent-with space" main
+  run_cleanup --apply
+  check "cleanup: Pfad mit Leerzeichen Exit 0" exit_is 0
+  check "cleanup: Pfad mit Leerzeichen gelöscht" test ! -d "$REPO/.claude/worktrees/agent-with space"
+  teardown
+}
+
 for t in $(declare -F | awk '{print $3}' | grep '^test_'); do
   "$t"
 done
