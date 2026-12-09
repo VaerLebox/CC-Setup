@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkPortfolio, formatReport, runCheck } from './check-files.js';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -218,6 +219,36 @@ describe('checkPortfolio', () => {
       return; // Symlinks sind auf diesem System nicht erlaubt.
     }
     expect(checkPortfolio(root).errors).toEqual(['CHANGELOG.md: is not a regular file.']);
+  });
+
+  it('reports a dangling optional symlink even where O_NOFOLLOW is missing (Windows)', () => {
+    write('portfolio.json', manifest());
+    try {
+      fs.symlinkSync(path.join(root, 'missing.md'), path.join(root, 'CHANGELOG.md'));
+    } catch {
+      return; // Symlinks sind auf diesem System nicht erlaubt.
+    }
+    // Windows simulieren: O_NOFOLLOW aus den Open-Flags entfernen.
+    const realOpen = fs.openSync.bind(fs);
+    const spy = vi
+      .spyOn(fs, 'openSync')
+      .mockImplementation((file, flags, mode) =>
+        realOpen(file, Number(flags) & ~fs.constants.O_NOFOLLOW, mode),
+      );
+    try {
+      expect(checkPortfolio(root).errors).toEqual(['CHANGELOG.md: is not a regular file.']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('rejects a FIFO as portfolio.json instead of blocking', () => {
+    try {
+      execFileSync('mkfifo', [path.join(root, 'portfolio.json')]);
+    } catch {
+      return; // mkfifo gibt es auf diesem System (z. B. Windows) nicht.
+    }
+    expect(checkPortfolio(root).errors).toEqual(['portfolio.json: is not a regular file.']);
   });
 });
 

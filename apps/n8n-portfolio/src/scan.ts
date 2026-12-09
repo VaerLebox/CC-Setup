@@ -258,7 +258,7 @@ function isKnownHost(host: string): boolean {
   return KNOWN_HOSTS.has(host) || EXAMPLE_DOMAINS.has(base);
 }
 
-/** Pro `://` wird nur dieses Fenster betrachtet, sonst wird `a://a://…` quadratisch. */
+/** Pro `://` wird nur für den Host-Treffer dieses Fenster betrachtet, sonst wird `a://a://…` quadratisch. */
 const URL_WINDOW = 2048;
 
 /** Pfad dieser URL bis zur nächsten eingebetteten (die separat geprüft wird); hält die Summe linear. */
@@ -267,8 +267,9 @@ function ownPath(token: string, hostEnd: number): string {
   return token.slice(hostEnd, nested < 0 ? undefined : nested);
 }
 
-function classifyUrl(token: string): FindingKind | undefined {
-  const parsed = URL_HOST.exec(token);
+/** `offset` zeigt auf den Schemastart in `whole`; der Pfad wird ohne Fenster bis zur nächsten `://` geprüft. */
+function classifyUrl(whole: string, offset: number): FindingKind | undefined {
+  const parsed = URL_HOST.exec(whole.slice(offset, offset + URL_WINDOW));
   const host = (parsed?.[1] ?? '').toLowerCase().replace(/^\[|\]$/g, '');
   if (host.includes('{') || host.includes('$')) {
     return undefined; // Platzhalter oder Ausdruck, kein fester Host.
@@ -277,7 +278,7 @@ function classifyUrl(token: string): FindingKind | undefined {
     return 'unknown-host'; // Kein Host erkennbar (z. B. `a://`): im Zweifel melden.
   }
   const hostEnd = parsed?.[0].length ?? 0;
-  if (isPrivateHost(host) || UUID.test(ownPath(token, hostEnd))) {
+  if (isPrivateHost(host) || UUID.test(ownPath(whole, offset + hostEnd))) {
     return 'private-url';
   }
   const isIpLiteral = ipv4Octets(host) !== undefined || host.includes(':');
@@ -288,10 +289,9 @@ function scanUrls(text: string, hits: Hit[]): void {
   for (const match of text.matchAll(URL_TOKEN)) {
     // Jedes `://` einzeln prüfen, damit eine verschachtelte URL nicht hinter dem äußeren Host verschwindet.
     for (const start of match[0].matchAll(SCHEME_START)) {
-      const token = match[0].slice(start.index, start.index + URL_WINDOW);
-      const kind = classifyUrl(token);
+      const kind = classifyUrl(match[0], start.index);
       if (kind !== undefined) {
-        hits.push({ kind, value: token });
+        hits.push({ kind, value: match[0].slice(start.index, start.index + URL_WINDOW) });
       }
     }
   }

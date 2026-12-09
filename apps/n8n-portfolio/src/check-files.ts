@@ -24,6 +24,16 @@ function displayName(name: string): string {
   return isValidSlug(name) ? name : mask(name);
 }
 
+/** Gibt es den Pfad selbst (auch als hängender Symlink)? `lstat` folgt keinem Link. */
+function existsAsLink(file: string): boolean {
+  try {
+    fs.lstatSync(file);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
+
 /**
  * Liest eine Textdatei mit Größenlimit; `undefined` und ein Eintrag im Bericht bei Fehlern.
  * `optional`: eine fehlende Datei ist kein Fehler. Die Datei wird genau einmal geöffnet; Prüfung und Lesen laufen über denselben Deskriptor,
@@ -40,7 +50,8 @@ function readText(
   try {
     // Unter Windows fehlt O_NOFOLLOW (zur Laufzeit undefined); dort greift der lstat-Vergleich.
     const noFollow = (fs.constants.O_NOFOLLOW as number | undefined) ?? 0;
-    fd = fs.openSync(file, fs.constants.O_RDONLY | noFollow);
+    // O_NONBLOCK: ein FIFO darf das Öffnen nicht ewig blockieren; fstat lehnt ihn danach ab.
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | noFollow);
     const stat = fs.fstatSync(fd);
     const link = fs.lstatSync(file);
     if (!stat.isFile() || link.isSymbolicLink() || stat.ino !== link.ino || stat.dev !== link.dev) {
@@ -54,11 +65,12 @@ function readText(
     return fs.readFileSync(fd, 'utf8');
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (optional && code === 'ENOENT') {
-      return undefined; // Nicht vorhanden und nicht verlangt (hängende Symlinks liefern ELOOP).
+    if (optional && code === 'ENOENT' && !existsAsLink(file)) {
+      return undefined; // Nicht vorhanden und nicht verlangt.
     }
-    const symlink = code === 'ELOOP';
-    report.errors.push(`${relative}: ${symlink ? 'is not a regular file' : 'could not be read'}.`);
+    // ENOENT trotz vorhandenem Link: hängender Symlink (Windows ohne O_NOFOLLOW), nicht überspringen.
+    const notFile = code === 'ELOOP' || (code === 'ENOENT' && existsAsLink(file));
+    report.errors.push(`${relative}: ${notFile ? 'is not a regular file' : 'could not be read'}.`);
     return undefined;
   } finally {
     if (fd !== undefined) {
