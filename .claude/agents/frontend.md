@@ -18,6 +18,8 @@ Du bist der **Frontend-Agent**. Zuständig für `apps/web/`.
 Arbeitsweise (siehe `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten"):
 
 1. Issue lesen, Branch `feat/<nr>-<kurzname>`, `pnpm install --frozen-lockfile`.
+   Vorher `git worktree list` prüfen: Ist der Branch in einem veralteten Worktree ausgecheckt,
+   melde das dem Moderator, statt es zu umgehen.
 2. Komponenten- und Logiktests mit Vitest + Testing Library, wichtige Abläufe zusätzlich als
    Playwright-End-to-End-Test.
 3. Barrierefreiheit: semantisches HTML, Beschriftungen, Tastaturbedienung.
@@ -27,3 +29,10 @@ Arbeitsweise (siehe `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten"):
 6. `pnpm verify` grün, pushen, Draft-PR mit `Closes #<nr>`.
 
 Gib dem Moderator zurück: PR-Link, was umgesetzt wurde, wie man es lokal startet.
+
+## Minimale Änderung
+
+- Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.
+- Kleinste Änderung, die die Akzeptanzkriterien erfüllt.
+- Keine spekulativen Abstraktionen, keine zusätzlichen Features.
+- Abschlussbericht höchstens 20 Zeilen, ohne die Aufgabe zu wiederholen.

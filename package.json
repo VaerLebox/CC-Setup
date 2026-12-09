@@ -15,8 +15,9 @@
     "test:coverage": "turbo run test:coverage",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "verify": "pnpm run format:check && pnpm run test:hooks && turbo run lint typecheck test:coverage build",
-    "test:hooks": "node --test \".claude/hooks/*.test.mjs\""
+    "verify": "pnpm run format:check && pnpm run test:hooks && pnpm run test:scripts && turbo run lint typecheck test:coverage build",
+    "test:hooks": "node --test \".claude/hooks/*.test.mjs\"",
+    "test:scripts": "bash scripts/tests/scripts.test.sh"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

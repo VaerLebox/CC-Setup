@@ -1,0 +1,285 @@
+import {
+  exceedsDepth,
+  isFiniteNumber,
+  isForbiddenKey,
+  isPlainObject,
+  ownValue,
+  type JsonObject,
+} from './guards.js';
+import {
+  BOOLEAN_NODE_FIELDS,
+  KEPT_NODE_FIELDS,
+  KEPT_WORKFLOW_FIELDS,
+  MAX_DEPTH,
+  NUMBER_NODE_FIELDS,
+  ON_ERROR_VALUES,
+  joinPath,
+  pathKey,
+} from './sanitize.js';
+import { UUID_ONLY, mask, scanText, type Hit } from './scan.js';
+import type { Finding, FindingKind, WorkflowMeta } from './types.js';
+
+/** Größtes erlaubtes Dokument (ADR 0004, Abschnitt 5): 1 MB. */
+export const MAX_DOCUMENT_BYTES = 1024 * 1024;
+/** Mehr Befunde braucht niemand; schützt vor riesigen Ausgaben (jeder Befund bricht ab). */
+const MAX_FINDINGS = 500;
+/**
+ * Nur diese Arten lassen sich über `allowedValues` freigeben. Geheimnisse (`secret-pattern`,
+ * `high-entropy`) nie: ein Agent könnte sonst einen echten Schlüssel freigeben (N-T5).
+ * `private-url` ebenfalls nie: in einem öffentlichen Schaufenster gibt es dafür keinen Grund (N-E3).
+ */
+const ALLOWABLE_KINDS: ReadonlySet<FindingKind> = new Set([
+  'email',
+  'unknown-host',
+  'local-path',
+  'ip-address',
+]);
+
+/** Eine Ausnahme gilt nur für kurze Strings, damit ein Prüfer sie wirklich lesen kann (M1). */
+const MAX_EXCEPTION_LENGTH = 300;
+const WEBHOOK_PATH = /^nodes\[\d+\]\.parameters\.path$/;
+
+interface TextEntry {
+  path: string;
+  text: string;
+  isKey: boolean;
+}
+
+function finding(kind: FindingKind, path: string, value: string): Finding {
+  return { kind, path, excerpt: mask(value) };
+}
+
+/** Wie `pathKey`, maskiert aber auch unauffällig aussehende Schlüssel, die selbst Treffer sind. */
+function safePathKey(key: string, index: number): string {
+  return scanText(key).length === 0 ? pathKey(key, index) : `[key#${String(index)}]`;
+}
+
+/** Sammelt alle Strings (Werte und Schlüssel) iterativ; meldet verbotene Schlüssel. */
+function collectTexts(root: unknown): { entries: TextEntry[]; forbidden: Finding[] } {
+  const entries: TextEntry[] = [];
+  const forbidden: Finding[] = [];
+  const queue: { value: unknown; path: string }[] = [{ value: root, path: '' }];
+  for (let i = 0; i < queue.length; i++) {
+    const { value, path } = queue[i] ?? { value: undefined, path: '' };
+    if (typeof value === 'string') {
+      entries.push({ path, text: value, isKey: false });
+    } else if (Array.isArray(value)) {
+      (value as unknown[]).forEach((child, index) => {
+        queue.push({ value: child, path: `${path}[${String(index)}]` });
+      });
+    } else if (typeof value === 'object' && value !== null) {
+      for (const [index, [key, child]] of Object.entries(value as JsonObject).entries()) {
+        const childPath = joinPath(path, safePathKey(key, index));
+        entries.push({ path: `${childPath}(key)`, text: key, isKey: true });
+        if (isForbiddenKey(key)) {
+          forbidden.push(finding('unknown-field', childPath, key));
+        }
+        queue.push({ value: child, path: childPath });
+      }
+    }
+  }
+  return { entries, forbidden };
+}
+
+function isNumberPair(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.length === 2 &&
+    (value as unknown[]).every((item) => isFiniteNumber(item))
+  );
+}
+
+function checkNodeStructure(node: unknown, path: string, out: Finding[]): void {
+  if (!isPlainObject(node)) {
+    out.push(finding('unknown-field', path, typeof node));
+    return;
+  }
+  for (const [index, key] of Object.keys(node).entries()) {
+    if (!KEPT_NODE_FIELDS.has(key)) {
+      out.push(finding('unknown-field', joinPath(path, safePathKey(key, index)), key));
+    }
+  }
+  const invalid = (key: string, ok: boolean): void => {
+    if (!ok) {
+      out.push(finding('unknown-field', joinPath(path, key), key));
+    }
+  };
+  for (const key of ['id', 'name', 'type']) {
+    invalid(key, typeof ownValue(node, key) === 'string');
+  }
+  invalid('typeVersion', isFiniteNumber(ownValue(node, 'typeVersion')));
+  invalid('position', isNumberPair(ownValue(node, 'position')));
+  invalid('parameters', isPlainObject(ownValue(node, 'parameters')));
+  const notes = ownValue(node, 'notes');
+  invalid('notes', notes === undefined || typeof notes === 'string');
+  for (const key of BOOLEAN_NODE_FIELDS) {
+    const value = ownValue(node, key);
+    invalid(key, value === undefined || typeof value === 'boolean');
+  }
+  for (const key of NUMBER_NODE_FIELDS) {
+    const value = ownValue(node, key);
+    invalid(key, value === undefined || isFiniteNumber(value));
+  }
+  const onError = ownValue(node, 'onError');
+  invalid('onError', onError === undefined || ON_ERROR_VALUES.includes(onError as string));
+}
+
+/** Prüft, dass die Struktur genau der Allowlist des Sanitizers entspricht. */
+function checkStructure(workflow: unknown): Finding[] {
+  if (!isPlainObject(workflow)) {
+    return [finding('unknown-field', '', typeof workflow)];
+  }
+  const out: Finding[] = [];
+  for (const [index, key] of Object.keys(workflow).entries()) {
+    if (!KEPT_WORKFLOW_FIELDS.has(key)) {
+      out.push(finding('unknown-field', safePathKey(key, index), key));
+    }
+  }
+  const nodes = ownValue(workflow, 'nodes');
+  const settings = ownValue(workflow, 'settings');
+  const invalid = (key: string, ok: boolean): void => {
+    if (!ok) {
+      out.push(finding('unknown-field', key, key));
+    }
+  };
+  invalid('name', typeof ownValue(workflow, 'name') === 'string');
+  invalid('nodes', Array.isArray(nodes));
+  invalid('connections', isPlainObject(ownValue(workflow, 'connections')));
+  invalid('settings', isPlainObject(settings));
+  if (Array.isArray(nodes)) {
+    (nodes as unknown[]).forEach((node, index) => {
+      checkNodeStructure(node, `nodes[${String(index)}]`, out);
+    });
+  }
+  if (isPlainObject(settings)) {
+    for (const [index, key] of Object.keys(settings).entries()) {
+      const order = ownValue(settings, key);
+      if (key !== 'executionOrder' || (order !== 'v0' && order !== 'v1')) {
+        out.push(finding('unknown-field', joinPath('settings', safePathKey(key, index)), key));
+      }
+    }
+  }
+  return out;
+}
+
+/** Zählt verschiedene Trefferwerte, auch solche innerhalb eines längeren Treffers. */
+function distinctHits(hits: readonly Hit[]): number {
+  return new Set(hits.map((hit) => hit.value)).size;
+}
+
+/** Eine Ausnahme ist nur gültig bei kurzem String, genau einem Treffer und freigebbarer Art. */
+function isValidException(text: string, hits: readonly Hit[]): boolean {
+  return (
+    text.length <= MAX_EXCEPTION_LENGTH &&
+    distinctHits(hits) === 1 &&
+    hits.every((hit) => ALLOWABLE_KINDS.has(hit.kind))
+  );
+}
+
+function exceptionId(path: string, value: string): string {
+  return `${path}\u0000${value}`;
+}
+
+/** Prüft jede Ausnahme: Pfad und Wert müssen existieren, und es darf kein Geheimnis sein. */
+function checkExceptions(
+  meta: WorkflowMeta,
+  texts: ReadonlyMap<string, string>,
+  hitsByPath: ReadonlyMap<string, Hit[]>,
+): Finding[] {
+  const out: Finding[] = [];
+  meta.allowedValues.forEach((entry, index) => {
+    const path = `allowedValues[${String(index)}]`;
+    if (
+      texts.get(entry.path) !== entry.value ||
+      !isValidException(entry.value, hitsByPath.get(entry.path) ?? [])
+    ) {
+      out.push(finding('invalid-exception', path, entry.value));
+    }
+  });
+  return out;
+}
+
+/**
+ * Prüft einen bereinigten Workflow fail-closed (ADR 0004, Abschnitt 5). Reine Funktion.
+ *
+ * Liefert maskierte Befunde mit JSON-Pfad. Ausnahmen aus `meta.allowedValues` gelten nur für
+ * ungefährliche Arten, mit exaktem Pfad und exaktem Wert; veraltete oder unzulässige
+ * Ausnahmen sind selbst ein Befund.
+ */
+export function checkWorkflow(workflow: unknown, meta: WorkflowMeta): Finding[] {
+  if (exceedsDepth(workflow, MAX_DEPTH)) {
+    return [finding('unknown-field', '', 'too deeply nested')];
+  }
+  // `JSON.stringify(undefined)` liefert zur Laufzeit `undefined`.
+  const serialized = JSON.stringify(workflow) as string | undefined;
+  if (Buffer.byteLength(serialized ?? '') > MAX_DOCUMENT_BYTES) {
+    return [finding('too-large', '', 'document')];
+  }
+  const { entries, forbidden } = collectTexts(workflow);
+  const findings = [...checkStructure(workflow), ...forbidden];
+
+  const allowed = new Set(meta.allowedValues.map((item) => exceptionId(item.path, item.value)));
+  const texts = new Map<string, string>();
+  const hitsByPath = new Map<string, Hit[]>();
+  for (const entry of entries) {
+    const hits = scanText(entry.text);
+    if (!entry.isKey) {
+      texts.set(entry.path, entry.text);
+      hitsByPath.set(entry.path, hits);
+    }
+    const isAllowed =
+      !entry.isKey &&
+      allowed.has(exceptionId(entry.path, entry.text)) &&
+      isValidException(entry.text, hits);
+    if (!isAllowed) {
+      findings.push(...hits.map((hit) => finding(hit.kind, entry.path, hit.value)));
+    }
+    if (!entry.isKey && WEBHOOK_PATH.test(entry.path) && UUID_ONLY.test(entry.text)) {
+      findings.push(finding('high-entropy', entry.path, entry.text));
+    }
+  }
+  findings.push(...checkExceptions(meta, texts, hitsByPath));
+  return findings.slice(0, MAX_FINDINGS);
+}
+
+/** Arten, die für Begleittexte gelten (meta.json, portfolio.json, CHANGELOG.md; N-I2). */
+const COMPANION_KINDS: ReadonlySet<FindingKind> = new Set([
+  'secret-pattern',
+  'high-entropy',
+  'email',
+  'private-url',
+  'local-path',
+  'ip-address',
+]);
+
+function companionFindings(path: string, text: string): Finding[] {
+  return scanText(text)
+    .filter((hit) => COMPANION_KINDS.has(hit.kind))
+    .map((hit) => finding(hit.kind, path, hit.value));
+}
+
+/**
+ * Prüft alle Strings (Werte und Schlüssel) eines JSON-Dokuments, z. B. `meta.json` oder
+ * `portfolio.json`, auf Geheimnisse und persönliche Daten. `ignorePaths` nimmt Pfade aus
+ * (nur für `allowedValues[n].value`, das den freigegebenen Wert selbst enthält).
+ */
+export function checkJsonTexts(
+  root: unknown,
+  ignorePaths: ReadonlySet<string> = new Set(),
+): Finding[] {
+  if (exceedsDepth(root, MAX_DEPTH)) {
+    return [finding('unknown-field', '', 'too deeply nested')];
+  }
+  const findings = collectTexts(root)
+    .entries.filter((entry) => !ignorePaths.has(entry.path))
+    .flatMap((entry) => companionFindings(entry.path, entry.text));
+  return findings.slice(0, MAX_FINDINGS);
+}
+
+/** Prüft einen Freitext zeilenweise (z. B. `CHANGELOG.md`); der Pfad ist `line <n>`. */
+export function checkPlainText(text: string): Finding[] {
+  const findings = text
+    .split(/\r\n|\r|\n/)
+    .flatMap((line, index) => companionFindings(`line ${String(index + 1)}`, line));
+  return findings.slice(0, MAX_FINDINGS);
+}

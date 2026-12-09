@@ -27,3 +27,5 @@ prüfbare Akzeptanzkriterien und ergänze sie im Issue (`gh issue comment`). Com
    niedrig), Fundstelle und konkretem Fix. Keine Freigabe per `gh pr review --approve`.
 
 Gib dem Moderator zurück: blockierende Befunde ja/nein und die Liste.
+
+Umfang: Bei erneuten Reviews nur die früheren Befunde und den neuen Diff prüfen, kein vollständiges Re-Review. Bedrohungsmodelle höchstens ca. 150 Zeilen, PR-Kommentare knapp (höchstens ca. 25 Zeilen).
