@@ -50,8 +50,9 @@ function readText(
   try {
     // Unter Windows fehlt O_NOFOLLOW (zur Laufzeit undefined); dort greift der lstat-Vergleich.
     const noFollow = (fs.constants.O_NOFOLLOW as number | undefined) ?? 0;
+    const nonBlock = (fs.constants.O_NONBLOCK as number | undefined) ?? 0;
     // O_NONBLOCK: ein FIFO darf das Öffnen nicht ewig blockieren; fstat lehnt ihn danach ab.
-    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | noFollow);
+    fd = fs.openSync(file, fs.constants.O_RDONLY | nonBlock | noFollow);
     const stat = fs.fstatSync(fd);
     const link = fs.lstatSync(file);
     if (!stat.isFile() || link.isSymbolicLink() || stat.ino !== link.ino || stat.dev !== link.dev) {

@@ -242,14 +242,19 @@ describe('checkPortfolio', () => {
     }
   });
 
-  it('rejects a FIFO as portfolio.json instead of blocking', () => {
-    try {
-      execFileSync('mkfifo', [path.join(root, 'portfolio.json')]);
-    } catch {
-      return; // mkfifo gibt es auf diesem System (z. B. Windows) nicht.
-    }
-    expect(checkPortfolio(root).errors).toEqual(['portfolio.json: is not a regular file.']);
-  });
+  // Windows kennt keine echten FIFOs (auch ein mkfifo aus Git Bash legt keinen an),
+  // das Szenario kann dort nicht entstehen.
+  it.skipIf(process.platform === 'win32')(
+    'rejects a FIFO as portfolio.json instead of blocking',
+    () => {
+      try {
+        execFileSync('mkfifo', [path.join(root, 'portfolio.json')]);
+      } catch {
+        return; // mkfifo gibt es auf diesem System (z. B. Windows) nicht.
+      }
+      expect(checkPortfolio(root).errors).toEqual(['portfolio.json: is not a regular file.']);
+    },
+  );
 });
 
 describe('runCheck and output', () => {
