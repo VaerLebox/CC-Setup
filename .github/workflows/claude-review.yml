@@ -53,8 +53,16 @@ jobs:
               Akzeptanzkriterium, fehlenden Tests für neues Verhalten, Verstoß gegen CLAUDE.md,
               abgeschwächten Prüfungen.
             - Sonst "approve" (Stil- und Verbesserungsvorschläge als Hinweise, nicht blockierend).
+
+            Ausgabe (zwingend): Deine Prüfung gilt nur dann als abgegeben, wenn du als LETZTE
+            Aktion das Tool `StructuredOutput` aufrufst, mit den Feldern `verdict`,
+            `blocking_findings` (leere Liste bei "approve") und `summary`. Eine reine
+            Text-Antwort ohne diesen Tool-Aufruf wird als fehlgeschlagen gewertet. Poste
+            Kommentare zuerst, rufe `StructuredOutput` danach genau einmal auf und schreibe
+            danach nichts mehr.
           claude_args: |
             --max-turns 40
+            --setting-sources user
             --allowedTools "Read,Grep,Glob,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh issue view:*),Bash(gh pr comment:*),mcp__github_inline_comment__create_inline_comment"
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"blocking_findings":{"type":"array","items":{"type":"string"}},"summary":{"type":"string"}},"required":["verdict","blocking_findings","summary"]}'
 
