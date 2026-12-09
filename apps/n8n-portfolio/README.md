@@ -27,9 +27,20 @@ Keine Laufzeit-Abhängigkeiten. Die Testdaten sind vollständig synthetisch.
 ## Ausnahmen (`allowedValues`)
 
 In `meta.json` können einzelne Befunde freigegeben werden (JSON-Pfad, exakter Wert, Begründung).
-Das geht nur für `email`, `private-url`, `unknown-host`, `local-path` und `ip-address`.
-Geheimnis-Muster (`secret-pattern`) und hohe Entropie (`high-entropy`) lassen sich nie freigeben.
+Das geht nur für `email`, `unknown-host`, `local-path` und `ip-address`.
+Geheimnis-Muster (`secret-pattern`), hohe Entropie (`high-entropy`) und private Adressen
+(`private-url`: LAN, localhost, Tunnel, Heim- und DDNS-Hosts) lassen sich nie freigeben.
+Eine Ausnahme gilt nur für einen String mit höchstens 300 Zeichen und genau einem Treffer.
 Eine Ausnahme, deren Pfad oder Wert nicht mehr existiert, ist selbst ein Befund.
+
+## Restrisiko
+
+Die Prüfung ist ein Netz, kein Beweis. Nur das Review erkennt:
+
+- kurze Passwörter und Tokens unter 32 Zeichen ohne bekanntes Präfix (z. B.
+  `password = "Sommer2024!"`, `n8n_api_…`, kurze `rk_live_…`) in Code-Knoten und `jsonBody`,
+- Hostnamen ohne Schema (`n8n.beispiel.de:5678/webhook`),
+- Pfade mit `~/` und Windows-Pfade außerhalb von `Users` (`D:\Projekte\…`).
 
 ## Notfall: Ein Geheimnis wurde gepusht
 

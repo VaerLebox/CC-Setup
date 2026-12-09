@@ -16,7 +16,7 @@ import {
   joinPath,
   pathKey,
 } from './sanitize.js';
-import { mask, scanText, type Hit } from './scan.js';
+import { UUID_ONLY, mask, scanText, type Hit } from './scan.js';
 import type { Finding, FindingKind, WorkflowMeta } from './types.js';
 
 /** Größtes erlaubtes Dokument (ADR 0004, Abschnitt 5): 1 MB. */
@@ -26,14 +26,18 @@ const MAX_FINDINGS = 500;
 /**
  * Nur diese Arten lassen sich über `allowedValues` freigeben. Geheimnisse (`secret-pattern`,
  * `high-entropy`) nie: ein Agent könnte sonst einen echten Schlüssel freigeben (N-T5).
+ * `private-url` ebenfalls nie: in einem öffentlichen Schaufenster gibt es dafür keinen Grund (N-E3).
  */
 const ALLOWABLE_KINDS: ReadonlySet<FindingKind> = new Set([
   'email',
-  'private-url',
   'unknown-host',
   'local-path',
   'ip-address',
 ]);
+
+/** Eine Ausnahme gilt nur für kurze Strings, damit ein Prüfer sie wirklich lesen kann (M1). */
+const MAX_EXCEPTION_LENGTH = 300;
+const WEBHOOK_PATH = /^nodes\[\d+\]\.parameters\.path$/;
 
 interface TextEntry {
   path: string;
@@ -158,6 +162,26 @@ function checkStructure(workflow: unknown): Finding[] {
   return out;
 }
 
+/** Zählt Treffer, die nicht Teil eines größeren Treffers sind, einmal pro Wert. */
+function distinctOuterHits(hits: readonly Hit[]): number {
+  const outer = hits.filter(
+    (hit) =>
+      !hits.some(
+        (other) => other.value.length > hit.value.length && other.value.includes(hit.value),
+      ),
+  );
+  return new Set(outer.map((hit) => hit.value)).size;
+}
+
+/** Eine Ausnahme ist nur gültig bei kurzem String, genau einem Treffer und freigebbarer Art. */
+function isValidException(text: string, hits: readonly Hit[]): boolean {
+  return (
+    text.length <= MAX_EXCEPTION_LENGTH &&
+    distinctOuterHits(hits) === 1 &&
+    hits.every((hit) => ALLOWABLE_KINDS.has(hit.kind))
+  );
+}
+
 function exceptionId(path: string, value: string): string {
   return `${path}\u0000${value}`;
 }
@@ -171,9 +195,10 @@ function checkExceptions(
   const out: Finding[] = [];
   meta.allowedValues.forEach((entry, index) => {
     const path = `allowedValues[${String(index)}]`;
-    if (texts.get(entry.path) !== entry.value) {
-      out.push(finding('invalid-exception', path, entry.value));
-    } else if ((hitsByPath.get(entry.path) ?? []).some((hit) => !ALLOWABLE_KINDS.has(hit.kind))) {
+    if (
+      texts.get(entry.path) !== entry.value ||
+      !isValidException(entry.value, hitsByPath.get(entry.path) ?? [])
+    ) {
       out.push(finding('invalid-exception', path, entry.value));
     }
   });
@@ -208,11 +233,15 @@ export function checkWorkflow(workflow: unknown, meta: WorkflowMeta): Finding[] 
       texts.set(entry.path, entry.text);
       hitsByPath.set(entry.path, hits);
     }
-    const isAllowed = !entry.isKey && allowed.has(exceptionId(entry.path, entry.text));
-    for (const hit of hits) {
-      if (!(isAllowed && ALLOWABLE_KINDS.has(hit.kind))) {
-        findings.push(finding(hit.kind, entry.path, hit.value));
-      }
+    const isAllowed =
+      !entry.isKey &&
+      allowed.has(exceptionId(entry.path, entry.text)) &&
+      isValidException(entry.text, hits);
+    if (!isAllowed) {
+      findings.push(...hits.map((hit) => finding(hit.kind, entry.path, hit.value)));
+    }
+    if (!entry.isKey && WEBHOOK_PATH.test(entry.path) && UUID_ONLY.test(entry.text)) {
+      findings.push(finding('high-entropy', entry.path, entry.text));
     }
   }
   findings.push(...checkExceptions(meta, texts, hitsByPath));
