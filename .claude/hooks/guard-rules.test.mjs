@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checkBash, checkEdit } from './guard-rules.mjs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkBash, checkEdit, evaluate } from './guard-rules.mjs';
 
 const bash = (command, opts = {}) =>
   checkBash({
@@ -130,6 +133,34 @@ describe('checkEdit', () => {
     assert.equal(decision(edit('/repo/.env')), 'deny');
     assert.equal(decision(edit('/repo/apps/pc-server/.env.local')), 'deny');
     assert.equal(decision(edit('/repo/certs/server.key')), 'deny');
+  });
+
+  it('sperrt alle .env-Varianten außer exakt .env.example', () => {
+    for (const f of ['.env.example.bak', 'x.env', '.env.local', 'apps/web/prod.env']) {
+      assert.equal(decision(edit(`/repo/${f}`)), 'deny', f);
+    }
+    assert.equal(decision(edit('/repo/apps/web/.env.example')), 'allow');
+  });
+
+  it('blockiert Symlinks, die auf Geheimnisse zeigen', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'guard-'));
+    try {
+      writeFileSync(join(dir, '.env'), 'SECRET=1');
+      writeFileSync(join(dir, 'plain.txt'), 'x');
+      symlinkSync(join(dir, '.env'), join(dir, '.env.example'));
+      mkdirSync(join(dir, 'sub'));
+      symlinkSync(join(dir, 'missing'), join(dir, 'sub', '.env.example'));
+      const run = (f) =>
+        evaluate({ tool_name: 'Write', tool_input: { file_path: join(dir, f) }, agent_type: 'x' });
+      assert.equal(decision(run('.env.example')), 'deny');
+      assert.equal(decision(run('sub/.env.example')), 'deny');
+      assert.equal(decision(run('plain.txt')), 'allow');
+    } catch (error) {
+      if (error?.code === 'EPERM') return; // Windows ohne Symlink-Recht
+      throw error;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('verbietet dem Moderator jede Dateiänderung', () => {

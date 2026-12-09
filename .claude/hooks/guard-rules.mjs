@@ -1,3 +1,5 @@
+import { lstatSync, realpathSync } from 'node:fs';
+
 // Regeln für den PreToolUse-Hook. Reine Funktionen, damit sie getestet werden können.
 // Ergebnis: null (erlaubt) oder { decision: 'deny' | 'ask', reason: string }.
 
@@ -10,7 +12,12 @@ const PROTECTED_PATHS = [
   /(^|\/)LICENSE$/,
 ];
 
-const SECRET_FILES = [/(^|\/)\.env(\.(?!example$)[^/]*)?$/, /\.(pem|key|p12|pfx)$/];
+// Alles mit ".env" im Dateinamen (.env, .env.local, x.env, .env.example.bak) ist gesperrt.
+// Einzige Ausnahme: exakt ".env.example" (Vorlage ohne echte Werte).
+const SECRET_FILES = [/(^|\/)[^/]*\.env(\.[^/]*)?$/, /\.(pem|key|p12|pfx)$/];
+const ENV_EXAMPLE = /(^|\/)\.env\.example$/;
+
+const isSecretFile = (rel) => !ENV_EXAMPLE.test(rel) && SECRET_FILES.some((re) => re.test(rel));
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
@@ -30,7 +37,7 @@ function normalizePath(filePath, projectDir) {
   return p;
 }
 
-export function checkEdit({ toolName, filePath, agentType, projectDir }) {
+export function checkEdit({ toolName, filePath, agentType, projectDir, realPath }) {
   if (!EDIT_TOOLS.has(toolName)) return null;
   if (agentType === 'moderator') {
     return deny(
@@ -38,7 +45,8 @@ export function checkEdit({ toolName, filePath, agentType, projectDir }) {
     );
   }
   const rel = normalizePath(filePath, projectDir);
-  if (SECRET_FILES.some((re) => re.test(rel))) {
+  // realPath: aufgelöster Pfad (Symlinks), damit ein Link namens .env.example nicht auf .env zeigt.
+  if (isSecretFile(rel) || (realPath !== undefined && isSecretFile(normalizePath(realPath, '')))) {
     return deny(
       'Dateien mit Geheimnissen (.env, Schlüssel) dürfen Agenten nicht anlegen oder ändern.',
     );
@@ -184,6 +192,21 @@ export function checkBash({ command, agentType, currentBranch }) {
   return null;
 }
 
+/** Löst Symlinks auf. null = Datei existiert nicht; '' = Symlink, der nicht aufgelöst werden kann. */
+function resolveRealPath(filePath) {
+  let isLink;
+  try {
+    isLink = lstatSync(filePath).isSymbolicLink();
+  } catch {
+    return null;
+  }
+  try {
+    return realpathSync(filePath);
+  } catch {
+    return isLink ? '.env' : null;
+  }
+}
+
 export function evaluate(input, { currentBranch } = {}) {
   const toolName = input?.tool_name;
   const toolInput = input?.tool_input ?? {};
@@ -193,10 +216,7 @@ export function evaluate(input, { currentBranch } = {}) {
   if (toolName === 'Bash') {
     return checkBash({ command: toolInput.command, agentType, currentBranch });
   }
-  return checkEdit({
-    toolName,
-    filePath: toolInput.file_path ?? toolInput.notebook_path,
-    agentType,
-    projectDir,
-  });
+  const filePath = toolInput.file_path ?? toolInput.notebook_path;
+  const realPath = filePath ? (resolveRealPath(filePath) ?? undefined) : undefined;
+  return checkEdit({ toolName, filePath, agentType, projectDir, realPath });
 }
