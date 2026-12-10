@@ -67,7 +67,10 @@ export type FindingKind =
   | 'workshop-reference'
   | 'missing-file'
   | 'unexpected-file'
-  | 'inconsistent';
+  | 'inconsistent'
+  | 'image-format'
+  | 'image-metadata'
+  | 'image-size';
 
 export interface Finding {
   kind: FindingKind;
@@ -87,4 +90,11 @@ export interface SanitizeResult {
   /** Was ersetzt wurde (Pfad + Art), ohne Originalwerte */
   replacements: Replacement[];
   findings: Finding[];
+}
+
+export interface PngInfo {
+  width: number;
+  height: number;
+  /** Chunk-Typen in Dateireihenfolge */
+  chunks: string[];
 }

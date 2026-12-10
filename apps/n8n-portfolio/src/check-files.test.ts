@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkPortfolio, formatReport, runCheck } from './check-files.js';
+import { makePng, metadataChunks } from './png.test-helper.js';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Synthetisch und zusammengesetzt, damit kein Secret-Scanner die Testdatei meldet.
@@ -52,7 +53,7 @@ function write(relative: string, content: unknown): void {
   );
 }
 
-const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
+const PNG = makePng();
 
 function rootReadme(slugs: string[]): string {
   const rows = slugs.map(
@@ -177,6 +178,26 @@ describe('checkPortfolio', () => {
       expect(missing.map((item) => item.file)).toEqual([`workflows/demo/${name}`]);
     },
   );
+
+  it('runs checkPng on every screenshot.png', () => {
+    write('portfolio.json', manifest(['demo']));
+    writeShowcase(['demo']);
+    writeWorkflow('demo');
+    expect(checkPortfolio(root).findings).toEqual([]);
+    write('workflows/demo/screenshot.png', makePng({ extra: metadataChunks() }));
+    const findings = checkPortfolio(root).findings;
+    expect(findings.map((item) => [item.file, item.kind, item.excerpt])).toEqual(
+      ['tEXt', 'iTXt', 'zTXt', 'eXIf', 'iCCP', 'tIME'].map((type) => [
+        'workflows/demo/screenshot.png',
+        'image-metadata',
+        type,
+      ]),
+    );
+    write('workflows/demo/screenshot.png', makePng({ width: 100 }));
+    expect(checkPortfolio(root).findings.map((item) => item.kind)).toEqual(['image-size']);
+    write('workflows/demo/screenshot.png', Buffer.from('89504e470d0a1a0a', 'hex'));
+    expect(checkPortfolio(root).findings.map((item) => item.kind)).toEqual(['image-format']);
+  });
 
   it.each(['README.md', 'LICENSE'])('reports a missing showcase/%s as missing-file', (name) => {
     write('portfolio.json', manifest());

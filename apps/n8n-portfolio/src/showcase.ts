@@ -7,6 +7,7 @@ import {
   resolveRelativeTarget,
 } from './markdown.js';
 import { mask } from './scan.js';
+import { checkPng } from './png.js';
 import type { FileFinding } from './check-files.js';
 import type { Finding, PortfolioManifest, WorkflowMeta } from './types.js';
 
@@ -210,7 +211,7 @@ export function checkShowcaseFiles(
     } else if (kind === 'workflow.json') {
       checkWorkflowFile(name, toText(bytes), meta, out, errors);
     } else if (kind === 'screenshot.png') {
-      continue; // Bildprüfung: siehe #78
+      add(out, name, checkPng(bytes, ''));
     } else if (name.endsWith('.md') && (kind === 'README.md' || isRootFile(name))) {
       const text = toText(bytes);
       add(

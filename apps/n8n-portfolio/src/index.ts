@@ -11,6 +11,7 @@ export {
   parsePortfolioManifest,
   parseWorkflowMeta,
 } from './parse.js';
+export { ALLOWED_PNG_CHUNKS, checkPng, readPngInfo, stripPngMetadata } from './png.js';
 export { workflowFilePath } from './paths.js';
 export { MAX_DEPTH, sanitizeWorkflow } from './sanitize.js';
 export { checkShowcaseFiles } from './showcase.js';
