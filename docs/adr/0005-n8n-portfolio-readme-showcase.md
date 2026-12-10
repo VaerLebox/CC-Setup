@@ -161,8 +161,9 @@ oder SVG-Dateien.
 - **Bild passt zur Datei:** Weil Marc beim Anordnen die Knotenpositionen ändert, wird nach den
   Screenshots jeder Workflow **erneut gepullt**. Reihenfolge: n8n-Agent fertig → Marc ordnet an
   und fotografiert → `pull` + `screenshot`.
-- **Hell oder dunkel:** einheitlich **helles** n8n-Design (liest sich auf GitHub in beiden Modi,
-  ein Bild pro Prototyp statt zwei).
+- **Hell oder dunkel:** einheitlich **dunkles** n8n-Design (passt zum dunklen GitHub-Design; Marcs
+  Entscheidung vom 2026-12-10, ersetzt die frühere Vorgabe "hell"). Ein Bild pro Prototyp statt
+  zwei; in den READMEs zentriert mit fester Breite, damit es in beiden GitHub-Modi gut aussieht.
 
 ### 4. Was wegfällt
 
