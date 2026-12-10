@@ -106,3 +106,47 @@ describe('hidden workshop references and e-mail addresses', () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 });
+
+describe('second review round', () => {
+  it.each([
+    ['second URL after the target', '[a](https://n8n.io https://evil.example/x)'],
+    ['www address after the target', '[a](#x www.evil.example)'],
+    ['URL after an angle-bracket target', '[a](<https://n8n.io> https://evil.example)'],
+    ['emphasised URL after the link', '[a](https://n8n.io)*https://evil.example*'],
+    ['junk after a title', '[a](https://n8n.io "t" https://evil.example)'],
+    ['text glued to an angle-bracket target', '[a](<https://n8n.io>"t")'],
+  ])('reports %s', (_name, text) => {
+    expect(link(text)).toBe(true);
+  });
+
+  it('still accepts titles after the target', () => {
+    expect(link('[a](https://n8n.io "Title")')).toBe(false);
+    expect(link("[a](<https://n8n.io> 'Title')")).toBe(false);
+    expect(link('[a](https://n8n.io)')).toBe(false);
+  });
+
+  it.each([
+    ['named dash entity', 'CC&ndash;Setup'],
+    ['named zero-width entity', 'Vaer&ZeroWidthSpace;lebox'],
+    ['invisible separator', 'Vaer⁣lebox'],
+    ['combining grapheme joiner', 'Vaer͏lebox'],
+    ['mongolian vowel separator', 'Vaer᠎lebox'],
+    ['fullwidth letters', 'ＶＡＥＲＬＥＢＯＸ'],
+    ['unicode hyphen', 'CC‑Setup'],
+    ['unknown named entity', 'fine &unknownthing; here'],
+  ])('finds a workshop reference behind %s', (_name, text) => {
+    expect(findWorkshopReferences(`one\n${text}\n`).map((item) => item.kind)).toContain(
+      'workshop-reference',
+    );
+  });
+
+  it('applies the strict rules to labels that cannot be matched reliably', () => {
+    expect(link('![ß]\n\n[SS]: https://n8n.io/docs\n')).toBe(true);
+    expect(link('![a\\[b]\n\n[b]: https://n8n.io/docs\n')).toBe(true);
+  });
+
+  it('matches labels case-folded like CommonMark', () => {
+    expect(link('[Straße]\n\n[STRASSE]: https://n8n.io/docs\n')).toBe(false);
+    expect(link('![Straße]\n\n[STRASSE]: https://n8n.io/docs\n')).toBe(true);
+  });
+});

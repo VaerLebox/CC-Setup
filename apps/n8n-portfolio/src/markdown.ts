@@ -110,6 +110,13 @@ const ENTITY_CHARS: Readonly<Record<string, string>> = {
   lowbar: '_',
   hyphen: '-',
   dash: '-',
+  ndash: '-',
+  mdash: '-',
+  minus: '-',
+  nbsp: ' ',
+  ensp: ' ',
+  emsp: ' ',
+  thinsp: ' ',
   shy: '',
   zwj: '',
   zwnj: '',
@@ -128,7 +135,7 @@ function unescapeText(text: string): string {
     .replace(/&#x([0-9a-f]{1,6});/gi, (_, hex: string) => codePoint(Number.parseInt(hex, 16)))
     .replace(/&#(\d{1,7});/g, (_, dec: string) => codePoint(Number.parseInt(dec, 10)))
     .replace(
-      /&([a-z]{2,8});/gi,
+      /&([a-z][a-z0-9]{1,31});/gi,
       (all, name: string) => ENTITY_CHARS[name] ?? ENTITY_CHARS[name.toLowerCase()] ?? all,
     )
     .replace(/\\([!-/:-@[-`{-~])/g, '$1');
@@ -199,14 +206,22 @@ function checkTextRules(
   hiddenEmails(lines.join('\n'), accepted, out);
 }
 
-/** Unsichtbare Zeichen, die in der Darstellung nicht auffallen (weiche Trennung, Nullbreite, BOM). */
+/** Unsichtbare Zeichen (Unicode-Klasse Cf, dazu U+034F und U+180E), die in der Darstellung nicht auffallen. */
 function isInvisible(char: string): boolean {
-  const code = char.codePointAt(0) ?? 0;
-  return code === 0xad || (code >= 0x200b && code <= 0x200f) || code === 0x2060 || code === 0xfeff;
+  return INVISIBLE.test(char);
 }
 /** Zeichen, die GitHub beim Darstellen verschluckt oder die Wörter nur optisch trennen. */
 const EMPHASIS = new Set(['*', '_', '~', '`']);
-const ENTITY_AT = /&(?:#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/iy;
+const ENTITY_AT = /&(?:#x[0-9a-f]{1,6}|#\d{1,7}|[a-z][a-z0-9]{1,31});/iy;
+const NAMED_ENTITY = /&([a-z][a-z0-9]{1,31});/gi;
+const INVISIBLE = /^[\p{Cf}\u034F\u180E]$/u;
+const INVISIBLE_ALL = /[\p{Cf}\u034F\u180E]/gu;
+const DASHES = /[\u2010-\u2015\u2212]/g;
+
+/** Vereinheitlicht Schreibweisen: Kompatibilitätsformen (NFKC), alle Strichvarianten zu `-`. */
+function foldText(text: string): string {
+  return text.normalize('NFKC').replace(DASHES, '-');
+}
 
 interface Normalized {
   text: string;
@@ -251,7 +266,7 @@ function normalizeVisible(text: string): Normalized {
   const lastTagEnd = text.lastIndexOf('>');
   let line = 1;
   const push = (value: string): void => {
-    for (const char of value) {
+    for (const char of foldText(value)) {
       if (!isInvisible(char) && !EMPHASIS.has(char)) {
         chars.push(char);
         lines.push(line);
@@ -287,6 +302,16 @@ function normalizeVisible(text: string): Normalized {
   return { text: chars.join(''), lines };
 }
 
+/** Benannte Entities ohne bekannte Auflösung: unklar, was sie darstellen, daher ein Befund. */
+function unknownEntities(line: string): string[] {
+  return [...line.matchAll(NAMED_ENTITY)]
+    .map((match) => match[0])
+    .filter((entity) => {
+      const name = entity.slice(1, -1);
+      return ENTITY_CHARS[name] === undefined && ENTITY_CHARS[name.toLowerCase()] === undefined;
+    });
+}
+
 /** Trennungsprüfung (N-I14): Verweise auf die Werkstatt oder Marcs Konto, nie freigebbar. */
 export function findWorkshopReferences(text: string): Finding[] {
   const out: Finding[] = [];
@@ -300,10 +325,14 @@ export function findWorkshopReferences(text: string): Finding[] {
   };
   text.split(/\r\n|\r|\n/).forEach((line, index) => {
     const plain = unescapeText(line);
-    for (const variant of plain === line ? [line] : [line, plain]) {
+    const variants = [line, plain, foldText(plain).replace(INVISIBLE_ALL, '')];
+    for (const variant of new Set(variants)) {
       for (const match of variant.matchAll(WORKSHOP_TERMS)) {
         report(index + 1, match[0]);
       }
+    }
+    for (const entity of unknownEntities(line)) {
+      report(index + 1, entity);
     }
   });
   const visible = normalizeVisible(text);
@@ -539,12 +568,41 @@ function scanInline(text: string, scan: Scan): void {
       scan.targets.push({ value, image: true, invalid: true, start: from, end: from });
       continue;
     }
-    const inner = window.slice(0, close).trim();
-    const value = inner.startsWith('<')
-      ? inner.slice(1, Math.max(inner.indexOf('>'), 1))
-      : (inner.split(/\s+/, 1)[0] ?? '');
-    scan.targets.push({ value, image: isImageAt(text, i), start: from, end: from + close });
+    const parsed = parseInlineTarget(window.slice(0, close));
+    scan.targets.push({
+      value: parsed.value,
+      image: isImageAt(text, i),
+      invalid: !parsed.valid,
+      start: from,
+      end: from + close,
+    });
   }
+}
+
+const TITLE = /^(?:"[^"]*"|'[^']*'|\([^()]*\))$/;
+
+/**
+ * Zerlegt den Inhalt von `( … )` in Ziel und Rest. Hinter dem Ziel darf nur ein Titel stehen
+ * (durch Leerraum getrennt, in "…", '…' oder (…)); alles andere macht GitHub womöglich zu einem
+ * weiteren Link und gilt daher als ungültig.
+ */
+function parseInlineTarget(content: string): { value: string; valid: boolean } {
+  const inner = content.trim();
+  let value: string;
+  let rest: string;
+  if (inner.startsWith('<')) {
+    const end = inner.indexOf('>');
+    value = inner.slice(1, Math.max(end, 1));
+    rest = end < 0 ? inner : inner.slice(end + 1);
+    if (rest !== '' && !/^\s/.test(rest)) {
+      return { value, valid: false };
+    }
+  } else {
+    value = /^\S*/.exec(inner)?.[0] ?? '';
+    rest = inner.slice(value.length);
+  }
+  rest = rest.trim();
+  return { value, valid: rest === '' || TITLE.test(rest) };
 }
 
 const AUTOLINK = /<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]{0,2000})>/g;
@@ -572,8 +630,15 @@ function scanAutolinks(text: string, scan: Scan): void {
   }
 }
 
-function normalizeLabel(label: string): string {
-  return unescapeText(label).trim().replace(/\s+/g, ' ').toLowerCase();
+/**
+ * Label nach CommonMark (Leerraum zusammengefasst, Groß-/Kleinschreibung gefaltet, `ß` = `ss`).
+ * Escapes und Entities in Labels sind mehrdeutig: dann `undefined` (der Aufrufer prüft streng).
+ */
+function normalizeLabel(label: string): string | undefined {
+  if (/[\\&[\]]/.test(label)) {
+    return undefined;
+  }
+  return label.trim().replace(/\s+/g, ' ').toUpperCase().toLowerCase();
 }
 
 /**
@@ -599,11 +664,13 @@ function scanDefinitions(text: string, scan: Scan): void {
     if (before[open + 1] === '^') {
       continue; // Fußnote
     }
+    const label =
+      open < 0 || before[open - 1] === '\\' ? undefined : normalizeLabel(before.slice(open + 1));
     scan.targets.push({
       value,
       image: false,
       definition: true,
-      label: open < 0 ? undefined : normalizeLabel(before.slice(open + 1)),
+      label,
       invalid: end < 0 || value.length > MAX_TARGET_LENGTH,
       start: from,
       end: from + Math.max(end, value.length),
@@ -614,6 +681,8 @@ function scanDefinitions(text: string, scan: Scan): void {
 interface ReferenceUses {
   image: Set<string>;
   link: Set<string>;
+  /** Es gibt Verwendungen mit mehrdeutigem Label: keine Definition ist sicher zuzuordnen. */
+  ambiguous: boolean;
 }
 
 /** Ordnet jedem `[` das passende `]` zu (ein Durchlauf mit Stapel, linear). */
@@ -635,12 +704,16 @@ function matchBrackets(text: string): Map<number, number> {
 
 /** Findet die Verwendungen `[text][label]`, `[label][]`, `[label]` und `![…]` von Referenzen. */
 function collectReferenceUses(text: string): ReferenceUses {
-  const uses: ReferenceUses = { image: new Set(), link: new Set() };
+  const uses: ReferenceUses = { image: new Set(), link: new Set(), ambiguous: false };
   const closeOf = matchBrackets(text);
   let skipUntil = 0; // das zweite `[…]` einer Referenz ist keine eigene Verwendung
   for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i + 1)) {
     const close = closeOf.get(i) ?? -1;
-    if (i < skipUntil || close < 0 || close - i > MAX_LABEL_LENGTH) {
+    if (i < skipUntil) {
+      continue;
+    }
+    if (close < 0 || close - i > MAX_LABEL_LENGTH || text[i - 1] === '\\') {
+      uses.ambiguous = true; // unpaired, too long or escaped bracket: label cannot be determined
       continue;
     }
     if (text[close + 1] === '(' || text[close + 1] === ':') {
@@ -653,21 +726,27 @@ function collectReferenceUses(text: string): ReferenceUses {
       label = name === '' ? label : name;
       skipUntil = end < 0 ? skipUntil : end;
     }
-    (text[i - 1] === '!' ? uses.image : uses.link).add(normalizeLabel(label));
+    const normalized = normalizeLabel(label);
+    if (normalized === undefined) {
+      uses.ambiguous = true;
+    } else {
+      (text[i - 1] === '!' ? uses.image : uses.link).add(normalized);
+    }
   }
   return uses;
 }
 
 /** Nackte Adressen, die nicht schon als Ziel einer anderen Schreibweise erfasst sind. */
 function scanBareUrls(text: string, scan: Scan): void {
-  const covered = new Uint8Array(text.length);
+  // Bereits erfasste Ziele werden durch Leerzeichen ersetzt (Positionen bleiben), damit ein
+  // Treffer nicht über sie hinweg weiterläuft und eine fremde Adresse dahinter verdeckt.
+  const chars = text.split('');
   for (const target of scan.targets) {
-    covered.fill(1, target.start, Math.min(target.end, text.length));
-  }
-  for (const match of text.matchAll(BARE_URL)) {
-    if (covered[match.index] === 1) {
-      continue;
+    for (let k = target.start; k < Math.min(target.end, chars.length); k++) {
+      chars[k] = chars[k] === '\n' ? '\n' : ' ';
     }
+  }
+  for (const match of chars.join('').matchAll(BARE_URL)) {
     const value = stripEnd(match[0], TRAILING_PUNCTUATION);
     scan.targets.push({
       value,
@@ -795,8 +874,9 @@ function isTargetAllowed(target: Found, uses: ReferenceUses, ctx: MarkdownContex
   if (target.definition !== true) {
     return isAllowedTarget(target.value, target.image, ctx);
   }
-  const asImage = target.label === undefined || uses.image.has(target.label);
-  const asLink = target.label === undefined || uses.link.has(target.label);
+  const unknown = target.label === undefined || uses.ambiguous;
+  const asImage = unknown || uses.image.has(target.label ?? '');
+  const asLink = unknown || uses.link.has(target.label ?? '');
   const imageOk = isAllowedTarget(target.value, true, ctx);
   const linkOk = isAllowedTarget(target.value, false, ctx);
   if (!asImage && !asLink) {
