@@ -7,6 +7,7 @@ import {
   ownValue,
   type JsonObject,
 } from './guards.js';
+import { isGoogleNode, scrubGoogleIds } from './google-ids.js';
 import { mask, scanText } from './scan.js';
 import type {
   Finding,
@@ -490,6 +491,12 @@ function sanitizeNode(
     position: readPosition(raw, path),
     parameters: cloneObject(rawParameters, joinPath(path, 'parameters'), ctx, 'parameters'),
   };
+  if (isGoogleNode(node.type)) {
+    const parametersPath = joinPath(path, 'parameters');
+    for (const changed of scrubGoogleIds(node.parameters, parametersPath, node.type)) {
+      ctx.replacements.push({ path: changed, kind: 'replacement' });
+    }
+  }
   replaceWebhookPath(node, ownValue(raw, 'webhookId'), path, ctx);
   readOptionalFields(raw, node, path);
   const notes = ownValue(raw, 'notes');

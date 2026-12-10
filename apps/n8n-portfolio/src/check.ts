@@ -16,6 +16,7 @@ import {
   joinPath,
   safePathKey,
 } from './sanitize.js';
+import { isGoogleNode, scrubGoogleIds } from './google-ids.js';
 import { UUID_ONLY, mask, scanText, type Hit } from './scan.js';
 import type { Finding, FindingKind, WorkflowMeta } from './types.js';
 
@@ -159,6 +160,25 @@ function checkStructure(workflow: unknown): Finding[] {
   return out;
 }
 
+/** Meldet echte Google-Ressourcen-IDs und zwischengespeicherte Titel/URLs (nie den Wert). */
+function checkGoogleIds(workflow: unknown): Finding[] {
+  const nodes = isPlainObject(workflow) ? ownValue(workflow, 'nodes') : undefined;
+  if (!Array.isArray(nodes)) {
+    return [];
+  }
+  return (nodes as unknown[]).flatMap((node, index) => {
+    const type = isPlainObject(node) ? ownValue(node, 'type') : undefined;
+    const parameters = isPlainObject(node) ? ownValue(node, 'parameters') : undefined;
+    if (typeof type !== 'string' || !isGoogleNode(type)) {
+      return [];
+    }
+    const base = `nodes[${String(index)}].parameters`;
+    return scrubGoogleIds(structuredClone(parameters), base, type).map((path) =>
+      finding('google-id', path, 'resource id'),
+    );
+  });
+}
+
 /** Zählt verschiedene Trefferwerte, auch solche innerhalb eines längeren Treffers. */
 function distinctHits(hits: readonly Hit[]): number {
   return new Set(hits.map((hit) => hit.value)).size;
@@ -216,7 +236,7 @@ export function checkWorkflow(workflow: unknown, meta: WorkflowMeta): Finding[] 
     return [finding('too-large', '', 'document')];
   }
   const { entries, forbidden } = collectTexts(workflow);
-  const findings = [...checkStructure(workflow), ...forbidden];
+  const findings = [...checkStructure(workflow), ...forbidden, ...checkGoogleIds(workflow)];
 
   const allowed = new Set(meta.allowedValues.map((item) => exceptionId(item.path, item.value)));
   const texts = new Map<string, string>();
