@@ -154,3 +154,100 @@ describe('Google ID check', () => {
     expect(malformed.every((f) => f.kind !== 'google-id')).toBe(true);
   });
 });
+
+const SHEET_LOCATOR = { __rl: true, value: 'YOUR_SHEET_ID', mode: 'id' };
+const FILE_LOCATOR = { __rl: true, value: 'YOUR_FILE_ID', mode: 'id' };
+
+describe('Google ID replacement: expressions', () => {
+  it('replaces "=" expressions with a literal ID or URL in documentId and sheetName', () => {
+    const { params } = sanitizedParameters(SHEETS, {
+      documentId: { __rl: true, value: `=${REAL_ID}`, mode: 'id' },
+      sheetName: { __rl: true, value: `=${REAL_URL}`, mode: 'url' },
+    });
+    expect(params?.documentId).toEqual(SHEET_LOCATOR);
+    expect(params?.sheetName).toEqual(SHEET_LOCATOR);
+  });
+
+  it('keeps purely dynamic expressions', () => {
+    const own = {
+      documentId: { __rl: true, value: '={{ $json.documentIdentifierLongName }}', mode: 'id' },
+      fileId: "={{ $('Previous Node').item.json.fileIdentifierLong }}",
+      folderId: '={{ $node["Lookup"].json.folderIdentifierLong }}',
+    };
+    const result = sanitizedParameters(SHEETS, own);
+    expect(result.params).toEqual(own);
+    expect(result.result.replacements).toEqual([]);
+  });
+
+  it.each([
+    `={{ $ifEmpty($json.id, '${REAL_ID}') }}`,
+    `={{ $if($json.ok, "${REAL_ID}", $json.other) }}`,
+    `={{ $json["${REAL_ID}"] }}`,
+    `={{ $json.id || '${REAL_URL}' }}`,
+  ])('does not treat a literal inside a $-call or index as harmless: %#', (value) => {
+    const { params } = sanitizedParameters(SHEETS, { fileId: value });
+    expect(params?.fileId).toBe('YOUR_FILE_ID');
+    const findings = checkWorkflow(workflow(SHEETS, { fileId: value }), META);
+    expect(findings.some((f) => f.kind === 'google-id')).toBe(true);
+    expect(JSON.stringify(findings)).not.toContain(REAL_ID.slice(0, 8));
+  });
+});
+
+describe('Google ID replacement: keys and shapes', () => {
+  it.each(['sheetId', 'presentationId', 'documentURL', 'parents', 'driveId', 'spreadsheetId'])(
+    'replaces a raw string in %s',
+    (key) => {
+      const { params } = sanitizedParameters('n8n-nodes-base.googleSlides', { [key]: REAL_ID });
+      expect(params?.[key]).toBe('YOUR_FILE_ID');
+    },
+  );
+
+  it('uses the sheet placeholder for sheetId on Google Sheets', () => {
+    expect(sanitizedParameters(SHEETS, { sheetId: REAL_ID }).params?.sheetId).toBe('YOUR_SHEET_ID');
+  });
+
+  it('replaces IDs inside string arrays and keeps harmless entries', () => {
+    const { params } = sanitizedParameters('n8n-nodes-base.googleDrive', {
+      parents: [REAL_ID, 'YOUR_FILE_ID', `=${REAL_ID}`],
+    });
+    expect(params?.parents).toEqual(['YOUR_FILE_ID', 'YOUR_FILE_ID', 'YOUR_FILE_ID']);
+  });
+
+  it('handles locators with __rl "true" and without __rl marker', () => {
+    const { params } = sanitizedParameters(SHEETS, {
+      documentId: { __rl: 'true', value: REAL_ID, mode: 'id', cachedResultName: REAL_TITLE },
+      sheetName: { value: REAL_URL, mode: 'url', cachedResultUrl: REAL_URL },
+    });
+    expect(params?.documentId).toEqual({ __rl: 'true', value: 'YOUR_SHEET_ID', mode: 'id' });
+    expect(params?.sheetName).toEqual({ value: 'YOUR_SHEET_ID', mode: 'id' });
+  });
+});
+
+describe('Google ID cache fields', () => {
+  it('removes cache fields from locators of non-Google nodes and keeps the value', () => {
+    const { params, result } = sanitizedParameters('n8n-nodes-base.set', {
+      documentId: { ...FILE_LOCATOR, cachedResultName: REAL_TITLE, cachedResultUrl: REAL_URL },
+    });
+    expect(params?.documentId).toEqual(FILE_LOCATOR);
+    expect(result.replacements.map((r) => r.path)).toEqual(['nodes[0].parameters.documentId']);
+    expect(JSON.stringify(result)).not.toContain(REAL_TITLE);
+  });
+
+  it('removes cache fields next to a placeholder ID on Google nodes', () => {
+    const { params } = sanitizedParameters(SHEETS, {
+      documentId: { ...SHEET_LOCATOR, cachedResultName: REAL_TITLE },
+    });
+    expect(params?.documentId).toEqual(SHEET_LOCATOR);
+  });
+
+  it('check flags cache fields on non-Google nodes', () => {
+    const findings = checkWorkflow(
+      workflow('n8n-nodes-base.set', {
+        documentId: { ...FILE_LOCATOR, cachedResultName: REAL_TITLE },
+      }),
+      META,
+    );
+    expect(findings.map((f) => f.kind)).toEqual(['google-id']);
+    expect(JSON.stringify(findings)).not.toContain(REAL_TITLE);
+  });
+});

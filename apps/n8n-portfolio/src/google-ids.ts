@@ -24,7 +24,7 @@ const GOOGLE_URL = /(?:^\s*https?:\/\/)|(?:docs\.google\.com)|(?:drive\.google\.
 const ID_LITERAL = /[A-Za-z0-9_-]{15,}/;
 /** Dynamische Verweise in Ausdrücken: `$json.x`, `$('Node').item.json.y`, `$node["A"].json`. */
 const DYNAMIC_REFERENCE =
-  /\$[A-Za-z_]\w*(?:\((?:[^()]|\([^()]*\))*\))?(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\])*/g;
+  /\$(?:[A-Za-z_]\w*)?(?:\((?:[^()]|\([^()]*\))*\))?(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\])*/g;
 /** Zeichenketten-Literale in Ausdrücken (linear: die Alternativen schließen sich aus). */
 const QUOTED_LITERAL = /(["'`])((?:\\[\s\S]|(?!\1)[^\\])*)\1/g;
 const SAFE_PATH_KEY = /^[A-Za-z0-9_-]{1,64}$/;
