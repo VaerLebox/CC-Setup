@@ -7,7 +7,7 @@ import {
   ownValue,
   type JsonObject,
 } from './guards.js';
-import { mask } from './scan.js';
+import { mask, scanText } from './scan.js';
 import type {
   Finding,
   FindingKind,
@@ -21,24 +21,11 @@ import type {
 /** Maximale Verschachtelungstiefe der Rohdaten; tiefere Eingaben werden abgelehnt. */
 export const MAX_DEPTH = 64;
 
-/** Felder, die der Sanitizer bewusst und ohne Befund entfernt (ADR 0004, Abschnitt 5). */
-const REMOVED_WORKFLOW_FIELDS: ReadonlySet<string> = new Set([
-  'id',
-  'active',
-  'isArchived',
-  'createdAt',
-  'updatedAt',
-  'staticData',
-  'pinData',
-  'versionId',
-  'activeVersionId',
-  'activeVersion',
-  'versionCounter',
-  'meta',
-  'tags',
-  'shared',
-  'nodeGroups',
-]);
+/**
+ * Einzige Top-Level-Felder, die der Sanitizer übernimmt (Allowlist, ADR 0004, Abschnitt 5).
+ * Alle anderen Felder (z. B. `id`, `tags`, `description`, `parentFolder`) werden ohne Befund
+ * verworfen und nie ausgegeben; die Prüfung (`check`) meldet unbekannte Felder weiterhin.
+ */
 export const KEPT_WORKFLOW_FIELDS: ReadonlySet<string> = new Set([
   'name',
   'nodes',
@@ -145,6 +132,11 @@ function isSecretName(name: string): boolean {
 /** Schlüssel für Pfade in Befunden: unsichere (aus der Eingabe stammende) Namen werden maskiert. */
 export function pathKey(key: string, index: number): string {
   return SAFE_PATH_KEY.test(key) ? key : `[key#${String(index)}]`;
+}
+
+/** Wie `pathKey`, maskiert aber auch unauffällig aussehende Schlüssel, die selbst Treffer sind. */
+export function safePathKey(key: string, index: number): string {
+  return scanText(key).length === 0 ? pathKey(key, index) : `[key#${String(index)}]`;
 }
 
 function safeDecode(value: string): string {
@@ -344,7 +336,7 @@ function reportForbiddenKeys(root: unknown, ctx: Context): void {
       });
     } else if (typeof value === 'object' && value !== null) {
       for (const [index, [key, child]] of Object.entries(value as JsonObject).entries()) {
-        const childPath = joinPath(path, pathKey(key, index));
+        const childPath = joinPath(path, safePathKey(key, index));
         if (isForbiddenKey(key)) {
           found.push({ kind: 'unknown-field', path: childPath, excerpt: mask(key) });
         }
@@ -364,7 +356,7 @@ function reportUnknownFields(
 ): void {
   for (const [index, key] of Object.keys(source).entries()) {
     if (!kept.has(key) && !removed.has(key) && !isForbiddenKey(key)) {
-      addFinding(ctx, 'unknown-field', joinPath(prefix, pathKey(key, index)), key);
+      addFinding(ctx, 'unknown-field', joinPath(prefix, safePathKey(key, index)), key);
     }
   }
 }
@@ -532,8 +524,10 @@ function sanitizeSettings(raw: unknown, ctx: Context): SanitizedWorkflow['settin
  * Bereinigt einen rohen n8n-Export nach der Allowlist aus ADR 0004, Abschnitt 5.
  *
  * Reine Funktion: verändert die Eingabe nie. Wirft `PortfolioInputError` bei unbrauchbarer
- * Struktur oder zu tiefer Verschachtelung. Unbekannte Felder und verbotene Schlüssel
- * (`__proto__`, `constructor`, `prototype`) werden nie übernommen und als Befund gemeldet.
+ * Struktur oder zu tiefer Verschachtelung. Unbekannte Top-Level-Felder werden still verworfen
+ * (ohne Befund); unbekannte Felder auf Node- und Settings-Ebene werden als Befund gemeldet.
+ * Verbotene Schlüssel (`__proto__`, `constructor`, `prototype`) werden nie übernommen und an
+ * jeder Stelle, auch in verworfenen Feldern, als Befund gemeldet.
  */
 export function sanitizeWorkflow(raw: unknown): SanitizeResult {
   if (exceedsDepth(raw, MAX_DEPTH)) {
@@ -556,7 +550,6 @@ export function sanitizeWorkflow(raw: unknown): SanitizeResult {
   }
 
   const ctx: Context = { replacements: [], findings: [] };
-  reportUnknownFields(raw, KEPT_WORKFLOW_FIELDS, REMOVED_WORKFLOW_FIELDS, '', ctx);
   reportForbiddenKeys(raw, ctx);
 
   const credentialTypes = new Set<string>();
