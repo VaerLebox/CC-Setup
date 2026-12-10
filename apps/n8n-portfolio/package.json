@@ -9,6 +9,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node dist/build-cli.js",
     "check": "tsc -p tsconfig.build.json && node dist/cli.js",
+    "screenshot": "tsc -p tsconfig.build.json && node dist/screenshot-cli.js",
     "pull": "tsc -p tsconfig.build.json && node dist/pull-cli.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",

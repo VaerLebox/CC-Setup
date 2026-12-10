@@ -3,12 +3,11 @@ import path from 'node:path';
 import { MAX_DOCUMENT_BYTES, checkJsonTexts } from './check.js';
 import { PortfolioInputError } from './guards.js';
 import { isValidSlug, parsePortfolioManifest, parseWorkflowMeta } from './parse.js';
+import { MAX_IMAGE_BYTES } from './png.js';
 import { mask } from './scan.js';
 import { PUBLISHED_WORKFLOW_FILES, checkShowcaseFiles } from './showcase.js';
 import type { Finding, PortfolioManifest, WorkflowMeta } from './types.js';
 
-/** Größtes erlaubtes Bild (ADR 0005, Abschnitt 3): 2 MB. */
-const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 /** Quelldateien des Schaufensters → Pfad im Schaufenster. */
 const SHOWCASE_SOURCES: readonly (readonly [string, string])[] = [
   ['showcase/README.md', 'README.md'],

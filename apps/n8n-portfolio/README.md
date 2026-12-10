@@ -34,6 +34,15 @@ reinen Kern ohne Netzwerk und ohne Dateizugriff:
   5 MB, Fehlermeldungen ohne Schlüssel und ohne Antwortinhalt. Danach den Slug in
   `portfolio.json` eintragen.
 
+- `screenshot` / `pnpm --filter @cc-setup/n8n-portfolio screenshot <slug> <datei.png>`: übernimmt
+  ein Bild, das du in n8n aufgenommen hast. Der Ordner `workflows/<slug>/` muss existieren. Die
+  Quelle muss eine normale Datei sein (kein Link, höchstens 2 MB). Der Befehl entfernt alle
+  Metadaten-Chunks, prüft das Ergebnis und schreibt nur `workflows/<slug>/screenshot.png`. Die
+  Bilddaten bleiben unverändert. Erlaubt sind nur `IHDR PLTE tRNS gAMA cHRM sRGB pHYs IDAT IEND`;
+  alles andere (`tEXt`, `iTXt`, `zTXt`, `eXIf`, `tIME`, `iCCP`, Animations- und unbekannte
+  Chunks) fällt weg. Ausgabe: Breite/Höhe, Dateigröße und die entfernten Chunk-Typen. Grenzen:
+  Breite 1200–3840 px, Höhe höchstens 2400 px.
+
 `pull` läuft unter Windows nicht nativ (Dateirechte `0600`/`0700` sind dort nicht verlässlich); bitte WSL oder Linux/macOS verwenden.
 
 Keine Laufzeit-Abhängigkeiten. Die Testdaten sind vollständig synthetisch.
@@ -48,7 +57,7 @@ showcase/LICENSE          # MIT
 workflows/<slug>/workflow.json   # nur per `pull`
 workflows/<slug>/meta.json       # Maschinendaten, wird nie veröffentlicht
 workflows/<slug>/README.md       # von Hand, Englisch
-workflows/<slug>/screenshot.png  # vorerst nur auf Vorhandensein geprüft
+workflows/<slug>/screenshot.png  # nur per `screenshot`-Befehl übernommen (Metadaten entfernt)
 ```
 
 `check` meldet (maskiert, mit Datei und Zeile bzw. JSON-Pfad):
@@ -68,6 +77,10 @@ workflows/<slug>/screenshot.png  # vorerst nur auf Vorhandensein geprüft
 summary`, Attribute `src srcset href alt width height align media`); Kommentare sind erlaubt.
 - `workshop-reference`: `VaerLebox`, `CC-Setup`/`cc-setup`, `github.com`, Issue-/PR-Verweise
   wie `#33` in jeder veröffentlichten Datei, auch in `workflow.json`. Nie freigebbar.
+- `image-format` / `image-metadata` / `image-size`: jede `screenshot.png` wird noch einmal
+  geprüft (ungültige PNG, falsche Prüfsumme, Daten nach `IEND`; nicht erlaubter Chunk;
+  Pixel- oder Dateigrenzen), auch wenn jemand das Bild von Hand hineinkopiert hat. Was **auf**
+  dem Bild zu sehen ist, prüft kein Programm.
 - `inconsistent`: die Wurzel-README muss jeden Slug-Ordner und jedes `screenshot.png` verlinken
   und darf keinen anderen Slug nennen; jede Prototyp-README nennt jeden Eintrag aus
   `requiredCredentials` unter einer Überschrift `Required credentials`.
@@ -113,6 +126,3 @@ Die Prüfung ist ein Netz, kein Beweis. Nur das Review erkennt:
   und die Ausgabe wird gelöscht. `meta.json` wird nie kopiert. Es wird nichts gerendert.
 - `pnpm --filter @cc-setup/n8n-portfolio demo`: dasselbe mit den synthetischen Daten aus
   `fixtures/demo` (gleiche Ausgabe nach `dist/showcase/`).
-
-Noch offen: die Bildprüfung (PNG-Format, Metadaten-Chunks) kommt mit #78; bis dahin wird
-`screenshot.png` nur auf Vorhandensein und Größe (höchstens 2 MB) geprüft.
