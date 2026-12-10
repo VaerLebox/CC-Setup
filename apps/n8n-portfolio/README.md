@@ -4,7 +4,7 @@ Werkstatt für das n8n-Portfolio (siehe ADR 0004, Issue #24). Dieses Paket enth�
 reinen Kern ohne Netzwerk und ohne Dateizugriff:
 
 - `parsePortfolioManifest` / `parseWorkflowMeta`: prüfen `portfolio.json` (`version`, `workflows`
-  mit höchstens 4 Slugs) und `meta.json` (`slug`, `requiredCredentials`, `origin`,
+  mit 1–4 Slugs) und `meta.json` (`slug`, `requiredCredentials`, `origin`,
   `allowedValues`); Typ, Längen, Slug-Format, SemVer, keine unbekannten Felder.
 - `sanitizeWorkflow`: bereinigt einen rohen n8n-Export per Allowlist. Entfernt `pinData`, `meta`,
   `staticData`, `credentials` (die Typen werden gemeldet), `webhookId`, IDs und Zeitstempel,
@@ -50,7 +50,7 @@ Keine Laufzeit-Abhängigkeiten. Die Testdaten sind vollständig synthetisch.
 ## Aufbau und Prüfungen (ADR 0005)
 
 ```
-portfolio.json            # version, workflows (1–4 Slugs; 0 bis zum ersten Release)
+portfolio.json            # version, workflows (1–4 Slugs)
 CHANGELOG.md              # wird veröffentlicht
 showcase/README.md        # Wurzel-README, von Hand, Englisch
 showcase/LICENSE          # MIT

@@ -1,4 +1,4 @@
 {
-  "version": "0.1.0",
-  "workflows": []
+  "version": "1.0.0",
+  "workflows": ["invoice-extraction-from-emails", "customer-message-classification"]
 }
