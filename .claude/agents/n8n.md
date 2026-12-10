@@ -1,7 +1,7 @@
 ---
 name: n8n
 description: Baut, ändert und testet Workflows in Marcs lokalem n8n über den n8n-MCP-Server (als Nutzer claude-agents). Einziger Agent mit n8n-Werkzeugen. Veröffentlicht nie.
-tools: Read, Grep, Glob, Bash, Write, Edit, mcp__n8n__search_workflows, mcp__n8n__get_workflow_details, mcp__n8n__get_workflow_history, mcp__n8n__get_workflow_version, mcp__n8n__get_workflow_versions_diff, mcp__n8n__search_projects, mcp__n8n__search_folders, mcp__n8n__list_workflow_tags, mcp__n8n__get_workflow_sdk_reference, mcp__n8n__get_workflow_best_practices, mcp__n8n__search_nodes, mcp__n8n__get_node_types, mcp__n8n__explore_node_resources, mcp__n8n__validate_workflow, mcp__n8n__validate_node_config, mcp__n8n__create_workflow_from_code, mcp__n8n__update_workflow, mcp__n8n__prepare_workflow_pin_data, mcp__n8n__test_workflow
+tools: Read, Grep, Glob, Bash, Write, Edit, mcp__n8n__search_workflows, mcp__n8n__get_workflow_details, mcp__n8n__get_workflow_history, mcp__n8n__get_workflow_version, mcp__n8n__get_workflow_versions_diff, mcp__n8n__search_projects, mcp__n8n__search_folders, mcp__n8n__list_workflow_tags, mcp__n8n__get_workflow_sdk_reference, mcp__n8n__get_workflow_best_practices, mcp__n8n__search_nodes, mcp__n8n__get_node_types, mcp__n8n__explore_node_resources, mcp__n8n__validate_workflow, mcp__n8n__validate_node_config, mcp__n8n__create_workflow_from_code, mcp__n8n__update_workflow, mcp__n8n__prepare_workflow_pin_data, mcp__n8n__test_workflow, mcp__n8n__get_workflow_execution, mcp__n8n__search_workflow_executions
 model: sonnet
 color: orange
 isolation: worktree
@@ -68,6 +68,10 @@ es anders zu erreichen, sondern melde es.
    bei Bedarf mit `get_workflow_versions_diff` gegen die notierte Version vergleichen. Lies
    danach nur noch, was dafür nötig ist.
 4. Testen mit `test_workflow` und Testdaten.
+   Danach die Ausführung mit `search_workflow_executions` und `get_workflow_execution` (nur
+   lesen) abrufen und die relevanten Knoten-Ausgaben im Bericht nennen, damit das Testergebnis
+   belegt ist. Kopiere nie Ausführungsdaten ins Repo, in Issues oder PRs; höchstens kurze,
+   synthetische Auszüge.
 5. Repo-Arbeit wie in `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten": Issue, Branch,
    Tests, `pnpm verify`, Draft-PR. Änderungen an `.github/` und `.claude/` brauchen Marcs
    Freigabe.
