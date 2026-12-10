@@ -14,7 +14,7 @@ import {
   NUMBER_NODE_FIELDS,
   ON_ERROR_VALUES,
   joinPath,
-  pathKey,
+  safePathKey,
 } from './sanitize.js';
 import { UUID_ONLY, mask, scanText, type Hit } from './scan.js';
 import type { Finding, FindingKind, WorkflowMeta } from './types.js';
@@ -47,11 +47,6 @@ interface TextEntry {
 
 function finding(kind: FindingKind, path: string, value: string): Finding {
   return { kind, path, excerpt: mask(value) };
-}
-
-/** Wie `pathKey`, maskiert aber auch unauffällig aussehende Schlüssel, die selbst Treffer sind. */
-function safePathKey(key: string, index: number): string {
-  return scanText(key).length === 0 ? pathKey(key, index) : `[key#${String(index)}]`;
 }
 
 /** Sammelt alle Strings (Werte und Schlüssel) iterativ; meldet verbotene Schlüssel. */

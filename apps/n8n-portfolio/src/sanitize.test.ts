@@ -442,3 +442,25 @@ describe('sanitizeWorkflow – depth limit (N-T4, N-D1)', () => {
     expect(() => sanitizeWorkflow(cyclic)).toThrow(PortfolioInputError);
   });
 });
+
+describe('sanitizeWorkflow path hardening', () => {
+  it('reports __proto__ inside a dropped top-level field without emitting it', () => {
+    const raw = loadRaw();
+    raw.tags = JSON.parse('{"__proto__": {"x": 1}}');
+    const result = sanitizeWorkflow(raw);
+    expect(result.findings.some((f) => f.kind === 'unknown-field')).toBe(true);
+    expect(JSON.stringify(result.workflow)).not.toContain('__proto__');
+    expect(JSON.stringify(result.workflow)).not.toContain('tags');
+  });
+
+  it('masks secret-looking keys in finding paths', () => {
+    const key = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+    const raw = loadRaw();
+    const nodes = raw.nodes as Record<string, unknown>[];
+    nodes[0] = { ...nodes[0], [key]: 1 };
+    raw.tags = JSON.parse(`{"${key}": {"__proto__": 1}}`);
+    const result = sanitizeWorkflow(raw);
+    expect(result.findings.length).toBeGreaterThan(0);
+    expect(JSON.stringify(result.findings)).not.toContain('ghp_abcdefghijklmnop');
+  });
+});
