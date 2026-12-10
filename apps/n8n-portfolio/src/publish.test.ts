@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const scriptPath = path.resolve(import.meta.dirname, '..', 'publish', 'assemble-release.mjs');
 const SOURCE_SHA = 'a'.repeat(40);
@@ -50,21 +50,41 @@ const CSP_META =
 const PAGE = `<!doctype html><head>${CSP_META}</head><body><p>hi</p></body>`;
 const GOOD = { 'index.html': PAGE, 'style.css': 'p{}', 'workflows/a/workflow.json': '{}' };
 
+// Building the fixture (bare init, clone, commit, push) costs many process starts, which is
+// slow on Windows. It is done once per file and only copied for each test.
+let template: string;
+
+beforeAll(() => {
+  template = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-template-'));
+  const templateRemote = path.join(template, 'remote.git');
+  const templateWork = path.join(template, 'work');
+  git(template, 'init', '--bare', '-b', 'main', templateRemote);
+  git(template, 'clone', templateRemote, templateWork);
+  git(templateWork, 'config', 'user.name', 'setup');
+  git(templateWork, 'config', 'user.email', 'setup@example.invalid');
+  fs.mkdirSync(path.join(templateWork, '.github', 'workflows'), { recursive: true });
+  fs.writeFileSync(
+    path.join(templateWork, '.github', 'workflows', 'publish-portfolio.yml'),
+    'name: x\n',
+  );
+  fs.writeFileSync(path.join(templateWork, 'old.html'), '<p>old</p>');
+  git(templateWork, 'add', '--all');
+  git(templateWork, 'commit', '-m', 'chore: setup');
+  git(templateWork, 'push', 'origin', 'HEAD:main');
+}, 60_000);
+
+afterAll(() => {
+  fs.rmSync(template, { recursive: true, force: true });
+});
+
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-test-'));
   remote = path.join(tmp, 'remote.git');
   work = path.join(tmp, 'work');
   artifact = path.join(tmp, 'artifact');
-  git(tmp, 'init', '--bare', '-b', 'main', remote);
-  git(tmp, 'clone', remote, work);
-  git(work, 'config', 'user.name', 'setup');
-  git(work, 'config', 'user.email', 'setup@example.invalid');
-  fs.mkdirSync(path.join(work, '.github', 'workflows'), { recursive: true });
-  fs.writeFileSync(path.join(work, '.github', 'workflows', 'publish-portfolio.yml'), 'name: x\n');
-  fs.writeFileSync(path.join(work, 'old.html'), '<p>old</p>');
-  git(work, 'add', '--all');
-  git(work, 'commit', '-m', 'chore: setup');
-  git(work, 'push', 'origin', 'HEAD:main');
+  fs.cpSync(path.join(template, 'remote.git'), remote, { recursive: true });
+  fs.cpSync(path.join(template, 'work'), work, { recursive: true });
+  git(work, 'remote', 'set-url', 'origin', remote);
   writeArtifact(GOOD);
 });
 
