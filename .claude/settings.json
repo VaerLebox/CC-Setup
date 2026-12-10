@@ -86,8 +86,6 @@
       "mcp__n8n__list_credentials",
       "mcp__n8n__update_credential_description",
       "mcp__n8n__execute_workflow",
-      "mcp__n8n__get_workflow_execution",
-      "mcp__n8n__search_workflow_executions",
       "mcp__n8n__get_instance_context",
       "mcp__n8n__get_instance_activity",
       "mcp__n8n__expand_instance_activity",
