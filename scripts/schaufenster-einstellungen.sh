@@ -46,19 +46,58 @@ echo "3/5 Actions im öffentlichen Repo abschalten (es enthält keine Workflows,
 gh api -X PUT "repos/$REPO/actions/permissions" -F enabled=false >/dev/null
 
 echo "4/5 Rulesets (vier getrennte: Bypass gilt immer für alle Regeln eines Rulesets)"
+# Namen der Vorgängerversion (Bypass für GitHub Actions, "Integration 15368"): müssen weg (N-E6).
+OLD_NAMES=("main nur Actions und Marc" "Tags v* nur Actions und Marc")
+EXPECTED_NAMES=("main nicht löschen" "Tags v* nicht löschen" "main nur Deploy-Key und Marc" "Tags v* nur Deploy-Key und Marc")
+# Erlaubte Bypass-Liste der beiden "nur Deploy-Key und Marc"-Rulesets (sortiert, Art:ID).
+EXPECTED_BYPASS="DeployKey:null,User:346895982"
+
+list_rulesets() { gh api "repos/$REPO/rulesets" --jq '.[] | "\(.id)\t\(.name)"'; }
+ruleset_id() { # Name -> ID (leer, wenn nicht vorhanden); liest $listing
+  local id name
+  while IFS=$'\t' read -r id name; do
+    if [ "$name" = "$1" ]; then echo "$id"; return; fi
+  done <<<"$listing"
+}
 apply_ruleset() {
   local file="$1" name="$2" existing
-  existing=$(gh api "repos/$REPO/rulesets" --jq ".[] | select(.name==\"$name\") | .id")
+  existing=$(ruleset_id "$name")
   if [ -n "$existing" ]; then
     gh api -X PUT "repos/$REPO/rulesets/$existing" --input "$RULESET_DIR/$file" >/dev/null
   else
     gh api -X POST "repos/$REPO/rulesets" --input "$RULESET_DIR/$file" >/dev/null
   fi
 }
+listing=$(list_rulesets)
+for old in "${OLD_NAMES[@]}"; do
+  old_id=$(ruleset_id "$old")
+  if [ -n "$old_id" ]; then gh api -X DELETE "repos/$REPO/rulesets/$old_id" >/dev/null; fi
+done
+listing=$(list_rulesets)
 apply_ruleset main-no-delete.json "main nicht löschen"
 apply_ruleset tags-no-delete.json "Tags v* nicht löschen"
 apply_ruleset main-restrict.json "main nur Deploy-Key und Marc"
 apply_ruleset tags-restrict.json "Tags v* nur Deploy-Key und Marc"
+
+# Kontrolle: genau diese vier Rulesets, und die Bypass-Liste stimmt (nur Deploy-Key und Marc).
+listing=$(list_rulesets)
+found=$(cut -f2 <<<"$listing" | LC_ALL=C sort)
+expected=$(printf '%s\n' "${EXPECTED_NAMES[@]}" | LC_ALL=C sort)
+if [ "$found" != "$expected" ]; then
+  echo "FEHLER: Im Repo gibt es andere Rulesets als erwartet. Erwartet:" >&2
+  echo "$expected" >&2
+  echo "Gefunden:" >&2
+  echo "$found" >&2
+  exit 1
+fi
+for name in "main nur Deploy-Key und Marc" "Tags v* nur Deploy-Key und Marc"; do
+  bypass=$(gh api "repos/$REPO/rulesets/$(ruleset_id "$name")" \
+    --jq '[.bypass_actors[] | "\(.actor_type):\(.actor_id)"] | sort | join(",")')
+  if [ "$bypass" != "$EXPECTED_BYPASS" ]; then
+    echo "FEHLER: Ruleset \"$name\" hat die falsche Bypass-Liste: '$bypass' (erwartet '$EXPECTED_BYPASS')." >&2
+    exit 1
+  fi
+done
 
 echo "5/5 Kontrolle: Actions sind aus"
 enabled=$(gh api "repos/$REPO/actions/permissions" --jq .enabled)

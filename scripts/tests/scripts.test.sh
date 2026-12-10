@@ -22,7 +22,7 @@ setup() {
   export GIT_CONFIG_NOSYSTEM=1
   export PATH="$TESTS_DIR/fake-bin:$ORIGINAL_PATH"
   unset XDG_CONFIG_HOME GH_TOKEN GITHUB_TOKEN FAKE_SECRETS FAKE_SECRETS_FAIL FAKE_SECOND_ACCOUNT
-  unset FAKE_LOGOUT_FAIL FAKE_LOGIN_FAIL FAKE_SCOPES FAKE_ACTIONS_ENABLED FAKE_SECRET_SET_FAIL
+  unset FAKE_LOGOUT_FAIL FAKE_LOGIN_FAIL FAKE_SCOPES FAKE_ACTIONS_ENABLED FAKE_SECRET_SET_FAIL FAKE_PRIVATE FAKE_BYPASS
 }
 
 teardown() {
@@ -406,6 +406,45 @@ test_showcase_actions_off_no_pages() {
   teardown
 }
 
+# Fake-Zustand der Rulesets im Schaufenster-Repo: Zeilen "ID<TAB>Name<TAB>Bypass".
+seed_ruleset() { printf '%s\t%s\t%s\n' "$1" "$2" "${3:-}" >>"$FAKE_STATE/rulesets"; }
+
+showcase_setup() {
+  setup
+  : >"$FAKE_STATE/token"
+  export FAKE_SCOPES="'gist', 'read:org', 'repo'"
+}
+
+test_showcase_removes_old_rulesets() {
+  showcase_setup
+  seed_ruleset 7 "main nur Actions und Marc" "Integration:15368,User:346895982"
+  seed_ruleset 8 "Tags v* nur Actions und Marc" "Integration:15368,User:346895982"
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: alte Rulesets entfernt, Erfolg" exit_is 0
+  check "schaufenster: altes main-Ruleset gelöscht" grep -q 'api -X DELETE repos/org/showcase/rulesets/7' "$FAKE_STATE/calls"
+  check "schaufenster: altes Tag-Ruleset gelöscht" grep -q 'api -X DELETE repos/org/showcase/rulesets/8' "$FAKE_STATE/calls"
+  check "schaufenster: danach genau vier Rulesets" test "$(wc -l <"$FAKE_STATE/rulesets" | tr -d ' ')" = 4
+  check "schaufenster: kein Actions-Bypass übrig" file_lacks "Integration" "$FAKE_STATE/rulesets"
+  teardown
+}
+
+test_showcase_rejects_unexpected_ruleset() {
+  showcase_setup
+  seed_ruleset 9 "fremdes Ruleset" ""
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: fremdes Ruleset bricht ab" exit_is 1
+  check "schaufenster: fremdes Ruleset gemeldet" contains "fremdes Ruleset"
+  teardown
+}
+
+test_showcase_rejects_wrong_bypass() {
+  showcase_setup
+  FAKE_BYPASS="DeployKey:null,Integration:15368,User:346895982" run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: falsche Bypass-Liste bricht ab" exit_is 1
+  check "schaufenster: falsche Bypass-Liste gemeldet" contains "falsche Bypass-Liste"
+  teardown
+}
+
 test_showcase_ruleset_deploy_key() {
   local dir="$SCRIPTS_DIR/../.github/rulesets/showcase" f
   for f in main-restrict tags-restrict; do
@@ -460,6 +499,16 @@ test_key_setup() {
   check "schluessel: kein lokaler Schlüssel übrig" test -z "$(ls -A "$TMPDIR")"
   check "schluessel: genau ein Deploy-Key" test "$(wc -l <"$FAKE_STATE/keys" | tr -d ' ')" = 1
   check "schluessel: Schlüssel nie in der Ausgabe" not_contains 'PRIVATE KEY'
+  teardown
+}
+
+test_key_requires_private_repo() {
+  key_setup
+  FAKE_PRIVATE=false run '' "$KEY_SCRIPT" setup org/pub org/pri
+  check "schluessel: öffentliches Privat-Repo bricht ab" exit_is 1
+  check "schluessel: Privat-Repo-Meldung" contains "nicht als privat bestätigt"
+  check "schluessel: nichts geändert" file_lacks "api -X" "$FAKE_STATE/calls"
+  check "schluessel: kein Secret gesetzt" file_lacks "secret set" "$FAKE_STATE/calls"
   teardown
 }
 
@@ -524,7 +573,9 @@ publish_setup() {
   REMOTE="$TMP/remote.git"
   WORK="$TMP/work"
   VERIFY="$TMP/verify.sh"
-  extract_verify_step >"$VERIFY"
+  # Die Vorlage hat keinen Test-Haken: die feste GitHub-URL wird nur in dieser Kopie ersetzt.
+  extract_verify_step | sed "s|^\( *url=\)\"https://github.com/\$TARGET_REPO.git\"|\1\"$REMOTE\"|" >"$VERIFY"
+  grep -qF "url=\"$REMOTE\"" "$VERIFY" || { echo "FEHLER: URL in der Vorlage nicht gefunden" >&2; exit 1; }
   "$REAL_GIT" init -q --bare -b main "$REMOTE"
   if [ "${1:-}" != "empty" ]; then
     "$REAL_GIT" clone -q "$REMOTE" "$TMP/seed" 2>/dev/null
@@ -556,7 +607,7 @@ run_verify() {
   rm -rf "$TMP/job"
   mkdir -p "$TMP/job/bundle"
   cp "$TMP/release.bundle" "$TMP/job/bundle/release.bundle"
-  OUT="$(cd "$TMP/job" && VERSION="$1" TARGET_REPO=org/repo TARGET_URL="$REMOTE" bash "$VERIFY" 2>&1)"
+  OUT="$(cd "$TMP/job" && VERSION="$1" TARGET_REPO=org/repo bash "$VERIFY" 2>&1)"
   CODE=$?
 }
 
@@ -674,6 +725,33 @@ test_verify_rejects_wrong_message() {
 Source: abc"; make_bundle
   bad_case "Nachricht mit Zusatz" "commit message must be exactly"
   teardown
+}
+
+test_verify_rejects_submodule() {
+  local sha
+  setup; publish_setup; good_files
+  sha=$(g "$WORK" rev-parse HEAD)
+  g "$WORK" update-index --add --cacheinfo "160000,$sha,sub"
+  bot_commit "release: v1.0.0"; make_bundle
+  bad_case "Submodul-Eintrag" "only regular files"
+  teardown
+}
+
+test_verify_rejects_gpgsig_header() {
+  local tree parent commit
+  setup; publish_setup; good_files
+  tree=$(g "$WORK" write-tree)
+  parent=$(g "$WORK" rev-parse HEAD)
+  commit=$(printf 'tree %s\nparent %s\nauthor %s <%s> 1700000000 +0000\ncommitter %s <%s> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n fake\n -----END PGP SIGNATURE-----\n\nrelease: v1.0.0\n' \
+    "$tree" "$parent" "$BOT_NAME" "$BOT_MAIL" "$BOT_NAME" "$BOT_MAIL" | g "$WORK" hash-object -t commit -w --stdin)
+  g "$WORK" update-ref refs/heads/release-candidate "$commit"
+  g "$WORK" bundle create "$TMP/release.bundle" refs/heads/release-candidate >/dev/null 2>&1
+  bad_case "Commit mit gpgsig-Header" "unexpected header lines"
+  teardown
+}
+
+test_verify_template_has_no_test_hook() {
+  check "verify: Vorlage ohne TARGET_URL" file_lacks "TARGET_URL" "$WORKFLOW_TEMPLATE"
 }
 
 test_verify_rejects_existing_tag() {

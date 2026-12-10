@@ -48,6 +48,13 @@ if ! grep -q "'repo'" <<<"$scope_line"; then
   exit 1
 fi
 
+# Das Repo mit dem privaten Schlüssel muss wirklich privat sein (P10); im Zweifel Abbruch.
+private_flag=$(gh api "repos/$PRIVATE" --jq .private) || private_flag=""
+if [ "$private_flag" != "true" ]; then
+  echo "Abbruch: $PRIVATE ist nicht als privat bestätigt (Antwort: '${private_flag:-keine}'). Es wurde nichts geändert." >&2
+  exit 1
+fi
+
 # Vorher prüfen, damit bei einem Fehler nichts halb fertig bleibt.
 existing=$(gh api "repos/$PUBLIC/keys" --jq '.[].id')
 if [ "$ACTION" = "setup" ] && [ -n "$existing" ]; then

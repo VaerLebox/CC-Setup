@@ -177,7 +177,7 @@ Jeder Befehl einzeln; erwartet ist jeweils das Ergebnis in der zweiten Spalte.
 | `gh api repos/marc-schlueter-automation/n8n-automation-portfolio/actions/permissions --jq .enabled` | `false`                                |
 | `gh api repos/marc-schlueter-automation/n8n-automation-portfolio/keys --jq '.[].title'`             | genau eine Zeile `portfolio-publisher` |
 | `gh api repos/marc-schlueter-automation/n8n-automation-portfolio/rulesets --jq '.[].name'`          | vier Namen                             |
-| `gh api repos/marc-schlueter-automation/portfolio-publisher/collaborators --jq '.[].login'`         | nur dein Konto `VaerLebox`             |
+| `gh api repos/marc-schlueter-automation/portfolio-publisher/collaborators --jq '.[].login'`         | keine weiteren Personen außer dir      |
 | `gh secret list --repo marc-schlueter-automation/portfolio-publisher`                               | `PORTFOLIO_DEPLOY_KEY`                 |
 | `gh variable list --repo marc-schlueter-automation/portfolio-publisher`                             | `SOURCE_REPO`, `TARGET_REPO`           |
 
@@ -188,7 +188,7 @@ Admin-Ablauf ab Schritt 7 beenden (abmelden, Anmeldung widerrufen).
 
 1. In CC-Setup die Datei `.github/showcase/publish-portfolio.yml` öffnen, **Raw** → alles
    markieren und kopieren.
-2. Im Repo `portfolio-publisher`: **creating a new file** (bzw. **Add file → Create new file**).
+2. Im leeren Repo auf den Link **creating a new file** klicken (oder **Add file → Create new file**).
    Dateiname: `.github/workflows/publish-portfolio.yml` (beim Tippen der Schrägstriche entstehen
    die Ordner). Inhalt einfügen, **Commit directly to the main branch**.
 3. Prüfen: Reiter **Actions** zeigt links „Publish portfolio“.

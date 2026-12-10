@@ -195,7 +195,7 @@ jobs:
             || fail "version must look like 1.2.3"
           printf '%s' "$TARGET_REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
             || fail "TARGET_REPO must look like owner/repo"
-          url="${TARGET_URL:-https://github.com/$TARGET_REPO.git}"
+          url="https://github.com/$TARGET_REPO.git"
           bundle="$PWD/bundle/release.bundle"
           [ -f "$bundle" ] && [ ! -L "$bundle" ] || fail "bundle is missing"
           [ "$(wc -c < "$bundle")" -le 26214400 ] || fail "bundle is larger than 25 MB"

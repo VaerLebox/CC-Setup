@@ -25,7 +25,45 @@ if [ "$1" = "api" ]; then
       repos/*) path="${!i}" ;;
     esac
   done
-  touch "$FAKE_STATE/keys"
+  touch "$FAKE_STATE/keys" "$FAKE_STATE/rulesets"
+  # Rulesets: Zustand in $FAKE_STATE/rulesets (ID, Name, Bypass-Liste je Zeile, getrennt durch Tab).
+  # FAKE_BYPASS überschreibt die Bypass-Liste, die beim Auslesen gemeldet wird.
+  case "$method $path" in
+    "GET repos/"*/rulesets)
+      # Nur die Listenabfrage des Schaufenster-Skripts wird beantwortet; "select(.name==...)" bleibt leer.
+      case "$*" in
+        *'\(.id)'*) cut -f1,2 "$FAKE_STATE/rulesets" ;;
+      esac
+      exit 0
+      ;;
+    "GET repos/"*/rulesets/*)
+      id="${path##*/}"
+      bypass=$(awk -F'\t' -v id="$id" '$1 == id { print $3 }' "$FAKE_STATE/rulesets")
+      echo "${FAKE_BYPASS:-$bypass}"
+      exit 0
+      ;;
+    "POST repos/"*/rulesets)
+      for ((i = 2; i <= $#; i++)); do
+        [ "${!i}" != "--input" ] || { j=$((i + 1)); file="${!j}"; }
+      done
+      name=$(sed -n 's/^  "name": "\(.*\)",$/\1/p' "$file")
+      if grep -q DeployKey "$file"; then bypass="DeployKey:null,User:346895982"; else bypass=""; fi
+      printf '%s\t%s\t%s\n' "$(($(wc -l <"$FAKE_STATE/rulesets") + 100))" "$name" "$bypass" >>"$FAKE_STATE/rulesets"
+      exit 0
+      ;;
+    "DELETE repos/"*/rulesets/*)
+      awk -F'\t' -v id="${path##*/}" '$1 != id' "$FAKE_STATE/rulesets" >"$FAKE_STATE/rulesets.new"
+      mv "$FAKE_STATE/rulesets.new" "$FAKE_STATE/rulesets"
+      exit 0
+      ;;
+    "GET repos/"*/*)
+      # Repo selbst (kein weiterer Pfad): Sichtbarkeit.
+      case "${path#repos/}" in
+        */*/*) ;;
+        *) echo "${FAKE_PRIVATE:-true}"; exit 0 ;;
+      esac
+      ;;
+  esac
   case "$method $path" in
     "GET repos/"*/keys)
       case "$*" in
