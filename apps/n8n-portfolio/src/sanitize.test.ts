@@ -72,6 +72,25 @@ describe('sanitizeWorkflow – allowlists', () => {
     expect(result.findings).toEqual([]);
   });
 
+  it.each([
+    'description',
+    'sourceWorkflowId',
+    'triggerCount',
+    'parentFolder',
+    'zz-random-field-91',
+  ])('drops unknown top-level field %s without reporting it or outputting its value', (field) => {
+    const result = sanitizeWorkflow({ ...loadRaw(), [field]: { note: 'FAKE-LEAK-9' } });
+    expect(field in result.workflow).toBe(false);
+    expect(Object.keys(result.workflow).sort()).toEqual([
+      'connections',
+      'name',
+      'nodes',
+      'settings',
+    ]);
+    expect(result.findings).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain('FAKE-LEAK-9');
+  });
+
   it('drops other settings (errorWorkflow, callerIds)', () => {
     const json = JSON.stringify(sanitizeWorkflow(loadRaw()).workflow);
     expect(json).not.toContain('FAKEERRORWF');
@@ -127,14 +146,13 @@ describe('sanitizeWorkflow – allowlists', () => {
     ]);
   });
 
-  it('reports unknown top-level and node fields as findings and drops them', () => {
+  it('drops unknown top-level fields and reports unknown node fields', () => {
     const raw = loadRaw();
     raw.surpriseField = 'FAKE-SURPRISE';
     const nodes = raw.nodes as Record<string, unknown>[];
     (nodes[0] as Record<string, unknown>).weirdNodeField = 'x';
     const result = sanitizeWorkflow(raw);
     expect(result.findings).toEqual([
-      { kind: 'unknown-field', path: 'surpriseField', excerpt: 'surp…(13)' },
       { kind: 'unknown-field', path: 'nodes[0].weirdNodeField', excerpt: 'weir…(14)' },
     ]);
     expect(JSON.stringify(result.workflow)).not.toContain('FAKE-SURPRISE');
@@ -422,5 +440,27 @@ describe('sanitizeWorkflow – depth limit (N-T4, N-D1)', () => {
     const cyclic: Record<string, unknown> = { name: 'x', nodes: [], connections: {} };
     cyclic.connections = cyclic;
     expect(() => sanitizeWorkflow(cyclic)).toThrow(PortfolioInputError);
+  });
+});
+
+describe('sanitizeWorkflow path hardening', () => {
+  it('reports __proto__ inside a dropped top-level field without emitting it', () => {
+    const raw = loadRaw();
+    raw.tags = JSON.parse('{"__proto__": {"x": 1}}');
+    const result = sanitizeWorkflow(raw);
+    expect(result.findings.some((f) => f.kind === 'unknown-field')).toBe(true);
+    expect(JSON.stringify(result.workflow)).not.toContain('__proto__');
+    expect(JSON.stringify(result.workflow)).not.toContain('tags');
+  });
+
+  it('masks secret-looking keys in finding paths', () => {
+    const key = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+    const raw = loadRaw();
+    const nodes = raw.nodes as Record<string, unknown>[];
+    nodes[0] = { ...nodes[0], [key]: 1 };
+    raw.tags = JSON.parse(`{"${key}": {"__proto__": 1}}`);
+    const result = sanitizeWorkflow(raw);
+    expect(result.findings.length).toBeGreaterThan(0);
+    expect(JSON.stringify(result.findings)).not.toContain('ghp_abcdefghijklmnop');
   });
 });
