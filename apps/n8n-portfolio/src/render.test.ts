@@ -242,8 +242,13 @@ describe('verifyOutput', () => {
     expect(escapes).toContain('\\\\nstream\\\\n');
     const clean = verifyOutput(new Map([[name, escapes]]), [entry]);
     expect(clean.filter((p) => p.includes('local-path'))).toEqual([]);
-    const real = verifyOutput(new Map([[name, code('const p = "/home/jane/x";')]]), [entry]);
-    expect(real.join()).toContain('local-path');
+    const realPaths = ['/home/jane/x', 'C:\\Users\\jane\\x', '\\\\server\\share'];
+    for (const realPath of realPaths) {
+      const real = verifyOutput(new Map([[name, code(`const p = "${realPath}";`)]]), [entry]);
+      const hits = real.filter((p) => p.includes('local-path'));
+      expect(hits, realPath).not.toHaveLength(0);
+      expect(hits.join(), realPath).toContain('nodes[0].parameters.jsCode');
+    }
   });
 
   it('runs checkWorkflow on every workflow.json', () => {
