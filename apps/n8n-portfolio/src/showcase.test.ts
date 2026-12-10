@@ -123,6 +123,44 @@ describe('separation check on all published files (N-I14, N-T5)', () => {
     },
   );
 
+  it.each([
+    'thesis',
+    'THESIS',
+    'Bachelorarbeit',
+    'masterarbeit',
+    "Bachelor's Thesis",
+    "master's thesis",
+  ])('finds thesis term %s in every published text file, including workflow.json', (term) => {
+    edit('showcase/README.md', (text) => `${text}\nSee ${term}.\n`);
+    edit(README, (text) => `${text}\nSee ${term}.\n`);
+    edit('CHANGELOG.md', (text) => `${text}\nSee ${term}.\n`);
+    edit('showcase/LICENSE', (text) => `${text}\nSee ${term}.\n`);
+    edit(WORKFLOW, (text) => {
+      const workflow = JSON.parse(text) as { name: string };
+      workflow.name = `Note about my ${term}`;
+      return `${JSON.stringify(workflow, null, 2)}\n`;
+    });
+    const files = checkPortfolio(root)
+      .findings.filter((item) => item.kind === 'workshop-reference')
+      .map((item) => item.file);
+    expect(files.sort()).toEqual(
+      ['CHANGELOG.md', README, WORKFLOW, 'showcase/LICENSE', 'showcase/README.md'].sort(),
+    );
+  });
+
+  it('does not flag words that merely contain "thesis"', () => {
+    edit('CHANGELOG.md', (text) => `${text}\nA hypothesis, a synthesis and a parenthesis.\n`);
+    expect(checkPortfolio(root).findings).toEqual([]);
+  });
+
+  it('allows origin: thesis in meta.json, which is never published', () => {
+    edit(`workflows/${SLUG}/meta.json`, (text) =>
+      text.replace(/"origin":\s*"[^"]*"/, '"origin": "thesis"'),
+    );
+    expect(checkPortfolio(root).errors).toEqual([]);
+    expect(checkPortfolio(root).findings).toEqual([]);
+  });
+
   it('cannot be released through allowedValues', () => {
     edit(WORKFLOW, (text) => {
       const workflow = JSON.parse(text) as { name: string };
