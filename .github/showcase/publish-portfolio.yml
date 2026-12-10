@@ -1,21 +1,24 @@
 # Vorlage, läuft in CC-Setup NICHT (nur Dateien in .github/workflows/ laufen).
-# Marc kopiert sie einmalig im Browser in das Schaufenster-Repo
-# (marc-schlueter-automation/n8n-automation-portfolio) nach
-# .github/workflows/publish-portfolio.yml. Anleitung: docs/einrichtung.md, Abschnitt "Schaufenster".
-# Entwurf und Begründung: docs/adr/0004-n8n-portfolio.md (Abschnitt 10), Bedrohungsmodell
-# docs/threat-models/n8n-portfolio.md (N-T7, N-E4).
+# Marc legt sie einmalig im Browser im PRIVATEN Repo `portfolio-publisher` der Schaufenster-Org an
+# (Dateiname .github/workflows/publish-portfolio.yml). Das öffentliche Schaufenster-Repo enthält
+# keine Workflow-Datei. Anleitung: docs/einrichtung.md, Abschnitt 7.
+# Entwurf und Begründung: docs/adr/0005-n8n-portfolio-readme-showcase.md (Abschnitt 6),
+# Bedrohungsmodell docs/threat-models/n8n-portfolio.md (N-T7, N-E4, N-E6, P1-P10).
 #
-# Ablauf: Marc startet "Run workflow" mit einer Versionsnummer. Das Schaufenster holt sich den
-# Tag portfolio-v<version> aus dem öffentlichen CC-Setup, baut die Seite und macht genau einen
-# Commit "release: v<version>". Es gibt kein Geheimnis in CC-Setup; der Schreib-Token ist der
-# eigene GITHUB_TOKEN des Schaufensters.
+# Ablauf: Marc startet "Run workflow" mit einer Versionsnummer. Drei Jobs:
+#   build    (nur lesen, kein Geheimnis): baut das Schaufenster aus dem Tag portfolio-v<version>.
+#   assemble (kein Geheimnis): prüft das Artefakt, macht den Release-Commit, packt ihn in ein Bundle.
+#   push     (Deploy-Key, kein Code aus CC-Setup): prüft das Bundle wie fremde Daten, pusht.
+# Repository-Variablen (Settings -> Variables, setzt das Hilfsskript):
+#   SOURCE_REPO = <besitzer>/<repo> der Werkstatt (öffentlich), TARGET_REPO = das Schaufenster.
+# Repository-Secret: PORTFOLIO_DEPLOY_KEY (Schreib-Deploy-Key nur für das Schaufenster).
 name: Publish portfolio
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to publish, e.g. 1.0.0 (tag portfolio-v<version> in CC-Setup)'
+        description: 'Version to publish, e.g. 1.0.0 (tag portfolio-v<version> in the source repo)'
         required: true
         type: string
 
@@ -24,11 +27,6 @@ permissions: {}
 concurrency:
   group: publish-portfolio
   cancel-in-progress: false
-
-env:
-  # Nach dem Umzug von CC-Setup in die Werkstatt-Org (#28) hier den neuen Besitzer eintragen
-  # (GitHub leitet den alten Namen zwar weiter, ein Eintrag mit dem echten Namen ist sauberer).
-  SOURCE_REPO: VaerLebox/CC-Setup
 
 jobs:
   build:
@@ -54,18 +52,19 @@ jobs:
             exit 1
           fi
 
-      - name: Check out CC-Setup at the release tag
+      # Fehlt der Tag portfolio-v<version>, bricht der Checkout ab (nichts wird veröffentlicht).
+      - name: Check out the source at the release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ env.SOURCE_REPO }}
+          repository: ${{ vars.SOURCE_REPO }}
           ref: refs/tags/portfolio-v${{ inputs.version }}
-          path: cc-setup
+          path: source
           fetch-depth: 0
           persist-credentials: false
 
       - name: Tag commit must be on main and portfolio.json must match
         id: source
-        working-directory: cc-setup
+        working-directory: source
         env:
           VERSION: ${{ inputs.version }}
         run: |
@@ -76,55 +75,64 @@ jobs:
             echo "portfolio.json has version $manifest_version, expected $VERSION" >&2
             exit 1
           fi
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          sha=$(git rev-parse HEAD)
+          echo "Source commit: $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          package_json_file: cc-setup/package.json
+          package_json_file: source/package.json
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version-file: cc-setup/.nvmrc
+          node-version-file: source/.nvmrc
 
       - name: Install dependencies
-        working-directory: cc-setup
+        working-directory: source
         run: pnpm install --frozen-lockfile
 
       - name: Check workshop content
-        working-directory: cc-setup
+        working-directory: source
         run: pnpm --filter @cc-setup/n8n-portfolio run check
 
       - name: Build showcase
-        working-directory: cc-setup
+        working-directory: source
         run: pnpm --filter @cc-setup/n8n-portfolio run build
 
-      # Der Build prüft seine Ausgabe selbst (verifyOutput); der Job publish prüft sie
-      # noch einmal (Dateityp-Liste, verbotene Konstrukte, CSP-Zeile, Größe) als letzte Sperre.
       - name: Upload showcase
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: showcase
-          path: cc-setup/apps/n8n-portfolio/dist/showcase
+          path: source/apps/n8n-portfolio/dist/showcase
           if-no-files-found: error
-          include-hidden-files: true
           retention-days: 1
 
-  publish:
-    name: publish
+  assemble:
+    name: assemble
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
     steps:
+      - name: Validate input
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET_REPO: ${{ vars.TARGET_REPO }}
+        run: |
+          printf '%s' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
+            || { echo "Version must look like 1.2.3" >&2; exit 1; }
+          printf '%s' "$TARGET_REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
+            || { echo "Variable TARGET_REPO must look like owner/repo" >&2; exit 1; }
+
       # Exakt der Commit, der gebaut wurde (nicht noch einmal der Tag-Name). Nur das
-      # Skript-Verzeichnis, kein pnpm install, keine Abhängigkeiten mit Schreib-Token.
-      - name: Check out the publish script from the exact built commit
+      # Skript-Verzeichnis, kein pnpm install. Dieser Job hat kein Geheimnis und keinen Schreibzugriff.
+      - name: Check out the assemble script from the exact built commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ env.SOURCE_REPO }}
+          repository: ${{ vars.SOURCE_REPO }}
           ref: ${{ needs.build.outputs.source_sha }}
-          path: cc-setup
+          path: source
           sparse-checkout: apps/n8n-portfolio/publish
           persist-credentials: false
 
@@ -134,21 +142,115 @@ jobs:
           name: showcase
           path: artifact
 
-      # Nur dieser Checkout behält den Token (zum Pushen); er gehört dem Schaufenster selbst.
-      - name: Check out this repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: main
-          path: showcase
-          fetch-depth: 0
+      - name: Clone the public showcase repo anonymously
+        env:
+          TARGET_REPO: ${{ vars.TARGET_REPO }}
+          GIT_TERMINAL_PROMPT: '0'
+        run: git clone --quiet "https://github.com/$TARGET_REPO.git" showcase
 
-      - name: Assemble, commit, tag and push
+      - name: Assemble the release commit and bundle it
         env:
           VERSION: ${{ inputs.version }}
-          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
         run: |
-          node cc-setup/apps/n8n-portfolio/publish/assemble-release.mjs \
+          node source/apps/n8n-portfolio/publish/assemble-release.mjs \
             --artifact artifact \
             --repo showcase \
             --version "$VERSION" \
-            --source-sha "$SOURCE_SHA"
+            --bundle bundle/release.bundle
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle
+          path: bundle/release.bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  push:
+    name: push
+    needs: assemble
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Download bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundle
+          path: bundle
+
+      # Das Bundle ist fremde Daten: nie auschecken, nur in eine Hilfs-Referenz holen und prüfen
+      # (P3-P7). Der Schritt braucht kein Geheimnis, das Schaufenster wird anonym gelesen.
+      - name: Verify bundle
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET_REPO: ${{ vars.TARGET_REPO }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          fail() { echo "push aborted: $*" >&2; exit 1; }
+          bot='github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
+          path_pattern='^(README\.md|LICENSE|CHANGELOG\.md|workflows/[a-z0-9-]+/(workflow\.json|README\.md|screenshot\.png))$'
+          printf '%s' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
+            || fail "version must look like 1.2.3"
+          printf '%s' "$TARGET_REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
+            || fail "TARGET_REPO must look like owner/repo"
+          url="https://github.com/$TARGET_REPO.git"
+          bundle="$PWD/bundle/release.bundle"
+          [ -f "$bundle" ] && [ ! -L "$bundle" ] || fail "bundle is missing"
+          [ "$(wc -c < "$bundle")" -le 26214400 ] || fail "bundle is larger than 25 MB"
+          [ -z "$(git ls-remote --tags "$url" "refs/tags/v$VERSION")" ] \
+            || fail "tag v$VERSION already exists"
+          rm -rf verify.git
+          git clone --quiet --bare "$url" verify.git
+          cd verify.git
+          git config fetch.fsckObjects true
+          git bundle verify "$bundle" >/dev/null
+          git fetch --quiet --no-tags "$bundle" refs/heads/release-candidate:refs/release/candidate
+          candidate=refs/release/candidate
+          [ "$(git cat-file -t "$candidate")" = commit ] || fail "candidate is not a commit"
+          read -r -a ids <<< "$(git rev-list --parents -n 1 "$candidate")"
+          if git show-ref --verify --quiet refs/heads/main; then
+            [ "${#ids[@]}" -eq 2 ] && [ "${ids[1]}" = "$(git rev-parse refs/heads/main)" ] \
+              || fail "release must be exactly one commit on top of main"
+          else
+            [ "${#ids[@]}" -eq 1 ] && [ -z "$(git for-each-ref refs/heads)" ] \
+              || fail "first release must be one commit without parent in an empty repo"
+          fi
+          extra=$(git cat-file commit "$candidate" | awk '/^$/{exit} {print}' \
+            | grep -Ev '^(tree|parent|author|committer) ' || true)
+          [ -z "$extra" ] || fail "commit has unexpected header lines"
+          [ "$(git log -1 --format='%an <%ae>|%cn <%ce>' "$candidate")" = "$bot|$bot" ] \
+            || fail "author and committer must be the bot"
+          [ "$(git log -1 --format=%B "$candidate")" = "release: v$VERSION" ] \
+            || fail "commit message must be exactly 'release: v$VERSION'"
+          tree=$(git ls-tree -r --full-tree "$candidate")
+          [ -n "$tree" ] || fail "release tree is empty"
+          while IFS=$'\t' read -r info path; do
+            [ "$info" != "${info#100644 blob }" ] || fail "only regular files are allowed: $path"
+            [[ "$path" =~ $path_pattern ]] || fail "path not in the showcase file set: $path"
+          done <<< "$tree"
+          printf '%s\n' "$tree" | grep -q $'\tREADME.md$' || fail "README.md is missing"
+          git tag "v$VERSION" "$candidate"
+          echo "bundle verified: v$VERSION"
+
+      # Nur dieser Schritt kennt den Schlüssel (P2). Kein set -x, nichts wird ausgegeben.
+      - name: Push release and tag
+        env:
+          VERSION: ${{ inputs.version }}
+          TARGET_REPO: ${{ vars.TARGET_REPO }}
+          DEPLOY_KEY: ${{ secrets.PORTFOLIO_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/deploy_key"
+          known_hosts="$RUNNER_TEMP/known_hosts"
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          printf 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n' > "$known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known_hosts -o GlobalKnownHostsFile=/dev/null"
+          git -C verify.git push --atomic "git@github.com:$TARGET_REPO.git" \
+            refs/release/candidate:refs/heads/main "refs/tags/v$VERSION:refs/tags/v$VERSION"
+
+      - name: Remove key files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts"

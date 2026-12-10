@@ -22,11 +22,12 @@ setup() {
   export GIT_CONFIG_NOSYSTEM=1
   export PATH="$TESTS_DIR/fake-bin:$ORIGINAL_PATH"
   unset XDG_CONFIG_HOME GH_TOKEN GITHUB_TOKEN FAKE_SECRETS FAKE_SECRETS_FAIL FAKE_SECOND_ACCOUNT
-  unset FAKE_LOGOUT_FAIL FAKE_LOGIN_FAIL FAKE_SCOPES
+  unset FAKE_LOGOUT_FAIL FAKE_LOGIN_FAIL FAKE_SCOPES FAKE_ACTIONS_ENABLED FAKE_SECRET_SET_FAIL FAKE_PRIVATE FAKE_BYPASS
 }
 
 teardown() {
   rm -rf "$TMP"
+  unset TMPDIR
 }
 
 # run <stdin-text> <Skript> [Argumente...]: setzt OUT (stdout+stderr) und CODE.
@@ -369,8 +370,6 @@ test_showcase_applies_settings() {
   run '' "$SHOWCASE_SCRIPT" org/showcase
   check "schaufenster: Erfolg-Exitcode" exit_is 0
   check "schaufenster: Issues/Wiki/Projekte aus" grep -q 'has_issues=false -F has_wiki=false -F has_projects=false' "$FAKE_STATE/calls"
-  check "schaufenster: GITHUB_TOKEN nur lesend" grep -q 'default_workflow_permissions=read -F can_approve_pull_request_reviews=false' "$FAKE_STATE/calls"
-  check "schaufenster: Actions per SHA fixiert" grep -q 'sha_pinning_required=true' "$FAKE_STATE/calls"
   check "schaufenster: vier Rulesets" test "$(grep -c 'repos/org/showcase/rulesets --input' "$FAKE_STATE/calls")" = 4
   teardown
 }
@@ -383,14 +382,402 @@ test_showcase_ruleset_files() {
     check "ruleset $f: sperrt Force-Push" grep -q '"non_fast_forward"' "$dir/$f.json"
   done
   for f in main-restrict tags-restrict; do
-    check "ruleset $f: Bypass nur Actions und Marc" test "$(grep -c '"actor_type"' "$dir/$f.json")" = 2
+    check "ruleset $f: Bypass nur Deploy-Key und Marc" test "$(grep -c '"actor_type"' "$dir/$f.json")" = 2
     check "ruleset $f: ohne Löschen/Force-Push" test -z "$(grep -E 'deletion|non_fast_forward' "$dir/$f.json")"
   done
   for f in "main-no-delete:main nicht löschen" "tags-no-delete:Tags v* nicht löschen" \
-    "main-restrict:main nur Actions und Marc" "tags-restrict:Tags v* nur Actions und Marc"; do
+    "main-restrict:main nur Deploy-Key und Marc" "tags-restrict:Tags v* nur Deploy-Key und Marc"; do
     check "ruleset ${f%%:*}: Name passt zum Skript" grep -qF "\"name\": \"${f#*:}\"" "$dir/${f%%:*}.json"
     check "ruleset ${f%%:*}: Name steht im Skript" grep -qF "${f#*:}" "$SCRIPTS_DIR/$SHOWCASE_SCRIPT"
   done
+}
+
+test_showcase_actions_off_no_pages() {
+  setup
+  : >"$FAKE_STATE/token"
+  export FAKE_SCOPES="'gist', 'read:org', 'repo'"
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: Actions werden abgeschaltet" grep -q 'actions/permissions -F enabled=false' "$FAKE_STATE/calls"
+  check "schaufenster: kein Pages" file_lacks "/pages" "$FAKE_STATE/calls"
+  export FAKE_ACTIONS_ENABLED=true
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: Actions noch an bricht ab" exit_is 1
+  check "schaufenster: Actions noch an Meldung" contains "noch eingeschaltet"
+  teardown
+}
+
+# Fake-Zustand der Rulesets im Schaufenster-Repo: Zeilen "ID<TAB>Name<TAB>Bypass".
+seed_ruleset() { printf '%s\t%s\t%s\n' "$1" "$2" "${3:-}" >>"$FAKE_STATE/rulesets"; }
+
+showcase_setup() {
+  setup
+  : >"$FAKE_STATE/token"
+  export FAKE_SCOPES="'gist', 'read:org', 'repo'"
+}
+
+test_showcase_removes_old_rulesets() {
+  showcase_setup
+  seed_ruleset 7 "main nur Actions und Marc" "Integration:15368,User:346895982"
+  seed_ruleset 8 "Tags v* nur Actions und Marc" "Integration:15368,User:346895982"
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: alte Rulesets entfernt, Erfolg" exit_is 0
+  check "schaufenster: altes main-Ruleset gelöscht" grep -q 'api -X DELETE repos/org/showcase/rulesets/7' "$FAKE_STATE/calls"
+  check "schaufenster: altes Tag-Ruleset gelöscht" grep -q 'api -X DELETE repos/org/showcase/rulesets/8' "$FAKE_STATE/calls"
+  check "schaufenster: danach genau vier Rulesets" test "$(wc -l <"$FAKE_STATE/rulesets" | tr -d ' ')" = 4
+  check "schaufenster: kein Actions-Bypass übrig" file_lacks "Integration" "$FAKE_STATE/rulesets"
+  teardown
+}
+
+test_showcase_rejects_unexpected_ruleset() {
+  showcase_setup
+  seed_ruleset 9 "fremdes Ruleset" ""
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: fremdes Ruleset bricht ab" exit_is 1
+  check "schaufenster: fremdes Ruleset gemeldet" contains "fremdes Ruleset"
+  teardown
+}
+
+test_showcase_rejects_wrong_bypass() {
+  showcase_setup
+  FAKE_BYPASS="DeployKey:null,Integration:15368,User:346895982" run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: falsche Bypass-Liste bricht ab" exit_is 1
+  check "schaufenster: falsche Bypass-Liste gemeldet" contains "falsche Bypass-Liste"
+  teardown
+}
+
+test_showcase_ruleset_deploy_key() {
+  local dir="$SCRIPTS_DIR/../.github/rulesets/showcase" f
+  for f in main-restrict tags-restrict; do
+    check "ruleset $f: Bypass DeployKey" grep -q '"actor_type": "DeployKey"' "$dir/$f.json"
+    check "ruleset $f: kein Integration-Bypass" file_lacks 'Integration' "$dir/$f.json"
+    check "ruleset $f: Bypass nur Modus always" test "$(grep -c '"bypass_mode": "always"' "$dir/$f.json")" = 2
+  done
+  check "ruleset main-restrict: nur update" grep -q '{ "type": "update" }' "$dir/main-restrict.json"
+  check "ruleset tags-restrict: nur creation" grep -q '{ "type": "creation" }' "$dir/tags-restrict.json"
+}
+
+# --- schaufenster-schluessel.sh (N-E6) ---
+
+KEY_SCRIPT="schaufenster-schluessel.sh"
+
+key_setup() {
+  setup
+  : >"$FAKE_STATE/token"
+  export FAKE_SCOPES="'gist', 'read:org', 'repo'"
+  export TMPDIR="$TMP/tmpdir"
+  mkdir -p "$TMPDIR"
+}
+
+test_key_usage_and_scope() {
+  key_setup
+  run '' "$KEY_SCRIPT"
+  check "schluessel: ohne Argumente Abbruch" exit_is 1
+  run '' "$KEY_SCRIPT" setup org/pub 'org/pri;x'
+  check "schluessel: ungültiger Repo-Name Abbruch" exit_is 1
+  run '' "$KEY_SCRIPT" setup org/same org/same
+  check "schluessel: gleiche Repos Abbruch" exit_is 1
+  export FAKE_SCOPES="'gist'"
+  run '' "$KEY_SCRIPT" setup org/pub org/pri
+  check "schluessel: fehlender Scope bricht ab" exit_is 1
+  check "schluessel: fehlender Scope ändert nichts" file_lacks "api -X" "$FAKE_STATE/calls"
+  teardown
+}
+
+test_key_setup() {
+  key_setup
+  run '' "$KEY_SCRIPT" setup org/pub org/pri org/src
+  check "schluessel: setup Erfolg" exit_is 0
+  check "schluessel: Actions im öffentlichen Repo aus" grep -q 'api -X PUT repos/org/pub/actions/permissions -F enabled=false' "$FAKE_STATE/calls"
+  check "schluessel: privates Repo nur lesend" grep -q 'repos/org/pri/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false' "$FAKE_STATE/calls"
+  check "schluessel: privates Repo SHA-Pflicht" grep -q 'repos/org/pri/actions/permissions -F enabled=true -f allowed_actions=all -F sha_pinning_required=true' "$FAKE_STATE/calls"
+  check "schluessel: Variable SOURCE_REPO" grep -q 'variable set SOURCE_REPO --repo org/pri --body org/src' "$FAKE_STATE/calls"
+  check "schluessel: Variable TARGET_REPO" grep -q 'variable set TARGET_REPO --repo org/pri --body org/pub' "$FAKE_STATE/calls"
+  check "schluessel: Deploy-Key mit Schreibrecht" grep -q 'api -X POST repos/org/pub/keys .*read_only=false' "$FAKE_STATE/calls"
+  check "schluessel: Secret im privaten Repo" grep -q 'secret set PORTFOLIO_DEPLOY_KEY --repo org/pri' "$FAKE_STATE/calls"
+  check "schluessel: privater Schlüssel ging an das Secret" grep -q 'BEGIN OPENSSH PRIVATE KEY' "$FAKE_STATE/secret-value"
+  check "schluessel: öffentlicher Teil ist ed25519" grep -q 'ssh-ed25519 ' "$FAKE_STATE/calls"
+  check "schluessel: kein lokaler Schlüssel übrig" test -z "$(ls -A "$TMPDIR")"
+  check "schluessel: genau ein Deploy-Key" test "$(wc -l <"$FAKE_STATE/keys" | tr -d ' ')" = 1
+  check "schluessel: Schlüssel nie in der Ausgabe" not_contains 'PRIVATE KEY'
+  teardown
+}
+
+test_key_requires_private_repo() {
+  key_setup
+  FAKE_PRIVATE=false run '' "$KEY_SCRIPT" setup org/pub org/pri
+  check "schluessel: öffentliches Privat-Repo bricht ab" exit_is 1
+  check "schluessel: Privat-Repo-Meldung" contains "nicht als privat bestätigt"
+  check "schluessel: nichts geändert" file_lacks "api -X" "$FAKE_STATE/calls"
+  check "schluessel: kein Secret gesetzt" file_lacks "secret set" "$FAKE_STATE/calls"
+  teardown
+}
+
+test_key_setup_refuses_existing_key() {
+  key_setup
+  echo 100 >"$FAKE_STATE/keys"
+  run '' "$KEY_SCRIPT" setup org/pub org/pri
+  check "schluessel: setup mit vorhandenem Key bricht ab" exit_is 1
+  check "schluessel: setup mit vorhandenem Key ändert nichts" file_lacks "api -X" "$FAKE_STATE/calls"
+  teardown
+}
+
+test_key_rotate() {
+  key_setup
+  printf '100\n101\n' >"$FAKE_STATE/keys"
+  run '' "$KEY_SCRIPT" rotate org/pub org/pri
+  check "schluessel: rotate Erfolg" exit_is 0
+  check "schluessel: rotate löscht alten Key 100" grep -q 'api -X DELETE repos/org/pub/keys/100' "$FAKE_STATE/calls"
+  check "schluessel: rotate löscht alten Key 101" grep -q 'api -X DELETE repos/org/pub/keys/101' "$FAKE_STATE/calls"
+  check "schluessel: danach genau ein Key (der neue)" test "$(cat "$FAKE_STATE/keys")" = 4711
+  check "schluessel: rotate trägt den neuen Key vor dem Löschen ein" test "$(grep -n 'api -X POST repos/org/pub/keys' "$FAKE_STATE/calls" | cut -d: -f1)" -lt "$(grep -n 'keys/100' "$FAKE_STATE/calls" | cut -d: -f1)"
+  check "schluessel: kein lokaler Schlüssel übrig" test -z "$(ls -A "$TMPDIR")"
+  teardown
+  key_setup
+  run '' "$KEY_SCRIPT" rotate org/pub org/pri
+  check "schluessel: rotate ohne Key bricht ab" exit_is 1
+  teardown
+}
+
+test_key_secret_failure_cleans_up() {
+  key_setup
+  export FAKE_SECRET_SET_FAIL=1
+  run '' "$KEY_SCRIPT" setup org/pub org/pri
+  check "schluessel: Secret-Fehler bricht ab" exit_is 1
+  check "schluessel: Secret-Fehler entfernt neuen Key wieder" test ! -s "$FAKE_STATE/keys"
+  check "schluessel: Secret-Fehler lässt keine lokalen Dateien" test -z "$(ls -A "$TMPDIR")"
+  teardown
+}
+
+# --- Veröffentlichungs-Workflow: Schritt "Verify bundle" (P3-P7, Issue #79) ---
+# Der Schritt wird aus der Workflow-Vorlage geschnitten und gegen ein lokal erzeugtes Bare-Repo
+# mit guten und bösartigen Bundles ausgeführt.
+
+WORKFLOW_TEMPLATE="$SCRIPTS_DIR/../.github/showcase/publish-portfolio.yml"
+ASSEMBLE_SCRIPT="$SCRIPTS_DIR/../apps/n8n-portfolio/publish/assemble-release.mjs"
+BOT_NAME='github-actions[bot]'
+BOT_MAIL='41898282+github-actions[bot]@users.noreply.github.com'
+
+# Schneidet den run-Block des Schritts "Verify bundle" aus der Vorlage (Einrückung 10 entfernen).
+extract_verify_step() {
+  awk '
+    /^      - name: Verify bundle$/ { found = 1; next }
+    found && !inrun && /^        run: \|$/ { inrun = 1; next }
+    inrun && /^ *$/ { print ""; next }
+    inrun && /^          / { print substr($0, 11); next }
+    inrun { exit }
+  ' "$WORKFLOW_TEMPLATE"
+}
+
+# Neues "öffentliches" Repo ($REMOTE, mit Commit auf main oder leer) und frischer Klon ($WORK).
+publish_setup() {
+  REMOTE="$TMP/remote.git"
+  WORK="$TMP/work"
+  VERIFY="$TMP/verify.sh"
+  # Die Vorlage hat keinen Test-Haken: die feste GitHub-URL wird nur in dieser Kopie ersetzt.
+  extract_verify_step | sed "s|^\( *url=\)\"https://github.com/\$TARGET_REPO.git\"|\1\"$REMOTE\"|" >"$VERIFY"
+  grep -qF "url=\"$REMOTE\"" "$VERIFY" || { echo "FEHLER: URL in der Vorlage nicht gefunden" >&2; exit 1; }
+  "$REAL_GIT" init -q --bare -b main "$REMOTE"
+  if [ "${1:-}" != "empty" ]; then
+    "$REAL_GIT" clone -q "$REMOTE" "$TMP/seed" 2>/dev/null
+    echo old >"$TMP/seed/README.md"
+    g "$TMP/seed" add --all
+    g "$TMP/seed" commit -q -m "chore: seed"
+    g "$TMP/seed" push -q origin HEAD:main
+  fi
+  rm -rf "$WORK"
+  "$REAL_GIT" clone -q "$REMOTE" "$WORK" 2>/dev/null
+  g "$WORK" checkout -q -b cand
+}
+
+# bot_commit <Nachricht> [Autor-Name]: Commit in $WORK, Standard-Identität ist der Bot.
+bot_commit() {
+  local name="${2:-$BOT_NAME}"
+  GIT_AUTHOR_NAME="$name" GIT_AUTHOR_EMAIL="$BOT_MAIL" \
+    GIT_COMMITTER_NAME="$BOT_NAME" GIT_COMMITTER_EMAIL="$BOT_MAIL" \
+    "$REAL_GIT" -C "$WORK" -c commit.gpgsign=false commit -q "${@:3}" -m "$1"
+}
+
+make_bundle() {
+  g "$WORK" update-ref refs/heads/release-candidate HEAD
+  g "$WORK" bundle create "$TMP/release.bundle" refs/heads/release-candidate >/dev/null 2>&1
+}
+
+# run_verify <Version>: führt den Schritt in einem frischen Job-Ordner aus.
+run_verify() {
+  rm -rf "$TMP/job"
+  mkdir -p "$TMP/job/bundle"
+  cp "$TMP/release.bundle" "$TMP/job/bundle/release.bundle"
+  OUT="$(cd "$TMP/job" && VERSION="$1" TARGET_REPO=org/repo bash "$VERIFY" 2>&1)"
+  CODE=$?
+}
+
+# Gültiger Release-Inhalt wie ihn assemble-release.mjs liefert.
+good_files() {
+  echo '# showcase' >"$WORK/README.md"
+  echo MIT >"$WORK/LICENSE"
+  mkdir -p "$WORK/workflows/a-b"
+  echo '{}' >"$WORK/workflows/a-b/workflow.json"
+  g "$WORK" add --all
+}
+
+has_tag() { "$REAL_GIT" -C "$TMP/job/verify.git" tag --list "$1" | grep -qx "$1"; }
+
+# bad_case <Name> <erwartete Meldung>: gemeinsame Prüfungen für abgelehnte Bundles.
+bad_case() {
+  run_verify 1.0.0
+  check "verify: $1 wird abgelehnt" exit_is 1
+  [ -z "${2:-}" ] || check "verify: $1 Meldung" contains "$2"
+  check "verify: $1 setzt keinen Tag" test ! -d "$TMP/job/verify.git/refs/tags/v1.0.0"
+}
+
+test_verify_step_extracted() {
+  setup
+  check "verify: Schritt gefunden" test "$(extract_verify_step | wc -l)" -gt 30
+  teardown
+}
+
+test_verify_good_bundle_on_main() {
+  setup
+  publish_setup
+  mkdir "$TMP/artifact"
+  echo '# showcase' >"$TMP/artifact/README.md"
+  node "$ASSEMBLE_SCRIPT" --artifact "$TMP/artifact" --repo "$WORK" --version 1.2.3 --bundle "$TMP/release.bundle" >/dev/null 2>&1
+  run_verify 1.2.3
+  check "verify: gutes Bundle (vom echten Skript) wird akzeptiert" exit_is 0
+  check "verify: Tag wird im Push-Job gesetzt" has_tag v1.2.3
+  teardown
+}
+
+test_verify_good_first_release() {
+  setup
+  publish_setup empty
+  good_files
+  bot_commit "release: v1.0.0"
+  make_bundle
+  run_verify 1.0.0
+  check "verify: erster Release ohne Eltern in leerem Repo" exit_is 0
+  check "verify: erster Release setzt Tag" has_tag v1.0.0
+  teardown
+}
+
+test_verify_rejects_extra_commit() {
+  setup; publish_setup; good_files; bot_commit "release: v1.0.0"
+  echo more >>"$WORK/README.md"; g "$WORK" add --all; bot_commit "release: v1.0.0"
+  make_bundle
+  bad_case "zwei Commits" "exactly one commit on top of main"
+  teardown
+}
+
+test_verify_rejects_foreign_parent() {
+  setup; publish_setup
+  g "$WORK" commit -q --allow-empty -m "chore: unpublished"
+  good_files; bot_commit "release: v1.0.0"; make_bundle
+  bad_case "fremder Elternteil" "exactly one commit on top of main"
+  teardown
+}
+
+test_verify_rejects_root_commit_when_main_exists() {
+  setup; publish_setup
+  g "$WORK" checkout -q --orphan fresh
+  good_files; bot_commit "release: v1.0.0"; make_bundle
+  bad_case "Wurzel-Commit bei vorhandenem main" "exactly one commit on top of main"
+  teardown
+}
+
+test_verify_rejects_workflow_file() {
+  setup; publish_setup; good_files
+  mkdir -p "$WORK/.github/workflows"
+  echo 'on: push' >"$WORK/.github/workflows/x.yml"
+  g "$WORK" add --all; bot_commit "release: v1.0.0"; make_bundle
+  bad_case ".github/workflows" "showcase file set"
+  teardown
+}
+
+test_verify_rejects_symlink() {
+  local blob
+  setup; publish_setup; good_files
+  blob=$(printf '/etc/passwd' | g "$WORK" hash-object -w --stdin)
+  g "$WORK" update-index --add --cacheinfo "120000,$blob,link.md"
+  bot_commit "release: v1.0.0"; make_bundle
+  bad_case "Symlink" "only regular files"
+  teardown
+}
+
+test_verify_rejects_executable() {
+  setup; publish_setup; good_files
+  g "$WORK" update-index --chmod=+x LICENSE
+  bot_commit "release: v1.0.0"; make_bundle
+  bad_case "ausführbare Datei" "only regular files"
+  teardown
+}
+
+test_verify_rejects_wrong_author() {
+  setup; publish_setup; good_files
+  bot_commit "release: v1.0.0" "Marc"; make_bundle
+  bad_case "falscher Autor" "must be the bot"
+  teardown
+}
+
+test_verify_rejects_wrong_message() {
+  setup; publish_setup; good_files
+  bot_commit "release: v1.0.0
+
+Source: abc"; make_bundle
+  bad_case "Nachricht mit Zusatz" "commit message must be exactly"
+  teardown
+}
+
+test_verify_rejects_submodule() {
+  local sha
+  setup; publish_setup; good_files
+  sha=$(g "$WORK" rev-parse HEAD)
+  g "$WORK" update-index --add --cacheinfo "160000,$sha,sub"
+  bot_commit "release: v1.0.0"; make_bundle
+  bad_case "Submodul-Eintrag" "only regular files"
+  teardown
+}
+
+test_verify_rejects_gpgsig_header() {
+  local tree parent commit
+  setup; publish_setup; good_files
+  tree=$(g "$WORK" write-tree)
+  parent=$(g "$WORK" rev-parse HEAD)
+  commit=$(printf 'tree %s\nparent %s\nauthor %s <%s> 1700000000 +0000\ncommitter %s <%s> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n fake\n -----END PGP SIGNATURE-----\n\nrelease: v1.0.0\n' \
+    "$tree" "$parent" "$BOT_NAME" "$BOT_MAIL" "$BOT_NAME" "$BOT_MAIL" | g "$WORK" hash-object -t commit -w --stdin)
+  g "$WORK" update-ref refs/heads/release-candidate "$commit"
+  g "$WORK" bundle create "$TMP/release.bundle" refs/heads/release-candidate >/dev/null 2>&1
+  bad_case "Commit mit gpgsig-Header" "unexpected header lines"
+  teardown
+}
+
+test_verify_template_has_no_test_hook() {
+  check "verify: Vorlage ohne TARGET_URL" file_lacks "TARGET_URL" "$WORKFLOW_TEMPLATE"
+}
+
+test_verify_rejects_existing_tag() {
+  setup; publish_setup; good_files; bot_commit "release: v1.0.0"
+  g "$REMOTE" tag v1.0.0 main; make_bundle
+  bad_case "vorhandener Tag" "already exists"
+  teardown
+}
+
+test_verify_rejects_big_or_broken_bundle() {
+  setup; publish_setup; good_files; bot_commit "release: v1.0.0"; make_bundle
+  head -c 26214401 /dev/zero >"$TMP/release.bundle"
+  bad_case "Bundle über 25 MB" "larger than 25 MB"
+  echo garbage >"$TMP/release.bundle"
+  bad_case "kaputtes Bundle" ""
+  teardown
+}
+
+test_verify_rejects_bad_version() {
+  local version
+  setup; publish_setup; good_files; bot_commit "release: v1.0.0"; make_bundle
+  for version in "1.0" "1.0.0;id" "v1.0.0" "01.0.0"; do
+    run_verify "$version"
+    check "verify: Version '$version' wird abgelehnt" exit_is 1
+  done
+  teardown
 }
 
 # --- cleanup-worktrees.sh ---

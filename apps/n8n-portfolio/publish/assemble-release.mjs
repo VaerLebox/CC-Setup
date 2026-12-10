@@ -1,35 +1,41 @@
-// Assemble and commit one showcase release (issue #32, threat N-T7).
+// Assemble one showcase release as a git bundle (issue #79, threats N-T7, N-R1, N-I12, N-I14).
 //
-// Runs inside the showcase repo's `publish` job WITH a write token, started as plain
-// `node assemble-release.mjs ...` (no pnpm/npm). Therefore: a single file, only `node:` imports
-// (a test enforces this), and the build artifact is treated as data only.
+// Runs inside the private `portfolio-publisher` repo's `assemble` job WITHOUT any secret, started
+// as plain `node assemble-release.mjs ...` (no pnpm/npm). Therefore: a single file, only `node:`
+// imports (a test enforces this), and the build artifact is treated as data only.
+// The script never pushes and never tags; the `push` job re-checks the bundle and does both.
 //
-// Usage: node assemble-release.mjs --artifact <dir> --repo <dir> --version <X.Y.Z> --source-sha <sha>
+// Usage: node assemble-release.mjs --artifact <dir> --repo <clone-dir> --version <X.Y.Z> --bundle <file>
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32 } from 'node:zlib';
 
 const MAX_TOTAL_BYTES = 20 * 1024 * 1024;
-const ALLOWED_EXTENSIONS = new Set(['.html', '.css', '.svg', '.json', '.md']);
-const ALLOWED_BARE_NAMES = new Set(['LICENSE', '.nojekyll']);
 const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const SHA = /^[0-9a-f]{40}$/;
-const PROTECTED_TOP_LEVEL = new Set(['.git', '.github']);
+const BOT_NAME = 'github-actions[bot]';
+const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
 
-// Mirror of FORBIDDEN_MARKUP (src/build.ts) and CONTENT_SECURITY_POLICY (src/render-site.ts).
-// This script runs standalone (no imports), so the lists are duplicated.
-const FORBIDDEN_MARKUP = [
-  [/<script/i, 'script element'],
-  [/\son[a-z]+\s*=/i, 'event handler attribute'],
-  [/javascript:/i, 'javascript: URL'],
-  [/=\s*["']?\s*data:|url\(\s*["']?data:/i, 'data: URL'],
-  [/foreignobject/i, 'foreignObject'],
+// The showcase file set (ADR 0005, section 1). Same pattern as P6 in the `push` job.
+const SHOWCASE_PATH =
+  /^(README\.md|LICENSE|CHANGELOG\.md|workflows\/[a-z0-9-]+\/(workflow\.json|README\.md|screenshot\.png))$/;
+
+// Mirror of ALLOWED_PNG_CHUNKS (src/png.ts, ADR 0005 section 3). This script runs standalone
+// (no imports from the workshop), so the list is duplicated; a test keeps both in sync.
+export const ALLOWED_PNG_CHUNKS = [
+  'IHDR',
+  'PLTE',
+  'tRNS',
+  'gAMA',
+  'cHRM',
+  'sRGB',
+  'pHYs',
+  'IDAT',
+  'IEND',
 ];
-const CSP_META =
-  `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; ` +
-  `style-src 'self'; base-uri 'none'; form-action 'none'">`;
+const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 
 export class ReleaseError extends Error {}
 
@@ -37,8 +43,31 @@ function fail(message) {
   throw new ReleaseError(message);
 }
 
-function isAllowedName(name) {
-  return ALLOWED_BARE_NAMES.has(name) || ALLOWED_EXTENSIONS.has(path.extname(name));
+/** Strict chunk walk: only allowed chunk types, valid checksums, IEND last, nothing after it. */
+export function checkPng(bytes, rel) {
+  if (bytes.length < 8 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    fail(`not a PNG file: ${rel}`);
+  }
+  let offset = 8;
+  let sawEnd = false;
+  let first = true;
+  while (offset < bytes.length) {
+    if (sawEnd) fail(`PNG has data after IEND: ${rel}`);
+    if (offset + 12 > bytes.length) fail(`PNG is truncated: ${rel}`);
+    const length = bytes.readUInt32BE(offset);
+    const end = offset + 12 + length;
+    if (end > bytes.length) fail(`PNG is truncated: ${rel}`);
+    const type = bytes.toString('latin1', offset + 4, offset + 8);
+    if (!ALLOWED_PNG_CHUNKS.includes(type)) fail(`PNG chunk not allowed (${type}): ${rel}`);
+    if (first && type !== 'IHDR') fail(`PNG does not start with IHDR: ${rel}`);
+    first = false;
+    if (crc32(bytes.subarray(offset + 4, end - 4)) !== bytes.readUInt32BE(end - 4)) {
+      fail(`PNG has a bad checksum: ${rel}`);
+    }
+    sawEnd = type === 'IEND';
+    offset = end;
+  }
+  if (!sawEnd) fail(`PNG has no IEND: ${rel}`);
 }
 
 /** Walks the artifact; returns the relative file paths or throws on the first violation. */
@@ -46,15 +75,14 @@ export function collectArtifactFiles(artifactDir) {
   const files = [];
   let total = 0;
   const walk = (relative) => {
-    const absolute = path.join(artifactDir, relative);
-    for (const entry of fs.readdirSync(absolute)) {
+    for (const entry of fs.readdirSync(path.join(artifactDir, relative))) {
       const rel = path.posix.join(relative.split(path.sep).join('/'), entry);
       const segments = rel.split('/');
       if (segments.includes('..') || segments.some((s) => !SAFE_SEGMENT.test(s))) {
         fail(`artifact path not allowed: ${rel}`);
       }
-      if (segments.some((s) => PROTECTED_TOP_LEVEL.has(s.toLowerCase()))) {
-        fail(`artifact must not contain .git or .github: ${rel}`);
+      if (segments.some((s) => s.startsWith('.'))) {
+        fail(`artifact must not contain dot-prefixed paths (.git, .github): ${rel}`);
       }
       const stat = fs.lstatSync(path.join(artifactDir, rel));
       if (stat.isSymbolicLink()) fail(`artifact contains a symlink: ${rel}`);
@@ -63,83 +91,58 @@ export function collectArtifactFiles(artifactDir) {
         continue;
       }
       if (!stat.isFile()) fail(`artifact contains a non-regular file: ${rel}`);
-      if (!isAllowedName(entry)) fail(`artifact file type not allowed: ${rel}`);
+      if (!SHOWCASE_PATH.test(rel)) fail(`artifact file not in the showcase file set: ${rel}`);
       total += stat.size;
       if (total > MAX_TOTAL_BYTES) fail('artifact is larger than 20 MB');
-      if (/\.(html|svg)$/.test(entry)) {
-        const content = fs.readFileSync(path.join(artifactDir, rel), 'utf8');
-        for (const [pattern, label] of FORBIDDEN_MARKUP) {
-          if (pattern.test(content)) fail(`artifact contains ${label}: ${rel}`);
-        }
-        if (entry.endsWith('.html') && !content.includes(CSP_META)) {
-          fail(`artifact page lacks the Content-Security-Policy line: ${rel}`);
-        }
-      }
+      if (rel.endsWith('.png')) checkPng(fs.readFileSync(path.join(artifactDir, rel)), rel);
       files.push(rel);
     }
   };
   walk('');
-  if (!files.includes('index.html')) fail('artifact has no index.html');
+  if (!files.includes('README.md')) fail('artifact has no README.md');
   return files;
 }
 
 function git(repoDir, args) {
-  return execFileSync('git', ['-c', 'core.hooksPath=', '-c', 'commit.gpgsign=false', ...args], {
-    cwd: repoDir,
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  return execFileSync(
+    'git',
+    ['-c', 'core.hooksPath=', '-c', 'commit.gpgsign=false', '-c', 'core.fileMode=false', ...args],
+    { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  );
 }
 
 function clearWorkingTree(repoDir) {
   for (const entry of fs.readdirSync(repoDir)) {
-    if (!PROTECTED_TOP_LEVEL.has(entry)) {
+    if (entry !== '.git') {
       fs.rmSync(path.join(repoDir, entry), { recursive: true, force: true });
     }
   }
 }
 
 /**
- * Replaces the repo content (except .git/ and .github/) with the artifact, creates exactly one
- * commit `release: v<version>`, tags `v<version>` and pushes branch and tag without force.
+ * Replaces the content of the (anonymous) clone with the artifact, creates exactly one commit
+ * `release: v<version>` as the bot and writes a git bundle with the branch `release-candidate`.
  */
-export function assembleRelease({ artifactDir, repoDir, version, sourceSha }) {
+export function assembleRelease({ artifactDir, repoDir, version, bundlePath }) {
   if (!SEMVER.test(version)) fail(`version is not X.Y.Z: ${version}`);
-  if (!SHA.test(sourceSha)) fail('source SHA must be 40 lowercase hex characters');
   const tag = `v${version}`;
   const files = collectArtifactFiles(artifactDir);
 
-  if (git(repoDir, ['ls-remote', '--tags', 'origin', `refs/tags/${tag}`]).trim() !== '') {
-    fail(`tag ${tag} already exists on the remote`);
-  }
   if (git(repoDir, ['tag', '--list', tag]).trim() !== '') fail(`tag ${tag} already exists`);
 
   clearWorkingTree(repoDir);
   for (const rel of files) {
     const target = path.join(repoDir, rel);
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.copyFileSync(path.join(artifactDir, rel), target);
+    fs.writeFileSync(target, fs.readFileSync(path.join(artifactDir, rel)));
   }
 
-  const identity = [
-    '-c',
-    'user.name=github-actions[bot]',
-    '-c',
-    'user.email=41898282+github-actions[bot]@users.noreply.github.com',
-  ];
+  const identity = ['-c', `user.name=${BOT_NAME}`, '-c', `user.email=${BOT_EMAIL}`];
   git(repoDir, ['add', '--all']);
-  git(repoDir, [
-    ...identity,
-    'commit',
-    '--allow-empty',
-    '--no-verify',
-    '-m',
-    `release: ${tag}`,
-    '-m',
-    `Source: CC-Setup commit ${sourceSha}`,
-  ]);
-  git(repoDir, [...identity, 'tag', '-a', tag, '-m', `release: ${tag}`]);
-  git(repoDir, ['push', '--atomic', 'origin', 'HEAD:refs/heads/main', `refs/tags/${tag}`]);
+  git(repoDir, [...identity, 'commit', '--no-verify', '-m', `release: ${tag}`]);
+  git(repoDir, ['update-ref', 'refs/heads/release-candidate', 'HEAD']);
+  fs.mkdirSync(path.dirname(bundlePath), { recursive: true });
+  git(repoDir, ['bundle', 'create', bundlePath, 'refs/heads/release-candidate']);
 }
 
 function parseArgs(argv) {
@@ -149,24 +152,24 @@ function parseArgs(argv) {
     if (!key?.startsWith('--') || argv[i + 1] === undefined) fail(`bad arguments near: ${key}`);
     values[key.slice(2)] = argv[i + 1];
   }
-  for (const name of ['artifact', 'repo', 'version', 'source-sha']) {
+  for (const name of ['artifact', 'repo', 'version', 'bundle']) {
     if (!values[name]) fail(`missing --${name}`);
   }
   return {
     artifactDir: path.resolve(values.artifact),
     repoDir: path.resolve(values.repo),
     version: values.version,
-    sourceSha: values['source-sha'],
+    bundlePath: path.resolve(values.bundle),
   };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     assembleRelease(parseArgs(process.argv.slice(2)));
-    process.stdout.write('release committed and pushed\n');
+    process.stdout.write('release commit assembled and bundled\n');
   } catch (error) {
     const message = error instanceof Error ? error.message : 'unexpected error';
-    process.stderr.write(`publish aborted: ${message}\n`);
+    process.stderr.write(`assemble aborted: ${message}\n`);
     process.exitCode = 1;
   }
 }

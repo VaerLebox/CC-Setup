@@ -36,6 +36,9 @@ jobs:
         run: pnpm run format:check
       - name: Hook-Tests
         run: pnpm run test:hooks
+      - name: Skript-Tests (Bundle-Prüfung, Schlüssel-Skript, Rulesets)
+        if: runner.os == 'Linux'
+        run: pnpm run test:scripts
       - name: Lint, Typen, Tests mit Abdeckung, Build
         run: pnpm exec turbo run lint typecheck test:coverage build
 

@@ -232,21 +232,26 @@ Der Schutz liegt jetzt auf dem Server (Bot ohne Rechte). Der Guard ergänzt:
 
 ### 8. Weg ins Schaufenster
 
+> **Geändert durch ADR 0005, Abschnitt 6 (E5 = Variante B, Marc, 2026-12-10, umgesetzt in #79).**
+> Die frühere Fassung („Pull statt Push“, Workflow im Schaufenster-Repo, `GITHUB_TOKEN`, kein
+> Deploy-Key) gilt nicht mehr. Stand jetzt:
+
 - Der Bot hat **keinen** Zugang zur Schaufenster-Org (ein zweiter Token wäre nötig, und Agenten
   könnten dann öffentlich sichtbar Branches, Tags oder Releases anlegen).
-- **Pull statt Push (Standard):** Der Veröffentlichungs-Workflow liegt **im Schaufenster-Repo**
-  (`workflow_dispatch`). Er checkt das öffentliche CC-Setup am Release-Tag aus, baut, prüft und
-  committet mit dem eigenen `GITHUB_TOKEN` des Schaufensters (`contents: write`). Starten kann
-  ihn nur, wer Schreibrecht im Schaufenster hat, also nur Marc. Details in ADR 0004,
-  Abschnitt 10.
-- Dadurch entfallen Deploy-Key, Environment `showcase-release` und jedes Geheimnis für das
-  Schaufenster in CC-Setup. In CC-Setup liegt also nichts, was ein Bot-Branch mit geändertem
-  Workflow abgreifen könnte.
-- Das Schaufenster-Ruleset erlaubt Änderungen an `main` und Tags `v*` nur GitHub Actions
-  (`actor_type: Integration`, `actor_id: 15368`) und Marc (`User`).
-- Nachteil: Das Schaufenster enthält eine Workflow-Datei (`.github/workflows/`), ist also nicht
-  mehr „nur Doku“. Marc hat das bewusst so gewählt (E4 in ADR 0004), es ist umkehrbar; der Weg
-  mit Deploy-Key steht dort als Alternative.
+- Der Veröffentlichungs-Workflow liegt in einem **privaten** Repo `portfolio-publisher` der
+  Schaufenster-Org (nur Marc hat Zugriff). Er checkt das öffentliche CC-Setup am Release-Tag aus,
+  baut und prüft, macht einen Release-Commit und übergibt ihn als Git-Bundle an einen Push-Job,
+  der **keinen** CC-Setup-Code ausführt. Starten kann ihn nur Marc.
+- Geschrieben wird mit einem **Deploy-Key mit Schreibrecht nur für das öffentliche Schaufenster-
+  Repo**, als Secret im privaten Repo; Anlegen und Austauschen per
+  `scripts/schaufenster-schluessel.sh`. Er wird nur im letzten Schritt des Push-Jobs gelesen.
+- Das öffentliche Repo enthält keine `.github/`, Actions sind dort abgeschaltet.
+- Das Schaufenster-Ruleset erlaubt Änderungen an `main` und Tags `v*` nur dem Deploy-Key
+  (`actor_type: DeployKey`) und Marc (`User`); Löschen und Force-Push sind für alle gesperrt
+  (eigene Rulesets ohne Bypass). Der frühere Eintrag für GitHub Actions
+  (`Integration 15368`) entfällt.
+- Nachteil: ein zweites Repo und ein dauerhafter Schlüssel statt eines kurzlebigen Tokens; die
+  Wirkung ist auf ein Repo ohne Geheimnisse begrenzt (Bedrohungsmodell N-E6, P1–P10).
 
 ### 9. Kosten
 

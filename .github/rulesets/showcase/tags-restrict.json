@@ -1,12 +1,12 @@
 {
-  "name": "Tags v* nur Actions und Marc",
+  "name": "Tags v* nur Deploy-Key und Marc",
   "target": "tag",
   "enforcement": "active",
   "conditions": {
     "ref_name": { "include": ["refs/tags/v*"], "exclude": [] }
   },
   "bypass_actors": [
-    { "actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always" },
+    { "actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always" },
     { "actor_id": 346895982, "actor_type": "User", "bypass_mode": "always" }
   ],
   "rules": [{ "type": "creation" }]
