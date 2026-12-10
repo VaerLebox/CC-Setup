@@ -14,7 +14,8 @@ const PLAIN_ID_KEYS: ReadonlySet<string> = new Set([
 ]);
 /** Vom Resource Locator zwischengespeicherte Titel und URLs der Ressource. */
 const CACHED_KEYS = ['cachedResultName', 'cachedResultUrl'] as const;
-const GOOGLE_URL = /^\s*https?:\/\/|docs\.google\.com|drive\.google\.com/i;
+/** Absichtlich Alternation in einer Gruppe: URL-Schema nur am Anfang, Google-Domains überall (blockt im Zweifel). */
+const GOOGLE_URL = /(?:^\s*https?:\/\/)|(?:docs\.google\.com)|(?:drive\.google\.com)/i;
 const SAFE_PATH_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function isGoogleNode(type: string): boolean {

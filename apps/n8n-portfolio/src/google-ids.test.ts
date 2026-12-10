@@ -78,6 +78,16 @@ describe('Google ID replacement in pull', () => {
     expect(name.result.replacements).toEqual([]);
   });
 
+  it('blocks a Google domain mid-string but keeps a plain tab name (alternation edge case)', () => {
+    for (const value of ['see docs.google.com/x', 'x drive.google.com', '  https://example.com']) {
+      const r = sanitizedParameters(SHEETS, { sheetName: { __rl: true, value, mode: 'name' } });
+      expect(r.params?.sheetName).toEqual({ __rl: true, value: 'YOUR_SHEET_ID', mode: 'id' });
+    }
+    const plain = sanitizedParameters(SHEETS, {
+      sheetName: { __rl: true, value: 'notes about https://x', mode: 'name' },
+    });
+    expect(plain.result.replacements).toEqual([]);
+  });
   it('leaves placeholders, expressions and non-Google nodes untouched', () => {
     const own = {
       documentId: { __rl: true, value: 'YOUR_SHEET_ID', mode: 'id' },
