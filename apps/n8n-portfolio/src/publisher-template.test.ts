@@ -145,8 +145,13 @@ describe('portfolio-publisher workflow template', () => {
         fs.copyFileSync(path.join(repoRoot, file), path.join(tmp, file));
       }
       expect(fs.existsSync(path.join(tmp, 'packages', 'shared', 'dist'))).toBe(false);
+      // On Windows the temp dir can be on another drive than the repo, where pnpm would pick an
+      // empty default store and fail offline. Point the copy at the repo's store explicitly.
+      const storeDir = execSync('pnpm store path', { cwd: repoRoot }).toString().trim();
       for (const command of commands) {
-        const offline = command.startsWith('pnpm install') ? `${command} --offline` : command;
+        const offline = command.startsWith('pnpm install')
+          ? `${command} --offline --store-dir "${storeDir}"`
+          : command;
         execSync(offline, { cwd: tmp, stdio: 'pipe' });
       }
       expect(fs.existsSync(path.join(tmp, 'apps', 'n8n-portfolio', 'dist', 'showcase'))).toBe(true);
