@@ -91,6 +91,13 @@ jobs:
         working-directory: source
         run: pnpm install --frozen-lockfile
 
+      # Ein sauberer Checkout hat kein dist/ von @cc-setup/shared. Die Skripte check/build/pull/
+      # screenshot bauen bewusst nur das eigene Paket (tsc); die Abhängigkeiten baut dieser Schritt
+      # ("^..." = alle Abhängigkeiten, ohne das Paket selbst). Entscheidung: Issue #99.
+      - name: Build workspace dependencies
+        working-directory: source
+        run: pnpm --filter "@cc-setup/n8n-portfolio^..." run build
+
       - name: Check workshop content
         working-directory: source
         run: pnpm --filter @cc-setup/n8n-portfolio run check

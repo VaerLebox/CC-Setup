@@ -1,4 +1,6 @@
+import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -123,4 +125,38 @@ describe('portfolio-publisher workflow template', () => {
     expect(template).toContain('ref: ${{ needs.build.outputs.source_sha }}');
     expect(jobBody('push').join('\n')).toContain('needs: assemble');
   });
+
+  // Issue #99: a clean checkout has no dist/ of @cc-setup/shared. Run the build job's own pnpm
+  // commands (taken from the template) in a copy of the tracked files without any dist folder.
+  it('passes the build job pnpm commands in a clean checkout (issue #99)', () => {
+    const commands = withoutComments(jobBody('build'))
+      .filter((line) => /^\s+run: pnpm /.test(line))
+      .map((line) => line.replace(/^\s+run: /, ''));
+    expect(commands[0]).toContain('pnpm install');
+    const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'portfolio-clean-'));
+    try {
+      const files = execFileSync('git', ['ls-files', '-z'], { cwd: repoRoot })
+        .toString()
+        .split('\0')
+        .filter((file) => file !== '' && fs.existsSync(path.join(repoRoot, file)));
+      for (const file of files) {
+        fs.mkdirSync(path.dirname(path.join(tmp, file)), { recursive: true });
+        fs.copyFileSync(path.join(repoRoot, file), path.join(tmp, file));
+      }
+      expect(fs.existsSync(path.join(tmp, 'packages', 'shared', 'dist'))).toBe(false);
+      // On Windows the temp dir can be on another drive than the repo, where pnpm would pick an
+      // empty default store and fail offline. Point the copy at the repo's store explicitly.
+      const storeDir = execSync('pnpm store path', { cwd: repoRoot }).toString().trim();
+      for (const command of commands) {
+        const offline = command.startsWith('pnpm install')
+          ? `${command} --offline --store-dir "${storeDir}"`
+          : command;
+        execSync(offline, { cwd: tmp, stdio: 'pipe' });
+      }
+      expect(fs.existsSync(path.join(tmp, 'apps', 'n8n-portfolio', 'dist', 'showcase'))).toBe(true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 300_000);
 });
