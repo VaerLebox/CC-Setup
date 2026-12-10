@@ -25,7 +25,7 @@ describe('parseAgentFrontmatter with real agent files', () => {
   });
 });
 
-describe('agent efficiency rules (#101-#105)', () => {
+describe('agent rules and issue templates', () => {
   const read = (file: string): string => readFileSync(join(AGENT_DIR, file), 'utf8');
 
   it.each(['backend', 'frontend', 'mobile', 'n8n', 'devops', 'test-engineer'])(
@@ -45,10 +45,37 @@ describe('agent efficiency rules (#101-#105)', () => {
     expect(text).toContain('nicht ausgeführt');
   });
 
+  it.each(['moderator', 'architect'])('%s points to the task issue template', (name) => {
+    const text = read(`${name}.md`);
+    expect(text).toContain('.github/ISSUE_TEMPLATE/task.yml');
+    expect(text).toContain('Überschriften');
+  });
+
   it('moderator requires old..new SHAs and worktree cleanup', () => {
     const text = read('moderator.md');
     expect(text).toContain('<alte-sha>..<neue-sha>');
     expect(text).toContain('git worktree prune');
+  });
+});
+
+describe('issue templates', () => {
+  const template = (file: string): string =>
+    readFileSync(join(AGENT_DIR, '../../.github/ISSUE_TEMPLATE', file), 'utf8');
+
+  it.each([
+    ['task.yml', ['goal', 'acceptance', 'edge-cases', 'windows', 'security']],
+    ['release.yml', ['release']],
+  ])('%s has the required field ids', (file, ids) => {
+    const text = template(file);
+    expect(text).toMatch(/^name: \S/m);
+    expect(text).toMatch(/^body:\n {2}- type: /m);
+    expect(text).not.toContain('\t');
+    for (const id of ids) expect(text).toMatch(new RegExp(`^ {4}id: ${id}$`, 'm'));
+  });
+
+  it('keeps the release checklist out of the task template', () => {
+    expect(template('task.yml')).not.toContain('Dry-Run');
+    expect(template('release.yml')).toContain('Dry-Run');
   });
 });
 

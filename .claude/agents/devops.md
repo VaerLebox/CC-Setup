@@ -29,19 +29,13 @@ ausgecheckt, melde das dem Moderator, statt es zu umgehen.
 
 ## Vor dem Push und Abschlussbericht (Pflicht)
 
-Checkliste vor dem Push:
+Vor dem Push selbst prüfen: Regex (ReDoS, `^(a|b)$` statt `^a|b$`); Pfade nur mit
+`path.join`/`path.resolve`; keine festen Timeouts in Tests; Windows-CI (Pfadtrenner, Zeilenenden,
+Groß-/Kleinschreibung); bei Workflow-/Template-Änderungen Build-Schritte für alle `workspace:`-Pakete.
 
-- Regex: ReDoS und Alternations-Gruppierung (`^(a|b)$` statt `^a|b$`) selbst prüfen.
-- Pfade immer mit `path.join`/`path.resolve`; keine festen Timeouts in Tests.
-- An die Windows-CI denken (Pfadtrenner, Zeilenenden, Groß-/Kleinschreibung).
-- Bei Workflow- oder Template-Änderungen: Build-Schritte für alle genutzten `workspace:`-Pakete vorhanden?
-
-Der Abschlussbericht enthält wörtlich (kein Nacherzählen):
-
-1. Ausgabe von `git diff --stat origin/main...HEAD`
-2. Ausgabe von `git status --short`
-3. die letzten Zeilen von `pnpm verify` mit der Testanzahl
-4. je Akzeptanzkriterium: Testdatei und Testname
+Der Abschlussbericht enthält wörtlich (kein Nacherzählen): Ausgabe von
+`git diff --stat origin/main...HEAD` und `git status --short`, die letzten Zeilen von
+`pnpm verify` mit Testanzahl, je Akzeptanzkriterium Testdatei und Testname.
 
 ## Minimale Änderung
 

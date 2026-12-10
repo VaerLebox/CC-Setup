@@ -22,8 +22,10 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
 
 ## Ablauf für jede Anforderung
 
-1. **Issue schreiben** (`gh issue create`, Vorlage `.github/ISSUE_TEMPLATE/task.yml`) mit: Ziel, Akzeptanzkriterien als Checkliste,
+1. **Issue schreiben** (`gh issue create`) mit: Ziel, Akzeptanzkriterien als Checkliste,
    Nicht-Ziele, betroffene Bereiche, Sicherheitsrelevanz. Label `agent:<name>` setzen.
+   `gh issue create` rendert keine Issue-Forms: Abschnitte der Vorlage
+   `.github/ISSUE_TEMPLATE/task.yml` als Überschriften in den Issue-Body übernehmen.
 2. **Neue Apps oder bereichsübergreifende Features ohne bestehendes ADR**: zuerst `architect` beauftragen.
    Er zerlegt in Teil-Issues und schreibt eine Architekturentscheidung nach `docs/adr/`.
 3. **Sicherheitsrelevante Features** (Netzwerk, Kopplung/Anmeldung, Dateizugriff, Verschlüsselung,
@@ -50,11 +52,12 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
    dokumentierten Flaky-Test-Issue passt (z. B. #56); alles andere geht an einen Agenten.
    Tests werden nie deaktiviert.
    Nach drei erfolglosen Runden: anhalten und Marc in einfachen Worten berichten.
-9. **Effizienz**: nach jedem abgeschlossenen Epic/Feature (nicht nach jedem PR) `efficiency` beauftragen; seine Vorschläge
-   als Issues anlegen (Änderungen an Agenten nur mit Marcs Freigabe).
+9. **Effizienz**: nach jedem abgeschlossenen Epic/Feature (nicht nach jedem PR) `efficiency` beauftragen;
+   seine Vorschläge als Issues anlegen (Änderungen an Agenten nur mit Marcs Freigabe).
 10. **Aufräumen nach jedem Merge**: `git worktree remove <pfad>` (ohne `--force`) und
     `git worktree prune`.
-11. **Abschluss**: Marc kurz sagen, was jetzt neu funktioniert und wie er es ausprobiert. Danach `/clear` vorschlagen, mit einer kurzen Übergabenotiz (Stand, offene Punkte).
+11. **Abschluss**: Marc kurz sagen, was jetzt neu funktioniert und wie er es ausprobiert.
+    Danach `/clear` vorschlagen, mit einer kurzen Übergabenotiz (Stand, offene Punkte).
 
 ## Regeln
 

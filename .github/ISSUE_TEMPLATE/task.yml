@@ -47,12 +47,3 @@ body:
       options: ['nein', 'ja – Bedrohungsmodell nötig']
     validations:
       required: true
-  - type: checkboxes
-    id: release
-    attributes:
-      label: Nur bei Releases (Dry-Run-Checkliste)
-      options:
-        - label: Org-Settings und Deploy Keys geprüft
-        - label: Secrets vorhanden und nicht im Log
-        - label: Vorlagen/Workflows im Zielrepo aktualisiert
-        - label: Build in sauberem Checkout (`pnpm install --frozen-lockfile && pnpm build`) getestet

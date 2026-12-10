@@ -1,0 +1,13 @@
+name: Release
+description: Release mit Dry-Run-Checkliste
+labels: [documentation]
+body:
+  - type: checkboxes
+    id: release
+    attributes:
+      label: Nur bei Releases (Dry-Run-Checkliste)
+      options:
+        - label: Org-Settings und Deploy Keys geprüft
+        - label: Secrets vorhanden und nicht im Log
+        - label: Vorlagen/Workflows im Zielrepo aktualisiert
+        - label: Build in sauberem Checkout (`pnpm install --frozen-lockfile && pnpm build`) getestet
