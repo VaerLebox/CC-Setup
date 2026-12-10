@@ -1,0 +1,6 @@
+{
+  "slug": "customer-message-classification",
+  "requiredCredentials": ["anthropicApi"],
+  "origin": "thesis",
+  "allowedValues": []
+}
