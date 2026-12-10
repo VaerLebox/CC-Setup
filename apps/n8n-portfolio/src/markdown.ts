@@ -43,7 +43,8 @@ const ALLOWED_ATTRIBUTES: ReadonlySet<string> = new Set([
  * Die Schlüsselwörter, die auf die Werkstatt oder Marcs Konto zeigen (N-I14). Der Name der
  * Werkstatt-Organisation fehlt noch, weil er nicht feststeht: siehe Issue #33.
  */
-const WORKSHOP_TERMS = /vaerlebox|cc[-_ ]?setup|github\.com|(?<![\w&])#\d{1,5}(?!\w)/gi;
+const WORKSHOP_TERMS =
+  /vaerlebox|(?<!hypo|syn|paren|anti|pros|epen)thesis|bachelorarbeit|masterarbeit|abschlussarbeit|cc[-_ ]?setup|github\.com|(?<![\w&])#\d{1,5}(?!\w)/gi;
 
 const MAX_TARGET_LENGTH = 2000;
 const MAX_LABEL_LENGTH = 500;
