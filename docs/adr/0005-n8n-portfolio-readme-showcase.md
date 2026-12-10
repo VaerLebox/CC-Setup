@@ -1,12 +1,12 @@
 # 0005 – n8n-Portfolio: Schaufenster als README-Repo statt Webseite
 
-- Status: angenommen (2026-12-10) für Abschnitte 1–5 und 7; **Abschnitt 6 (Veröffentlichung,
-  Entscheidung E5) wartet auf Marcs Bestätigung**
+- Status: angenommen (2026-12-10), alle Abschnitte; Entscheidung E5 (Abschnitt 6) = Variante B,
+  von Marc am 2026-12-10 getroffen
 - Datum: 2026-12-10
 - Issue: #33 (Teil von #24)
 - Ersetzt aus ADR 0004: §1 „Aufbau des Schaufensters“, §7 Darstellung, §8 Landing Page, §9
   Download-Format (teilweise), §10 Schritt 5 (Artefakt-Prüfung, Commit-Nachricht). Ändert ADR 0003
-  §8, falls Marc E5 annimmt. Alles andere aus ADR 0003/0004 gilt weiter (Werkstatt, MCP-Zugang,
+  §8 (Veröffentlichung über ein privates Repo, E5). Alles andere aus ADR 0003/0004 gilt weiter (Werkstatt, MCP-Zugang,
   API-Schlüssel, Netzwerk, Sanitizer, `check`, Tag-Ruleset, „Marc startet die Veröffentlichung“).
 
 ## Kurzfassung (für Marc)
@@ -24,12 +24,10 @@
   Bild-Header) werden beim Übernehmen automatisch entfernt und danach noch einmal geprüft. Was
   **auf** dem Bild zu sehen ist, kann kein Programm prüfen; dafür gibt es eine Checkliste für dich.
 - **Wegfall:** HTML-Seite, selbst gezeichnete Diagramme, GitHub Pages, Content-Security-Policy.
-- **Offene Frage an dich (E5):** Damit im öffentlichen Repo wirklich **nur** saubere
-  Release-Commits stehen und nichts auf dein Konto oder CC-Setup zeigt, empfehle ich, den
-  „Veröffentlichen“-Knopf in ein zweites, **privates** Repo derselben Org zu verschieben (Details
-  in Abschnitt 6). Mit dem bisherigen Weg (Knopf im öffentlichen Repo) bleiben dort sichtbar:
-  dein eigener Einrichtungs-Commit mit deinem Konto, die Workflow-Datei mit dem Namen von CC-Setup
-  und die öffentlichen Protokolle jedes Laufs.
+- **Veröffentlichen (E5, deine Entscheidung vom 2026-12-10: Variante B):** Der
+  „Veröffentlichen“-Knopf liegt in einem zweiten, **privaten** Repo derselben Org und schreibt mit
+  einem Deploy-Key ins öffentliche Repo (Details in Abschnitt 6). So stehen im öffentlichen Repo
+  nur saubere Release-Commits, und nichts zeigt auf dein Konto oder CC-Setup.
 
 ## Kontext
 
@@ -154,7 +152,7 @@ oder SVG-Dateien.
   `tIME`, `iCCP`, unbekannte Chunks) fällt weg. Ungültige Prüfsumme, Daten nach `IEND` oder
   fehlender Pflicht-Chunk → Abbruch. Keine neue Abhängigkeit (reines Node, Prüfsumme CRC-32 aus
   `node:zlib`).
-- **Prüfung** (`check`, CI und Veröffentlichungs-Sperre): dieselben Regeln noch einmal auf jeder
+- **Prüfung** (`check`, CI und `assemble`-Skript): dieselben Regeln noch einmal auf jeder
   `screenshot.png`; jeder nicht erlaubte Chunk ist ein Befund. So fällt auch ein von Hand
   kopiertes Bild auf.
 - **Was auf dem Bild steht**, prüft niemand automatisch (z. B. Benutzername in der Seitenleiste,
@@ -182,7 +180,7 @@ oder SVG-Dateien.
   `dist/showcase/` (Datei-Allowlist). Danach prüft es die Ausgabe noch einmal mit denselben Regeln
   (Markdown-, JSON-, PNG-Prüfung, Trennungsprüfung). Kein Rendern, kein Escaping mehr nötig.
 
-### 6. Veröffentlichen und Historie (E5, braucht Marcs Bestätigung)
+### 6. Veröffentlichen und Historie (E5 = Variante B, Marc, 2026-12-10)
 
 Ziel: öffentliche Historie = nur Commits `release: vX.Y.Z` von `github-actions[bot]`, nichts im
 öffentlichen Repo, das auf Marcs Konto oder CC-Setup zeigt.
@@ -194,7 +192,7 @@ Ziel: öffentliche Historie = nur Commits `release: vX.Y.Z` von `github-actions[
 jedes Laufs im Actions-Tab (Checkout von CC-Setup, Quell-Commit); (4) der Quell-Commit in der
 Commit-Nachricht. (2)–(4) lassen sich mildern, (1) nur durch einmaliges Umschreiben der Historie.
 
-**Empfehlung (Variante B): eigenes privates Veröffentlichungs-Repo in der Schaufenster-Org.**
+**Entscheidung (Variante B): eigenes privates Veröffentlichungs-Repo in der Schaufenster-Org.**
 
 - Neues **privates** Repo `portfolio-publisher` in `marc-schlueter-automation`. Nur Marc ist
   Mitglied; der Bot nicht. Dort liegt der Workflow „Publish portfolio“; Marc startet ihn wie
@@ -213,10 +211,15 @@ Commit-Nachricht. (2)–(4) lassen sich mildern, (1) nur durch einmaliges Umschr
      Allowlist; Größe), holt das öffentliche Repo **anonym** (öffentlich lesbar), macht genau einen
      Commit `release: vX.Y.Z` als `github-actions[bot]` und erzeugt daraus ein **Git-Bundle**
      (reine Daten) als Artefakt.
-  3. `push` (Secret, **kein** Code aus CC-Setup, wenige Zeilen Shell im privaten Repo): öffentliches
-     Repo frisch klonen, Bundle prüfen (`git bundle verify`), Release-Commit holen, prüfen, dass er
-     genau ein Kind des aktuellen `main` ist, Abbruch wenn Tag `vX.Y.Z` existiert, `main` und
-     Tag `vX.Y.Z` per Deploy-Key pushen (kein Force). Der Schlüssel liegt nur in diesem Schritt.
+  3. `push` (Secret, **kein** Code aus CC-Setup, wenige Zeilen Shell im privaten Repo). Es gelten
+     die Kriterien **P1–P10** aus dem Bedrohungsmodell (`docs/threat-models/n8n-portfolio.md`),
+     u. a.: das Bundle wird wie fremde Daten behandelt und **nie ausgecheckt** (öffentliches Repo
+     `--bare`/`--no-checkout` klonen, Bundle nur in eine Hilfs-Referenz holen; P3); genau ein neuer
+     Commit mit Eltern = aktueller `main`, beim **ersten Release ein Commit ohne Eltern** (P4);
+     Prüfung der **Dateiliste** per `git ls-tree` gegen eine feste Pfad-Allowlist, nur Modus
+     `100644` (P6); Abbruch, wenn Tag `vX.Y.Z` existiert; der Tag wird **im Push-Job** gesetzt,
+     nicht aus dem Bundle übernommen (P7); Push ohne Force (P8). Der Schlüssel liegt nur in diesem
+     Schritt (P2).
 - **Commit-Nachricht ohne Quell-Commit und ohne Repo-Namen.** Nachvollziehbarkeit (N-R1):
   Version `vX.Y.Z` ↔ unveränderlicher Tag `portfolio-vX.Y.Z` in CC-Setup; Quell-SHA steht im
   (privaten) Protokoll des Laufs.
@@ -228,15 +231,6 @@ Commit-Nachricht. (2)–(4) lassen sich mildern, (1) nur durch einmaliges Umschr
   Token hält). Kosten 0 €.
 - Nachteile: ein zweites Repo; ein **dauerhafter** Schlüssel statt eines Tokens, der nach dem Lauf
   verfällt. Wirkung begrenzt auf ein Repo ohne Geheimnisse; Ablauf zum Austauschen im Hilfsskript.
-
-**Variante A (bisheriger Weg, `GITHUB_TOKEN` im öffentlichen Repo) mit Milderung:**
-`SOURCE_REPO` als Repo-Variable statt im Dateitext, Quell-Commit nicht in der Commit-Nachricht,
-Protokolle nach jedem Lauf löschen. **Bleibt sichtbar:** Marcs Einrichtungs-Commit (eigenes
-Konto) und die Workflow-Datei; Protokolle bis zum Löschen. Erfüllt Marcs Trennungsziel daher nicht
-vollständig.
-
-**Bis Marc entscheidet**, werden nur die für beide Varianten gleichen Teile umgesetzt (Abschnitte
-1–5, Artefakt-Allowlist, Commit-Nachricht ohne Quell-Commit).
 
 ### 7. Restrisiken der Trennung
 
@@ -317,6 +311,11 @@ dupliziert die PNG-Chunk-Allowlist; ein Test vergleicht beide Listen.
   bedienen. Verworfen; entfernt wird beim Übernehmen, geprüft wird überall.
 - **GitHub-App statt Deploy-Key (Variante B):** kurzlebige Tokens, aber mehr Einrichtung für Marc
   (App anlegen, installieren, privaten Schlüssel hinterlegen). Zurückgestellt; umkehrbar.
+- **Variante A (bisheriger Weg, `GITHUB_TOKEN` im öffentlichen Repo) mit Milderung:**
+  `SOURCE_REPO` als Repo-Variable statt im Dateitext, Quell-Commit nicht in der Commit-Nachricht,
+  Protokolle nach jedem Lauf löschen. Sichtbar blieben trotzdem Marcs Einrichtungs-Commit (eigenes
+  Konto) und die Workflow-Datei, Protokolle bis zum Löschen. Erfüllt Marcs Trennungsziel nicht.
+  Verworfen (Marc, 2026-12-10).
 - **Variante A mit einmaligem Umschreiben der Historie:** Force-Push trotz Ruleset nötig,
   fehleranfällig, Protokolle bleiben öffentlich. Verworfen.
 
@@ -326,8 +325,8 @@ dupliziert die PNG-Chunk-Allowlist; ein Test vergleicht beide Listen.
   PNG-Prüfung und den Befehl `screenshot`. Keine neue Abhängigkeit.
 - Geschützte Dateien betroffen: `.github/showcase/` (Workflow-Vorlage), `.github/rulesets/showcase/`,
   `/apps/n8n-portfolio/publish/` (CODEOWNERS) → Marcs Freigabe.
-- `docs/einrichtung.md` §7 und `scripts/schaufenster-einstellungen.sh`: Pages entfällt; bei
-  Variante B zusätzlich privates Repo, Deploy-Key, Actions im öffentlichen Repo aus.
+- `docs/einrichtung.md` §7 und `scripts/schaufenster-einstellungen.sh`: Pages entfällt;
+  zusätzlich privates Repo, Deploy-Key, Actions im öffentlichen Repo aus.
 - #27 Teil C wird durch das neue Issue für Marc ersetzt.
 - #68 wird hinfällig (HTML-Sperrliste entfällt).
 - Bedrohungsmodell `docs/threat-models/n8n-portfolio.md` muss angepasst werden (Security-Agent),
@@ -336,21 +335,21 @@ dupliziert die PNG-Chunk-Allowlist; ein Test vergleicht beide Listen.
 
 ## Betroffene Zeilen im Bedrohungsmodell (Anpassung durch den Security-Agenten)
 
-| ID               | Änderung                                                                                                                                                                                                                              |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| N-I2             | Begleittexte sind jetzt README-Dateien und `CHANGELOG.md`; Prüfung umfasst alle `.md` und die Ausgabe von `build` (statt HTML).                                                                                                       |
-| N-I9             | Keine eigene Seite, keine CSP. Neu: Bilder nur relativ oder statische Badges (über GitHubs Bild-Proxy), Link-Allowlist.                                                                                                               |
-| N-E2             | XSS auf eigener Seite entfällt (GitHub rendert und bereinigt). Ersetzen durch „HTML-/Link-Allowlist in Markdown“ oder auf niedrig herabstufen.                                                                                        |
-| N-I10            | Teil „#31: kein Vorschau-Server“ entfällt (keine Seite mehr).                                                                                                                                                                         |
-| N-T7             | Artefakt-Allowlist `.md`/`.json`/`.png`/`LICENSE`, PNG-Chunk-Prüfung statt CSP-/HTML-Prüfung; bei Variante B: Commit-Skript ohne Schreibrecht, Push-Job ohne CC-Setup-Code, Git-Bundle als Übergabe.                                  |
-| N-E4             | Bei Variante B: Actions im öffentlichen Repo aus; Rechte und SHA-Pinning gelten für das private `portfolio-publisher`.                                                                                                                |
-| N-R1             | Quell-Commit nicht mehr in der öffentlichen Commit-Nachricht; Nachweis über Tag-Zuordnung und privates Protokoll.                                                                                                                     |
-| N-D1             | Neue Grenzen für Bilder (2 MB, Pixelmaße) und Markdown (100 KB).                                                                                                                                                                      |
-| Neu N-I12        | **Bild-Metadaten** (Text-Chunks, Zeitstempel, EXIF, Farbprofil-Namen) verraten Programm, Gerät, Zeit oder Namen → Chunk-Allowlist beim Übernehmen, Prüfung in `check`, Build und Publish-Sperre.                                      |
-| Neu N-I13        | **Sichtbarer Bildinhalt** (Benutzername/E-Mail in der Seitenleiste, andere Workflow-Namen, Firmennamen, Adressleiste, Taskleiste, Ausführungsdaten) → Checkliste für Marc, nur Arbeitsfläche, Bestätigung im Release-PR. Restrisiko.  |
-| Neu N-I14        | **Verknüpfung mit Marcs anderen GitHub-Inhalten** (Autor des Einrichtungs-Commits, Workflow-Datei, öffentliche Protokolle, Commit-Nachricht, Links in READMEs) → Trennungsprüfung in `check`, Abschnitt 6, Org-Mitgliedschaft privat. |
-| Neu (Variante B) | **Deploy-Key mit Schreibrecht** im privaten Repo: Diebstahl über Workflow-Änderung oder kompromittierte Action → Schlüssel nur im Push-Schritt, Actions per SHA, nur Marc hat Zugriff, Austausch per Hilfsskript.                     |
-| Restrisiken      | „Erzeugte Seite ansehen“ wird zu „README-Vorschau und Screenshots ansehen“; Satz zu „Pages abschalten“ im schlimmsten Fall wird zu „Release-Commit zurücknehmen / Repo privat stellen“.                                               |
+| ID          | Änderung                                                                                                                                                                                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| N-I2        | Begleittexte sind jetzt README-Dateien und `CHANGELOG.md`; Prüfung umfasst alle `.md` und die Ausgabe von `build` (statt HTML).                                                                                                       |
+| N-I9        | Keine eigene Seite, keine CSP. Neu: Bilder nur relativ oder statische Badges (über GitHubs Bild-Proxy), Link-Allowlist.                                                                                                               |
+| N-E2        | XSS auf eigener Seite entfällt (GitHub rendert und bereinigt). Ersetzen durch „HTML-/Link-Allowlist in Markdown“ oder auf niedrig herabstufen.                                                                                        |
+| N-I10       | Teil „#31: kein Vorschau-Server“ entfällt (keine Seite mehr).                                                                                                                                                                         |
+| N-T7        | Artefakt-Allowlist `.md`/`.json`/`.png`/`LICENSE`, PNG-Chunk-Prüfung statt CSP-/HTML-Prüfung; Commit-Skript ohne Schreibrecht, Push-Job ohne CC-Setup-Code, Git-Bundle als Übergabe.                                                  |
+| N-E4        | Actions im öffentlichen Repo aus; Rechte und SHA-Pinning gelten für das private `portfolio-publisher`.                                                                                                                                |
+| N-R1        | Quell-Commit nicht mehr in der öffentlichen Commit-Nachricht; Nachweis über Tag-Zuordnung und privates Protokoll.                                                                                                                     |
+| N-D1        | Neue Grenzen für Bilder (2 MB, Pixelmaße) und Markdown (100 KB).                                                                                                                                                                      |
+| Neu N-I12   | **Bild-Metadaten** (Text-Chunks, Zeitstempel, EXIF, Farbprofil-Namen) verraten Programm, Gerät, Zeit oder Namen → Chunk-Allowlist beim Übernehmen, Prüfung in `check`, Build und im `assemble`-Skript.                                |
+| Neu N-I13   | **Sichtbarer Bildinhalt** (Benutzername/E-Mail in der Seitenleiste, andere Workflow-Namen, Firmennamen, Adressleiste, Taskleiste, Ausführungsdaten) → Checkliste für Marc, nur Arbeitsfläche, Bestätigung im Release-PR. Restrisiko.  |
+| Neu N-I14   | **Verknüpfung mit Marcs anderen GitHub-Inhalten** (Autor des Einrichtungs-Commits, Workflow-Datei, öffentliche Protokolle, Commit-Nachricht, Links in READMEs) → Trennungsprüfung in `check`, Abschnitt 6, Org-Mitgliedschaft privat. |
+| Neu N-E6    | **Deploy-Key mit Schreibrecht** im privaten Repo: Diebstahl über Workflow-Änderung oder kompromittierte Action → Schlüssel nur im Push-Schritt, Actions per SHA, nur Marc hat Zugriff, Austausch per Hilfsskript.                     |
+| Restrisiken | „Erzeugte Seite ansehen“ wird zu „README-Vorschau und Screenshots ansehen“; Satz zu „Pages abschalten“ im schlimmsten Fall wird zu „Release-Commit zurücknehmen / Repo privat stellen“.                                               |
 
 Unverändert: N-S1–N-S4, N-T1–N-T6, N-T8, N-I1, N-I3–N-I8, N-I11, N-D2, N-D3, N-E1, N-E3, N-E5.
 
@@ -368,7 +367,7 @@ Reihenfolge (sicherheitsrelevant = Label `security`):
 6. #81 – Marcs manuelle Schritte (manual:marc) · Teil 1 Screenshots nach #76, Teil 2 Einrichtung
    nach #79 · sicherheitsrelevant
 7. #79 – Veröffentlichung umstellen (devops, geschützte Dateien) · sicherheitsrelevant · nach
-   #75, #77, #78; Teil 2 nach Marcs Antwort zu E5
+   #75, #77, #78 (E5 = Variante B entschieden)
 8. #33 – Release v1.0.0 über PR #70 (backend) · nach allen oben
 
 **PR #70** (`feat/33-release-v1`) wird **weiterverwendet, nicht geschlossen**: Er wird nach dem
