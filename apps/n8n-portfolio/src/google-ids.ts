@@ -25,6 +25,8 @@ const ID_LITERAL = /[A-Za-z0-9_-]{15,}/;
 /** Dynamische Verweise in Ausdrücken: `$json.x`, `$('Node').item.json.y`, `$node["A"].json`. */
 const DYNAMIC_REFERENCE =
   /\$[A-Za-z_]\w*(?:\((?:[^()]|\([^()]*\))*\))?(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\])*/g;
+/** Zeichenketten-Literale in Ausdrücken (linear: die Alternativen schließen sich aus). */
+const QUOTED_LITERAL = /(["'`])((?:\\[\s\S]|(?!\1)[^\\])*)\1/g;
 const SAFE_PATH_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function isGoogleNode(type: string): boolean {
@@ -36,9 +38,17 @@ function hasGoogleUrl(value: string): boolean {
   return GOOGLE_URL.test(value.replace(/^=\s*/, ''));
 }
 
+/** Enthält ein Ausdruck irgendwo ein Zeichenketten-Literal mit ID-Form oder Google-URL? */
+function hasCriticalLiteral(expression: string): boolean {
+  return [...expression.matchAll(QUOTED_LITERAL)].some(
+    (match) => ID_LITERAL.test(match[2] ?? '') || hasGoogleUrl(match[2] ?? ''),
+  );
+}
+
 /**
- * Platzhalter und leere Werte sind unkritisch. Ein Ausdruck (`=...`) nur, wenn nach Entfernen der
- * dynamischen Verweise kein ID-förmiges Literal übrig bleibt und er keine Google-URL enthält.
+ * Platzhalter und leere Werte sind unkritisch. Ein Ausdruck (`=...`) nur, wenn er kein ID-förmiges
+ * oder URL-artiges Literal enthält (auch nicht als Argument oder Index eines `$`-Verweises) und nach
+ * Entfernen der dynamischen Verweise kein ID-förmiger Text übrig bleibt.
  */
 function isHarmless(value: unknown): boolean {
   if (typeof value !== 'string') {
@@ -50,6 +60,7 @@ function isHarmless(value: unknown): boolean {
   return (
     value.startsWith('=') &&
     !hasGoogleUrl(value) &&
+    !hasCriticalLiteral(value) &&
     !ID_LITERAL.test(value.replace(DYNAMIC_REFERENCE, ''))
   );
 }
