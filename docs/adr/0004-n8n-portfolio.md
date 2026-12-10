@@ -1,6 +1,8 @@
 # 0004 – n8n-Portfolio: Werkstatt, Schaufenster und Veröffentlichung
 
-- Status: angenommen (2026-12-09), siehe „Entscheidungen von Marc (2026-12-09)“
+- Status: angenommen (2026-12-09), siehe „Entscheidungen von Marc (2026-12-09)“; Webseite,
+  Diagramme, Pages und Artefakt-Prüfung (§1 Schaufenster-Aufbau, §7, §8, §9, §10 Schritt 5)
+  ersetzt durch [ADR 0005](0005-n8n-portfolio-readme-showcase.md)
 - Datum: 2026-12-09
 - Issue: #24 (hängt von ADR 0003 / #23 ab)
 
