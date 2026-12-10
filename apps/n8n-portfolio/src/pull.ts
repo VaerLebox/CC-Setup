@@ -29,16 +29,21 @@ export interface PullResult {
   written: boolean;
 }
 
-/** Löscht Rohdateien (`*.json`), die älter als 30 Tage sind. */
+/** Löscht Rohdateien (`*.json`), die älter als 30 Tage sind. Gleichzeitig gelöschte Dateien sind kein Fehler. */
 export function pruneRawFiles(dir: string, now: Date): void {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) {
+      continue;
+    }
     const file = path.join(dir, entry.name);
-    if (
-      entry.isFile() &&
-      entry.name.endsWith('.json') &&
-      now.getTime() - fs.statSync(file).mtimeMs > RAW_MAX_AGE_MS
-    ) {
-      fs.unlinkSync(file);
+    try {
+      if (now.getTime() - fs.statSync(file).mtimeMs > RAW_MAX_AGE_MS) {
+        fs.unlinkSync(file);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        throw error;
+      }
     }
   }
 }

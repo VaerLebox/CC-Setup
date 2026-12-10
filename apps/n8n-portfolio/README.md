@@ -33,6 +33,8 @@ reinen Kern ohne Netzwerk und ohne Dateizugriff:
   5 MB, Fehlermeldungen ohne Schlüssel und ohne Antwortinhalt. Danach den Slug in
   `portfolio.json` eintragen.
 
+`pull` läuft unter Windows nicht nativ (Dateirechte `0600`/`0700` sind dort nicht verlässlich); bitte WSL oder Linux/macOS verwenden.
+
 Keine Laufzeit-Abhängigkeiten. Die Testdaten sind vollständig synthetisch.
 
 ## Ausnahmen (`allowedValues`)

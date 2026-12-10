@@ -306,6 +306,40 @@ describe('pruneRawFiles', () => {
   });
 });
 
+describe('pruneRawFiles – concurrent deletion', () => {
+  const setup = () => {
+    const dir = path.join(home, 'raw');
+    fs.mkdirSync(dir);
+    const current = new Date('2030-03-01T00:00:00Z');
+    const old = path.join(dir, 'old.json');
+    fs.writeFileSync(old, '{}');
+    const oldTime = new Date(current.getTime() - RAW_MAX_AGE_MS - 1000);
+    fs.utimesSync(old, oldTime, oldTime);
+    return { dir, current };
+  };
+  const errno = (code: string) => Object.assign(new Error(code), { code });
+
+  it('ignores a file that vanishes before it is deleted', () => {
+    const { dir, current } = setup();
+    vi.spyOn(fs, 'unlinkSync').mockImplementation(() => {
+      throw errno('ENOENT');
+    });
+    expect(() => {
+      pruneRawFiles(dir, current);
+    }).not.toThrow();
+  });
+
+  it('reports other errors', () => {
+    const { dir, current } = setup();
+    vi.spyOn(fs, 'unlinkSync').mockImplementation(() => {
+      throw errno('EACCES');
+    });
+    expect(() => {
+      pruneRawFiles(dir, current);
+    }).toThrow('EACCES');
+  });
+});
+
 describe.skipIf(SKIP_ON_WINDOWS)('runPull', () => {
   const run = async (args: string[], fetchImpl: typeof fetch) => {
     const lines: string[] = [];
