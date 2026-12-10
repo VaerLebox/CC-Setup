@@ -1,11 +1,16 @@
 # Bedrohungsmodell: n8n-Portfolio (Werkstatt, Export, Schaufenster)
 
-- Stand: 2026-12-09
-- Issue: #25 (Teil von #24)
+- Stand: 2026-12-10 (überarbeitet in #75 für das README-Schaufenster, ADR 0005)
+- Issues: #25 (erste Fassung, Teil von #24), #75 (Überarbeitung, Teil von #33)
 - Grundlage: ADR `docs/adr/0004-n8n-portfolio.md` mit Marcs Entscheidungen E2 (WSL im
   Mirrored-Modus), E3 (nur statische Bilder), E4 (Veröffentlichen per Pull aus dem
-  Schaufenster-Repo); Identität und Organisationen: ADR 0003 und
-  [github-identity.md](github-identity.md)
+  Schaufenster-Repo); ADR `docs/adr/0005-n8n-portfolio-readme-showcase.md` (README-Repo statt
+  Webseite, echte Screenshots, saubere Release-Historie); Identität und Organisationen: ADR 0003
+  und [github-identity.md](github-identity.md)
+- **Entscheidung E5** (ADR 0005 §6, Marc, 2026-12-10): **Variante B** = privates Repo
+  `portfolio-publisher` mit Deploy-Key. Alle Kriterien für Variante B gelten ab sofort. Variante A
+  (`GITHUB_TOKEN` im öffentlichen Repo, bisheriger Weg aus #32) ist **verworfen**, weil sie
+  Workflow-Datei, Einrichtungs-Commit und Protokolle öffentlich macht (Trennungsziel N-I14).
 - Methode: STRIDE (Spoofing, Tampering, Repudiation, Information Disclosure, Denial of Service,
   Elevation of Privilege)
 
@@ -16,9 +21,9 @@ Das Portfolio zeigt deine n8n-Workflows öffentlich. Die größten Risiken und w
 1. **Echte Schlüssel oder persönliche Daten landen öffentlich im Netz.** Schon CC-Setup ist
    öffentlich; alles, was ein Agent dorthin pusht, ist sofort sichtbar, auch in einem Branch.
    Dagegen: Ein Bereinigungs-Werkzeug behält nur bekannte, harmlose Felder („Allowlist“), eine
-   strenge Prüfung bricht im Zweifel ab, und das gilt jetzt auch für Beschreibungstexte. Neu für
-   dich: **Schlüssel aus der Bachelorarbeit vorher beim Anbieter ungültig machen** und
-   gespeicherte Testdaten in den kopierten Workflows löschen.
+   strenge Prüfung bricht im Zweifel ab, und das gilt auch für alle README-Texte. Für dich:
+   **Schlüssel aus der Bachelorarbeit vorher beim Anbieter ungültig machen** und gespeicherte
+   Testdaten in den kopierten Workflows löschen.
 2. **Agenten bauen in n8n etwas, das auf deinem Windows-PC Schaden anrichtet.** n8n läuft auf
    Windows mit deinen Rechten. Neuere n8n-Versionen sperren gefährliche Bausteine (z. B.
    „Execute Command“) von Haus aus. Dagegen: Diese Sperren nicht lockern, n8n aktuell halten,
@@ -28,7 +33,16 @@ Das Portfolio zeigt deine n8n-Workflows öffentlich. Die größten Risiken und w
    `127.0.0.1`, alle Agenten-Dienste nur auf `127.0.0.1`.
 4. **Die Veröffentlichung wird missbraucht** und zeigt fremde Inhalte unter deinem Namen.
    Dagegen: Nur du startest sie, nur geprüfter Code aus `main` läuft dabei, und das Skript, das
-   ins Schaufenster schreibt, darf nur mit deiner Freigabe geändert werden (neu).
+   den Release-Commit baut, darf nur mit deiner Freigabe geändert werden. Der Schreibschlüssel
+   (Deploy-Key im privaten Repo `portfolio-publisher`) kommt nie mit Code aus CC-Setup in
+   Berührung.
+5. **Neu: Screenshots und Historie verraten mehr als gewollt.** Bilddateien tragen versteckte
+   Zusatzdaten (Programm, Zeit, manchmal Namen); auf dem Bild selbst kann dein Benutzername oder
+   ein anderer Workflow-Name stehen; Commits oder Protokolle können auf dein Konto und CC-Setup
+   zeigen. Dagegen: Zusatzdaten werden beim Übernehmen automatisch entfernt und überall geprüft,
+   du siehst dir jedes Bild vor dem Release an (Checkliste in #81), und eine Prüfung sucht in
+   allen Texten nach Verweisen auf die Werkstatt. Weil die Veröffentlichung aus dem privaten Repo
+   läuft (E5 = B), enthält das Schaufenster keine Workflow-Datei und keine Protokolle.
 
 ## Systemüberblick und Vertrauensgrenzen
 
@@ -40,48 +54,61 @@ Das Portfolio zeigt deine n8n-Workflows öffentlich. Die größten Risiken und w
    Nutzer claude-agents (Member, Testzugänge)     |     pull: API-Schlüssel nur lesen
    Code-Knoten laufen auf Windows (Task-Runner)   |       ~/.config/cc-setup/n8n.env (0600)
                                                   |       Rohdatei ~/.local/share/cc-setup/n8n-raw/
- Browser (Marc)                                   |     apps/n8n-portfolio/workflows/ (bereinigt)
+ Browser (Marc) -> Screenshot (PNG)               |     screenshot: PNG ohne Metadaten
+   Desktop\n8n-portfolio-screenshots\<slug>.png --+-->  apps/n8n-portfolio/workflows/<slug>/
                                                   |
  Heimnetz (Handy, Gäste) --X-- Hyper-V-Firewall --+
  -------------------------------------- Internet -------------------------------------------
  CC-Setup (öffentlich): PR → CI (check) → main → Tag portfolio-vX.Y.Z (unveränderlich)
- Schaufenster-Repo: Marc klickt "Run workflow"
-   Job build   (contents: read):  CC-Setup am Tag, pnpm install, check, build, Artefakt
-   Job publish (contents: write): Artefakt + Commit-Skript aus CC-Setup → ein Commit, Tag vX.Y.Z
- GitHub Pages → Besucher (Firmen)
+
+ Veröffentlichung (E5 = B):
+ portfolio-publisher (privat, nur Marc): Marc klickt "Run workflow"
+   Job build    (lesend, kein Secret): CC-Setup am Tag, pnpm install, check, build, Artefakt
+   Job assemble (kein Secret): Commit-Skript aus CC-Setup am SHA → Release-Commit → Git-Bundle
+   Job push     (Deploy-Key, kein CC-Setup-Code): Bundle prüfen → push main + Tag vX.Y.Z
+ n8n-automation-portfolio (öffentlich, Actions aus, keine .github/) → Besucher (Firmen)
 ```
 
 Vertrauensgrenzen:
 
 - **TB1 n8n ↔ Agenten:** MCP und API; n8n führt Code auf Windows aus, den Agenten bauen.
-- **TB2 Rohdaten ↔ Repo:** Nur der Bereiniger darf Daten aus n8n ins Repo bringen.
+- **TB2 Rohdaten ↔ Repo:** Nur der Bereiniger (`pull`) und die Bild-Übernahme (`screenshot`)
+  dürfen Daten aus n8n bzw. von Marcs Desktop ins Repo bringen.
 - **TB3 Repo ↔ Öffentlichkeit:** Alles Gepushte und alle CI-Logs sind öffentlich.
-- **TB4 CC-Setup ↔ Schaufenster:** Code aus CC-Setup läuft im Schaufenster mit Schreibrecht.
-- **TB5 Schaufenster ↔ Besucher:** Seiten und Downloads laufen in fremden Browsern bzw. fremden
-  n8n-Instanzen.
+- **TB4 CC-Setup ↔ Veröffentlicher:** Code aus CC-Setup läuft im Veröffentlichungs-Workflow.
+  Er läuft ohne Schreibrecht; nur Daten (Git-Bundle) überqueren die Grenze zum Push-Job mit
+  Deploy-Key.
+- **TB5 Schaufenster ↔ Besucher:** GitHub rendert die READMEs (bereinigt HTML, lädt externe
+  Bilder über seinen Proxy); Downloads laufen in fremden n8n-Instanzen.
 - **TB6 Heimnetz ↔ PC:** Andere Geräte im WLAN.
+- **TB7 Schaufenster ↔ Marcs übrige GitHub-Identität:** Besucher sollen nur das Schaufenster
+  sehen; jede Spur zu Marcs Konto oder CC-Setup überquert diese Grenze.
 
 ## Werte
 
-| Wert                                                          | Warum schützenswert                                                                 |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Marcs n8n-Daten (echte Zugangsdaten, Workflows, Ausführungen) | Zugänge zu fremden Diensten (Kosten, Daten); dürfen den Agenten nie sichtbar werden |
-| Inhalt der Prototypen aus der Bachelorarbeit                  | Kann Schlüssel, E-Mail-Adressen, Firmennamen und Testdaten enthalten                |
-| Windows-PC (n8n läuft als Marc)                               | Code aus n8n-Workflows läuft dort                                                   |
-| n8n-API-Schlüssel und MCP-Anmeldung                           | Zugriff auf die Workflows des Agenten-Nutzers                                       |
-| Inhalt und Ruf des Schaufensters                              | Bewerbungen verlinken darauf; Besucher laden Workflows herunter und führen sie aus  |
-| `CLAUDE_CODE_OAUTH_TOKEN`, Bot-Token                          | Siehe [github-identity.md](github-identity.md)                                      |
+| Wert                                                          | Warum schützenswert                                                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Marcs n8n-Daten (echte Zugangsdaten, Workflows, Ausführungen) | Zugänge zu fremden Diensten (Kosten, Daten); dürfen den Agenten nie sichtbar werden  |
+| Inhalt der Prototypen aus der Bachelorarbeit                  | Kann Schlüssel, E-Mail-Adressen, Firmennamen und Testdaten enthalten                 |
+| Windows-PC (n8n läuft als Marc)                               | Code aus n8n-Workflows läuft dort                                                    |
+| n8n-API-Schlüssel und MCP-Anmeldung                           | Zugriff auf die Workflows des Agenten-Nutzers                                        |
+| Inhalt und Ruf des Schaufensters                              | Bewerbungen verlinken darauf; Besucher laden Workflows herunter und führen sie aus   |
+| Screenshots (Pixel und Datei-Metadaten)                       | Zeigen Marcs n8n-Oberfläche; Metadaten können Programm, Zeit, Gerät, Namen enthalten |
+| Trennung Schaufenster ↔ Marcs Konto/CC-Setup                  | Marcs ausdrücklicher Wunsch: Besucher sehen nur das Schaufenster                     |
+| Deploy-Key mit Schreibrecht                                   | Schreibzugang zum öffentlichen Schaufenster, dauerhaft gültig bis zum Austausch      |
+| `CLAUDE_CODE_OAUTH_TOKEN`, Bot-Token                          | Siehe [github-identity.md](github-identity.md)                                       |
 
 ## Angreifer
 
-| Angreifer                                     | Fähigkeiten                                                                                                                            |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **A1 Fehlgeleiteter Agent**                   | Fehler oder Prompt-Injection (auch über Texte in Workflows, Knoten-Beschreibungen, Webseiten); hat MCP, Bot-Token, Dateizugriff in WSL |
-| **A2 Gerät im Heimnetz**                      | Netzwerkzugriff auf die IP des PCs                                                                                                     |
-| **A3 Bösartige Webseite** in Marcs Browser    | Kann Anfragen an `127.0.0.1` auslösen (auch per DNS-Rebinding)                                                                         |
-| **A4 Mitleser im Internet**                   | Liest Repo-Historie, Branches und CI-Logs von CC-Setup sowie das Schaufenster                                                          |
-| **A5 Kompromittierte Abhängigkeit**           | Code in `node_modules` beim `pnpm install` (lokal, CI, Job `build` im Schaufenster)                                                    |
-| **A6 Fremdes Programm mit OAuth-Anmeldelink** | Versucht, über eine eigene Rückruf-Adresse eine MCP-Anmeldung von Marc zu erschleichen                                                 |
+| Angreifer                                     | Fähigkeiten                                                                                                                                         |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A1 Fehlgeleiteter Agent**                   | Fehler oder Prompt-Injection (auch über Texte in Workflows, Knoten-Beschreibungen, Webseiten); hat MCP, Bot-Token, Dateizugriff in WSL              |
+| **A2 Gerät im Heimnetz**                      | Netzwerkzugriff auf die IP des PCs                                                                                                                  |
+| **A3 Bösartige Webseite** in Marcs Browser    | Kann Anfragen an `127.0.0.1` auslösen (auch per DNS-Rebinding)                                                                                      |
+| **A4 Mitleser im Internet**                   | Liest Repo-Historie, Branches und CI-Logs von CC-Setup sowie das Schaufenster samt Historie                                                         |
+| **A5 Kompromittierte Abhängigkeit**           | Code in `node_modules` beim `pnpm install` (lokal, CI, Job `build` des Veröffentlichers) und eine kompromittierte GitHub-Action                     |
+| **A6 Fremdes Programm mit OAuth-Anmeldelink** | Versucht, über eine eigene Rückruf-Adresse eine MCP-Anmeldung von Marc zu erschleichen                                                              |
+| **A7 Neugieriger Besucher (OSINT)**           | Recruiter oder Dritter, der vom Schaufenster aus Verbindungen zu Marcs anderen GitHub-Inhalten sucht (Commit-Autoren, Links, Protokolle, Bilddaten) |
 
 ## Angriffsflächen
 
@@ -89,15 +116,23 @@ Vertrauensgrenzen:
 2. MCP-Werkzeuge und die OAuth-Anmeldung (Rückruf-Adresse).
 3. `pull`: Konfigurationsdatei, HTTP-Aufruf, Rohdatei, Bereiniger.
 4. Prüfung `check` und die Ausnahmen `allowedValues`.
-5. Alle Dateien, die veröffentlicht werden (`workflow.json`, `meta.json`, `portfolio.json`,
-   `CHANGELOG.md`, erzeugtes HTML/SVG).
-6. Veröffentlichungs-Workflow im Schaufenster, Tags, Rulesets, Artefakt.
-7. Netzwerk: Mirrored-Modus, Bindeadressen, Hyper-V-Firewall.
+5. Alle Dateien, die veröffentlicht werden (`README.md`, `LICENSE`, `CHANGELOG.md`,
+   `workflows/<slug>/{workflow.json,README.md,screenshot.png}`), und die Quell-Dateien
+   `portfolio.json` und `meta.json`.
+6. Befehl `screenshot`: Quelldatei von Marcs Desktop, PNG-Parser, Zielpfad.
+7. Veröffentlichungs-Workflow im privaten Repo `portfolio-publisher`, Artefakte, Git-Bundle,
+   Tags, Rulesets, Deploy-Key.
+8. Öffentliche Metadaten: Commit-Autoren und -Nachrichten, Tags, Actions-Protokolle,
+   Org-Profil und -Mitgliedschaften.
+9. Netzwerk: Mirrored-Modus, Bindeadressen, Hyper-V-Firewall.
 
 ## Bedrohungen und Gegenmaßnahmen
 
 Schweregrad = Einschätzung **vor** den Gegenmaßnahmen. „besteht“ = schon Kriterium im Issue.
-Die Kennungen stehen in den Issues unter „Sicherheits-Akzeptanzkriterien (aus #25)“.
+Die Kennungen stehen in den Issues unter „Sicherheits-Akzeptanzkriterien (aus #25)“ bzw.
+„Sicherheits-Akzeptanzkriterien (aus #75)“. Zeilen, die in #75 geändert oder neu sind, tragen
+**(#75)** hinter der Kennung. Kriterien P1–P10 stehen im Abschnitt
+[Bewertung](#bewertung-vertrauenskette-der-veröffentlichung).
 
 ### Spoofing (Vortäuschen)
 
@@ -110,56 +145,61 @@ Die Kennungen stehen in den Issues unter „Sicherheits-Akzeptanzkriterien (aus 
 
 ### Tampering (Manipulation)
 
-| ID   | Bedrohung                                                                                                                                                       | Schwere | Gegenmaßnahme (prüfbar)                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Issue    |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| N-T1 | Agent ändert oder löscht Marcs echte Workflows.                                                                                                                 | hoch    | Eigener Nutzer `claude-agents` (Member), Freigabe pro Workflow, Werkzeug-Liste mit Sperren für Veröffentlichen/Archivieren (besteht in #27 B, #28).                                                                                                                                                                                                                                                                                                                                           | #27, #28 |
-| N-T2 | Agent löst echte Aktionen aus (Mails, Kosten).                                                                                                                  | mittel  | Nur Testzugänge im Agenten-Nutzer, `execute_workflow` gesperrt (besteht).                                                                                                                                                                                                                                                                                                                                                                                                                     | #27, #28 |
-| N-T3 | **Code-Ausführung auf Windows** über Knoten, die Agenten bauen und mit `test_workflow` starten (Execute Command, Datei-Knoten, Ausbruch aus dem Code-Knoten).   | hoch    | n8n 2.x sperrt Execute Command/LocalFileTrigger, Umgebungsvariablen im Code-Knoten und Dateizugriff außerhalb `~/.n8n-files` von Haus aus ([2.0 Breaking Changes](https://docs.n8n.io/2-0-breaking-changes)). Neu in #27 B: diese Sperren nicht lockern (keine Variablen `NODES_EXCLUDE`, `N8N_BLOCK_ENV_ACCESS_IN_NODE`, `N8N_RESTRICT_FILE_ACCESS_TO` setzen; Kontrolle per Befehl) und n8n monatlich aktualisieren. Neu in #33: n8n-Version vor der Veröffentlichung = aktuelles `stable`. | #27, #33 |
-| N-T4 | Bösartige oder kaputte Rohdaten bringen den Bereiniger dazu, etwas durchzulassen (z. B. `__proto__`-Schlüssel, extreme Verschachtelung).                        | mittel  | Allowlist, Eingabe unverändert (besteht). Neu in #29: Schlüssel `__proto__`, `constructor`, `prototype` werden abgelehnt (Befund) oder nie übernommen; Verschachtelungstiefe begrenzt (z. B. 64), Test für beides.                                                                                                                                                                                                                                                                            | #29      |
-| N-T5 | **Ausnahme für ein echtes Geheimnis:** Ein Agent trägt einen echten Schlüssel in `allowedValues` ein; der PR wird ohne Marc gemergt.                            | hoch    | Neu in #36: Befunde der Arten `secret-pattern` und `high-entropy` lassen sich **nicht** per `allowedValues` freigeben (Test). Für alle anderen Arten bleibt die Ausnahme mit Pfad, Wert und Begründung (besteht).                                                                                                                                                                                                                                                                             | #36      |
-| N-T6 | Release-Tag zeigt auf ungeprüften Code (Tag verschoben, Tag auf Commit außerhalb von `main`).                                                                   | hoch    | Tag-Ruleset ohne Bypass für den Bot; Job `build` prüft „Tag-Commit ist Vorfahre von `main`“ (besteht in #32).                                                                                                                                                                                                                                                                                                                                                                                 | #32      |
-| N-T7 | **Vertrauenskette der Veröffentlichung:** Das Commit-Skript aus CC-Setup läuft mit Schreibrecht im Schaufenster; Bot-Code erreicht es nach normalem Auto-Merge. | hoch    | Siehe Bewertung unten: CODEOWNERS für das Skript, nur `node:`-Module, Checkout am exakten SHA aus `build`, Artefakt nur als Daten mit Dateityp-Allowlist, getrennte Rulesets.                                                                                                                                                                                                                                                                                                                 | #32      |
-| N-T8 | Eingabe `version` wird zur Befehlsinjektion.                                                                                                                    | mittel  | SemVer-Prüfung, Übergabe über `env:` (besteht in #32).                                                                                                                                                                                                                                                                                                                                                                                                                                        | #32      |
+| ID             | Bedrohung                                                                                                                                                                                     | Schwere | Gegenmaßnahme (prüfbar)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Issue    |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| N-T1           | Agent ändert oder löscht Marcs echte Workflows.                                                                                                                                               | hoch    | Eigener Nutzer `claude-agents` (Member), Freigabe pro Workflow, Werkzeug-Liste mit Sperren für Veröffentlichen/Archivieren (besteht in #27 B, #28).                                                                                                                                                                                                                                                                                                                                                                                                                                                  | #27, #28 |
+| N-T2           | Agent löst echte Aktionen aus (Mails, Kosten).                                                                                                                                                | mittel  | Nur Testzugänge im Agenten-Nutzer, `execute_workflow` gesperrt (besteht).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | #27, #28 |
+| N-T3           | **Code-Ausführung auf Windows** über Knoten, die Agenten bauen und mit `test_workflow` starten (Execute Command, Datei-Knoten, Ausbruch aus dem Code-Knoten).                                 | hoch    | n8n 2.x sperrt Execute Command/LocalFileTrigger, Umgebungsvariablen im Code-Knoten und Dateizugriff außerhalb `~/.n8n-files` von Haus aus ([2.0 Breaking Changes](https://docs.n8n.io/2-0-breaking-changes)). Neu in #27 B: diese Sperren nicht lockern (keine Variablen `NODES_EXCLUDE`, `N8N_BLOCK_ENV_ACCESS_IN_NODE`, `N8N_RESTRICT_FILE_ACCESS_TO` setzen; Kontrolle per Befehl) und n8n monatlich aktualisieren. Neu in #33: n8n-Version vor der Veröffentlichung = aktuelles `stable`.                                                                                                        | #27, #33 |
+| N-T4           | Bösartige oder kaputte Rohdaten bringen den Bereiniger dazu, etwas durchzulassen (z. B. `__proto__`-Schlüssel, extreme Verschachtelung).                                                      | mittel  | Allowlist, Eingabe unverändert (besteht). Neu in #29: Schlüssel `__proto__`, `constructor`, `prototype` werden abgelehnt (Befund) oder nie übernommen; Verschachtelungstiefe begrenzt (z. B. 64), Test für beides.                                                                                                                                                                                                                                                                                                                                                                                   | #29      |
+| N-T5           | **Ausnahme für ein echtes Geheimnis:** Ein Agent trägt einen echten Schlüssel in `allowedValues` ein; der PR wird ohne Marc gemergt.                                                          | hoch    | Neu in #36: Befunde der Arten `secret-pattern` und `high-entropy` lassen sich **nicht** per `allowedValues` freigeben (Test). Für alle anderen Arten bleibt die Ausnahme mit Pfad, Wert und Begründung (besteht). Ergänzt in #77 (#75): auch `workshop-reference` und private URLs sind nie freigebbar (Test je Art).                                                                                                                                                                                                                                                                                | #36, #77 |
+| N-T6           | Release-Tag zeigt auf ungeprüften Code (Tag verschoben, Tag auf Commit außerhalb von `main`).                                                                                                 | hoch    | Tag-Ruleset ohne Bypass für den Bot; Job `build` prüft „Tag-Commit ist Vorfahre von `main`“ (besteht in #32).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | #32      |
+| N-T7 (#75)     | **Vertrauenskette der Veröffentlichung:** Code aus CC-Setup (Bot-Code erreicht `main` per Auto-Merge) baut den Release-Commit und übergibt ihn als Git-Bundle an den Push-Job mit Deploy-Key. | hoch    | #79 Teil 1: `publish/assemble-release.mjs` eine Datei, nur `node:`-Module (Test prüft Importe), CODEOWNERS, Checkout am exakten SHA aus `build`; Artefakt-Allowlist: nur reguläre Dateien mit Endung `.md`, `.json`, `.png` oder Name `LICENSE`; Symlinks, `..`, Pfade mit führendem Punkt und `.github/` → Abbruch; Gesamtgröße ≤ 20 MB; jede `.png` besteht die Chunk-Allowlist (dieselbe Liste wie #78, Test vergleicht beide). HTML-/CSP-Prüfung entfällt. #79 Teil 2: `assemble` ohne Secret und ohne Schreibrecht; Push-Job ohne CC-Setup-Code; Bundle wird wie fremde Daten geprüft (P1–P10). | #79      |
+| N-T8           | Eingabe `version` wird zur Befehlsinjektion.                                                                                                                                                  | mittel  | SemVer-Prüfung, Übergabe über `env:` (besteht in #32). Gilt für alle drei Jobs (#79 Teil 2).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | #32, #79 |
+| N-T9 (#75 neu) | **Befehl `screenshot` liest oder schreibt die falsche Datei** (A1 oder Tippfehler): Symlink als Quelle, Slug mit `../`, Überschreiben anderer Dateien.                                        | mittel  | #78: Slug mit den bestehenden Slug-Regeln geprüft, Ordner `workflows/<slug>/` muss existieren; Ziel ist immer genau `workflows/<slug>/screenshot.png` (aufgelöster Pfad liegt unter `workflows/`, Test mit `../x`); Quelle per `lstat` als reguläre Datei geprüft (Symlink, Ordner → Abbruch, Test); Größe per `stat` vor dem Lesen (> 2 MB → Abbruch ohne Lesen); Fehlermeldungen nennen keine Pfade außer dem übergebenen Argument.                                                                                                                                                                | #78      |
 
 ### Repudiation (Abstreiten)
 
-| ID   | Bedrohung                                                | Schwere | Gegenmaßnahme (prüfbar)                                                                | Issue |
-| ---- | -------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------- | ----- |
-| N-R1 | Unklar, welcher Stand von CC-Setup veröffentlicht wurde. | niedrig | Quell-Commit in der Commit-Nachricht `release: vX.Y.Z`, Tag `vX.Y.Z` (besteht in #32). | #32   |
+| ID         | Bedrohung                                                                                                                         | Schwere | Gegenmaßnahme (prüfbar)                                                                                                                                                                                                                                                                                                                                                                        | Issue    |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| N-R1 (#75) | Unklar, welcher Stand von CC-Setup veröffentlicht wurde (der Quell-Commit steht nicht mehr in der öffentlichen Commit-Nachricht). | niedrig | #79 Teil 1: Commit-Nachricht exakt `release: vX.Y.Z` (Test gegen `^release: v\d+\.\d+\.\d+$`, kein SHA, kein Repo-Name). Zuordnung `vX.Y.Z` ↔ unveränderlicher Tag `portfolio-vX.Y.Z` in CC-Setup (Tag-Ruleset, N-T6); Job `build` bricht ab, wenn der Tag fehlt, und schreibt den Quell-SHA ins Protokoll des privaten Repos `portfolio-publisher`. Dokumentiert in `docs/einrichtung.md` §7. | #32, #79 |
 
 ### Information Disclosure (Preisgabe)
 
-| ID    | Bedrohung                                                                                                                                                                                                             | Schwere | Gegenmaßnahme (prüfbar)                                                                                                                                                                                                                                                         | Issue         |
-| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| N-I1  | **Geheimnisse und persönliche Daten im Export** (Zugangsdaten-Verweise, Header, `pinData`, URLs, Code- und Notiz-Knoten).                                                                                             | hoch    | Allowlist-Bereiniger, fail-closed Prüfung, synthetische Testdaten (besteht in #29, #36).                                                                                                                                                                                        | #29, #36      |
-| N-I2  | **Preisgabe über Begleittexte:** Agenten schreiben in `meta.json`, `portfolio.json` oder `CHANGELOG.md` Daten, die sie über MCP gesehen haben.                                                                        | hoch    | Neu in #36: `check` prüft auch alle Texte in `meta.json`, `portfolio.json` und `CHANGELOG.md` auf Geheimnis-Muster, E-Mail-Adressen, lokale Pfade, private URLs und IP-Adressen. Neu in #31: der Build prüft **alle** Ausgabedateien mit denselben Textregeln.                  | #31, #36      |
-| N-I3  | **Öffentlich durch Pushen:** Ein Branch ist sofort öffentlich, auch wenn CI danach rot wird.                                                                                                                          | hoch    | `pull` schreibt nur nach bestandener Prüfung (besteht in #30); `check` läuft in `pnpm verify` (besteht). Neu in #36: README des Pakets beschreibt den Notfall „Geheimnis gepusht“: zuerst beim Anbieter widerrufen, dann Marc informieren; Löschen aus Git allein reicht nicht. | #36           |
-| N-I4  | Rohdaten landen im Repo oder in einem synchronisierten Ordner.                                                                                                                                                        | hoch    | Rohdatei nur unter `~/.local/share/cc-setup/n8n-raw/` (besteht in #30), Lesesperre für Agenten (besteht in #28).                                                                                                                                                                | #28, #30      |
-| N-I5  | API-Schlüssel gelangt in Logs, Fehlermeldungen oder das Repo.                                                                                                                                                         | mittel  | Datei außerhalb des Repos, `0600`, Lesesperre, Fehlermeldungen ohne Schlüssel (besteht). Wirkung begrenzt: Der Schlüssel liest nur Workflows des Agenten-Nutzers.                                                                                                               | #28, #30      |
-| N-I6  | **Schlüssel geht über eine Weiterleitung an einen anderen Rechner:** `fetch` folgt Weiterleitungen und schickt eigene Header wie `X-N8N-API-KEY` mit.                                                                 | mittel  | Nur `http://127.0.0.1:<port>` (besteht). Neu in #30: `fetch` mit `redirect: 'error'`; Test: eine `302`-Antwort führt zum Abbruch ohne zweite Anfrage.                                                                                                                           | #30           |
-| N-I7  | **Daten aus der Bachelorarbeit beim Agenten-Nutzer:** Die importierten Prototypen enthalten evtl. fest eingetragene Schlüssel und gespeicherte Testdaten; Agenten lesen sie per MCP (und damit auch der KI-Anbieter). | hoch    | Neu in #27 B: vor dem Import alle noch aktiven Schlüssel aus der Arbeit beim Anbieter widerrufen; nach dem Import in jedem kopierten Workflow gespeicherte Testdaten löschen („Unpin“). Neu in #33: die Prototypen enthalten keine personenbezogenen Daten (Bestätigung im PR). | #27, #33      |
-| N-I8  | Befunde der Prüfung zeigen Geheimnisse im öffentlichen CI-Log.                                                                                                                                                        | hoch    | Maskierte Ausgabe mit Test (besteht in #36).                                                                                                                                                                                                                                    | #36           |
-| N-I9  | Besucher der Seite werden an Dritte verraten (externe Schriften, Bilder, Vorschau).                                                                                                                                   | mittel  | Keine externen Inhalte, CSP `default-src 'self'` (besteht in #31, E3).                                                                                                                                                                                                          | #31           |
-| N-I10 | **WSL-Dienste im Heimnetz** durch den Mirrored-Modus (A2).                                                                                                                                                            | hoch    | Neu in #27 B: Hyper-V-Firewall für WSL auf „eingehend blockieren“ (siehe unten). Regel „jeder Dienst in WSL bindet an `127.0.0.1`“: Dashboard (besteht in #10, #12); neu in #31: kein Vorschau-Server, oder er bindet fest an `127.0.0.1` (Test).                               | #10, #27, #31 |
-| N-I11 | DNS-Rebinding (A3) gegen n8n auf `127.0.0.1`.                                                                                                                                                                         | niedrig | Die API braucht Sitzungs-Cookie oder Schlüssel; Cookie gehört zu `127.0.0.1`, nicht zur fremden Domain. Webhooks sind ohnehin ohne Anmeldung aufrufbar (unverändert gegenüber heute). Restrisiko akzeptiert.                                                                    | –             |
+| ID              | Bedrohung                                                                                                                                                                                                             | Schwere | Gegenmaßnahme (prüfbar)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Issue         |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| N-I1            | **Geheimnisse und persönliche Daten im Export** (Zugangsdaten-Verweise, Header, `pinData`, URLs, Code- und Notiz-Knoten).                                                                                             | hoch    | Allowlist-Bereiniger, fail-closed Prüfung, synthetische Testdaten (besteht in #29, #36).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | #29, #36      |
+| N-I2 (#75)      | **Preisgabe über Begleittexte:** Agenten schreiben in die README-Dateien, `CHANGELOG.md`, `meta.json` oder `portfolio.json` Daten, die sie über MCP gesehen haben.                                                    | hoch    | #77: `checkMarkdown` läuft auf **jeder** `.md` (`showcase/README.md`, jede `workflows/<slug>/README.md`, `CHANGELOG.md`) mit allen Textregeln (Geheimnis-Muster, hohe Entropie, E-Mail außer `example.*`, lokale Pfade, private URLs, IP-Adressen) auf dem **Rohtext** inklusive Codeblöcken und HTML-Kommentaren (Test je Regel und je Datei). JSON-Dateien wie bisher. `build` prüft die Ausgabe in `dist/showcase/` erneut mit allen Regeln; `meta.json` wird nie kopiert (Test). `allowedValues`-Pfade der Form `README.md:<zeile>` gelten nur für genau diese Datei und Zeile (Test).                                                   | #77           |
+| N-I3            | **Öffentlich durch Pushen:** Ein Branch ist sofort öffentlich, auch wenn CI danach rot wird.                                                                                                                          | hoch    | `pull` schreibt nur nach bestandener Prüfung (besteht in #30); `check` läuft in `pnpm verify` (besteht). Neu in #36: README des Pakets beschreibt den Notfall „Geheimnis gepusht“: zuerst beim Anbieter widerrufen, dann Marc informieren; Löschen aus Git allein reicht nicht.                                                                                                                                                                                                                                                                                                                                                              | #36           |
+| N-I4            | Rohdaten landen im Repo oder in einem synchronisierten Ordner.                                                                                                                                                        | hoch    | Rohdatei nur unter `~/.local/share/cc-setup/n8n-raw/` (besteht in #30), Lesesperre für Agenten (besteht in #28).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | #28, #30      |
+| N-I5            | API-Schlüssel gelangt in Logs, Fehlermeldungen oder das Repo.                                                                                                                                                         | mittel  | Datei außerhalb des Repos, `0600`, Lesesperre, Fehlermeldungen ohne Schlüssel (besteht). Wirkung begrenzt: Der Schlüssel liest nur Workflows des Agenten-Nutzers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | #28, #30      |
+| N-I6            | **Schlüssel geht über eine Weiterleitung an einen anderen Rechner:** `fetch` folgt Weiterleitungen und schickt eigene Header wie `X-N8N-API-KEY` mit.                                                                 | mittel  | Nur `http://127.0.0.1:<port>` (besteht). Neu in #30: `fetch` mit `redirect: 'error'`; Test: eine `302`-Antwort führt zum Abbruch ohne zweite Anfrage.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | #30           |
+| N-I7            | **Daten aus der Bachelorarbeit beim Agenten-Nutzer:** Die importierten Prototypen enthalten evtl. fest eingetragene Schlüssel und gespeicherte Testdaten; Agenten lesen sie per MCP (und damit auch der KI-Anbieter). | hoch    | Neu in #27 B: vor dem Import alle noch aktiven Schlüssel aus der Arbeit beim Anbieter widerrufen; nach dem Import in jedem kopierten Workflow gespeicherte Testdaten löschen („Unpin“). Neu in #33: die Prototypen enthalten keine personenbezogenen Daten (Bestätigung im PR).                                                                                                                                                                                                                                                                                                                                                              | #27, #33      |
+| N-I8            | Befunde der Prüfung zeigen Geheimnisse im öffentlichen CI-Log.                                                                                                                                                        | hoch    | Maskierte Ausgabe mit Test (besteht in #36). Gilt auch für die neuen Befund-Arten aus #77/#78 (Test: Befundtext enthält den gefundenen Wert nur maskiert).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | #36, #77, #78 |
+| N-I9 (#75)      | Besucher des Schaufensters werden an Dritte verraten (externe Bilder, Tracking-Pixel, dynamische Badges).                                                                                                             | niedrig | Keine eigene Seite, keine CSP mehr; GitHub lädt externe Bilder über seinen Proxy. #77: Bild-Ziele nur relativ innerhalb des Schaufensters oder `https://img.shields.io/badge/…` (nur statische Badges); Link-Ziele nur relativ oder `https://` auf `n8n.io`/`docs.n8n.io`; `http:`, `data:`, `javascript:`, protokoll-relative `//`-Adressen und andere Hosts → `markdown-link` (Test je Fall).                                                                                                                                                                                                                                              | #77           |
+| N-I10 (#75)     | **WSL-Dienste im Heimnetz** durch den Mirrored-Modus (A2).                                                                                                                                                            | hoch    | Neu in #27 B: Hyper-V-Firewall für WSL auf „eingehend blockieren“ (siehe unten). Regel „jeder Dienst in WSL bindet an `127.0.0.1`“: Dashboard (besteht in #10, #12). Das Portfolio hat keinen Server mehr (keine Seite, keine Vorschau).                                                                                                                                                                                                                                                                                                                                                                                                     | #10, #27      |
+| N-I11           | DNS-Rebinding (A3) gegen n8n auf `127.0.0.1`.                                                                                                                                                                         | niedrig | Die API braucht Sitzungs-Cookie oder Schlüssel; Cookie gehört zu `127.0.0.1`, nicht zur fremden Domain. Webhooks sind ohnehin ohne Anmeldung aufrufbar (unverändert gegenüber heute). Restrisiko akzeptiert.                                                                                                                                                                                                                                                                                                                                                                                                                                 | –             |
+| N-I12 (#75 neu) | **Bild-Metadaten** (Text-Chunks, Zeitstempel, EXIF, Farbprofil-Namen) verraten Programm, Gerät, Zeit, Benutzer- oder Rechnernamen (A7).                                                                               | mittel  | #78: `stripPngMetadata` übernimmt nur `IHDR`, `PLTE`, `tRNS`, `gAMA`, `cHRM`, `sRGB`, `pHYs`, `IDAT`, `IEND`; `checkPng` meldet jeden anderen Chunk als `image-metadata`. Tests mit im Test erzeugten PNGs, die `tEXt`, `iTXt`, `zTXt`, `eXIf`, `tIME`, `iCCP`, APNG-Chunks und einen unbekannten Chunk enthalten; IDAT-Bytes nach dem Entfernen identisch. Die Prüfung läuft in `check` (CI), in `build` auf der Ausgabe (#77) und in `assemble-release.mjs` (#79).                                                                                                                                                                         | #77, #78, #79 |
+| N-I13 (#75 neu) | **Sichtbarer Bildinhalt:** Benutzername/E-Mail in der Seitenleiste, andere Workflow-Namen, Firmennamen in Knoten, Zugangsdaten-Namen, Adressleiste, Taskleiste, Ausführungsdaten (A7).                                | mittel  | #81: Checkliste für Marc (nur Arbeitsfläche, Seitenleiste eingeklappt, keine Ausführungsdaten, Kontrolle jedes Bildes). #33: Marc bestätigt im Release-PR per Checkbox „jedes Bild angesehen“; zusätzlich öffnet der Security-Agent im Review jedes `screenshot.png` und listet den lesbaren Text im PR-Kommentar. Kein automatischer Nachweis möglich → Restrisiko.                                                                                                                                                                                                                                                                         | #33, #81      |
+| N-I14 (#75 neu) | **Verknüpfung mit Marcs anderen GitHub-Inhalten** (A7): Links oder Namen in READMEs, Commit-Autor/-Nachricht, Tagger, Workflow-Datei und Einrichtungs-Commit, öffentliche Protokolle, Org-Profil und -Mitgliedschaft. | hoch    | #77: Trennungsprüfung `workshop-reference` (Groß-/Kleinschreibung egal) auf allen veröffentlichten Dateien: `VaerLebox`, `CC-Setup`/`cc-setup`, Name der Werkstatt-Org, `github.com`, Issue-/PR-Verweise wie `#33`; nie freigebbar (Test je Begriff, auch in `workflow.json`). #79 Teil 1: Autor und Committer `github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>`, Tag ohne Tagger (lightweight) oder Tagger = Bot (Test). #79 Teil 2: keine `.github/` und keine Actions im öffentlichen Repo (P6, N-E4). #81: Org-Mitgliedschaft privat, Org-Profil ohne Link; nach dem Release Historie ohne Anmeldung prüfen. | #77, #79, #81 |
 
 ### Denial of Service (Ausfall)
 
-| ID   | Bedrohung                                                                                   | Schwere | Gegenmaßnahme (prüfbar)                                                                                                                            | Issue         |
-| ---- | ------------------------------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| N-D1 | Riesige oder tief verschachtelte Antworten/Dateien bringen `pull` oder `check` zum Absturz. | niedrig | Größenlimits 5 MB (`pull`) und 1 MB (`check`) (besteht), Tiefenlimit (N-T4).                                                                       | #29, #30, #36 |
-| N-D2 | **Langsame reguläre Ausdrücke** (ReDoS) in `check` legen CI lahm.                           | niedrig | Neu in #36: Test mit 1 MB Zufallstext läuft in unter 2 Sekunden durch; Regel „keine verschachtelten Quantoren“ (z. B. `(a+)+`), im Review geprüft. | #36           |
-| N-D3 | Agent erzeugt in n8n Endlosschleifen oder viele Workflows.                                  | niedrig | Nur `test_workflow` mit Testdaten; Marc kann den Nutzer sperren. Restrisiko akzeptiert.                                                            | –             |
+| ID         | Bedrohung                                                                                                                      | Schwere | Gegenmaßnahme (prüfbar)                                                                                                                                                                                                                                                                                                                                                   | Issue                  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| N-D1 (#75) | Riesige oder tief verschachtelte Antworten/Dateien bringen `pull`, `check`, `screenshot` oder den Veröffentlicher zum Absturz. | niedrig | Größenlimits 5 MB (`pull`) und 1 MB JSON (`check`) (besteht), Tiefenlimit (N-T4). Neu: Markdown ≤ 100 KB (#77); PNG ≤ 2 MB, Breite 1200–3840 px, Höhe ≤ 2400 px (#78); der PNG-Parser prüft jede Chunk-Länge gegen die verbleibenden Bytes, bevor er Speicher anlegt, und entpackt keine Bilddaten (Test mit Länge `0xFFFFFFFF`); Artefakt ≤ 20 MB, Bundle ≤ 25 MB (#79). | #29, #30, #36, #77–#79 |
+| N-D2       | **Langsame reguläre Ausdrücke** (ReDoS) in `check` legen CI lahm.                                                              | niedrig | Neu in #36: Test mit 1 MB Zufallstext läuft in unter 2 Sekunden durch; Regel „keine verschachtelten Quantoren“ (z. B. `(a+)+`), im Review geprüft. Gilt auch für die Link-/HTML-Erkennung in `checkMarkdown` (#77, Test mit 100 KB).                                                                                                                                      | #36, #77               |
+| N-D3       | Agent erzeugt in n8n Endlosschleifen oder viele Workflows.                                                                     | niedrig | Nur `test_workflow` mit Testdaten; Marc kann den Nutzer sperren. Restrisiko akzeptiert.                                                                                                                                                                                                                                                                                   | –                      |
 
 ### Elevation of Privilege (Rechteausweitung)
 
-| ID   | Bedrohung                                                                                        | Schwere | Gegenmaßnahme (prüfbar)                                                                                                                                                                                                                                                                                                 | Issue |
-| ---- | ------------------------------------------------------------------------------------------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
-| N-E1 | Neue MCP-Werkzeuge späterer n8n-Versionen sind automatisch erlaubt.                              | mittel  | Werkzeuge einzeln mit vollem Namen, ausdrückliche Sperren (besteht in #28).                                                                                                                                                                                                                                             | #28   |
-| N-E2 | **XSS auf der Portfolio-Seite** über Workflow-Namen, Notizen oder Beschreibungen.                | hoch    | Zentrale Escape-Funktion, kein JavaScript, SVG ohne Skripte und `foreignObject` (besteht in #31). Neu in #31: CSP zusätzlich `base-uri 'none'; form-action 'none'`; Test über die gesamte Ausgabe: kein `<script`, keine `on…=`-Attribute, keine `javascript:`-Adressen, keine absoluten URLs außer einer festen Liste. | #31   |
-| N-E3 | Heruntergeladene Workflows schaden Besuchern (z. B. Code-Knoten schickt Daten an fremde Server). | mittel  | Unbekannte Hosts sind Befunde (besteht in #36); Review. Restrisiko: Besucher führen fremden Code aus, das gilt für jedes Workflow-Portfolio.                                                                                                                                                                            | #36   |
-| N-E4 | Actions im Schaufenster haben zu viele Rechte oder ungeprüfte Actions laufen.                    | mittel  | `permissions: {}` oben, Rechte je Job, Actions per SHA (besteht in #32). Neu in #32: Org-/Repo-Einstellung „Actions müssen per vollständigem SHA fixiert sein“ und „GitHub Actions dürfen keine PRs anlegen/freigeben“ im Einstellungs-Skript und in der Klick-Anleitung.                                               | #32   |
-| N-E5 | Neue Abhängigkeiten im Paket bringen fremden Code in den Build des Schaufensters.                | mittel  | Keine Laufzeit-Abhängigkeiten, Typwächter von Hand, `fetch` aus Node (besteht in #29). Build-Abhängigkeiten = die bestehenden des Monorepos, Lockfile, Dependabot.                                                                                                                                                      | #29   |
+| ID             | Bedrohung                                                                                                                                                                                              | Schwere | Gegenmaßnahme (prüfbar)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Issue         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| N-E1           | Neue MCP-Werkzeuge späterer n8n-Versionen sind automatisch erlaubt.                                                                                                                                    | mittel  | Werkzeuge einzeln mit vollem Namen, ausdrückliche Sperren (besteht in #28).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | #28           |
+| N-E2 (#75)     | **Schädliches HTML oder Links in Markdown** über Texte, die Agenten schreiben (früher: XSS auf der eigenen Seite, entfällt, weil GitHub rendert und bereinigt).                                        | niedrig | #77: HTML nur aus der Allowlist der ADR (Tags `img`, `p`, `br`, `a`, `picture`, `source`, `sub`, `sup`, `details`, `summary`; Attribute `src`, `srcset`, `href`, `alt`, `width`, `height`, `align`, `media`), alles andere → `markdown-html`. Link-Prüfung (N-I9) deckt **alle** Schreibweisen ab: Inline-Links und -Bilder, Referenz-Definitionen `[x]: url`, Autolinks `<https://…>`, nackte URLs, HTML-Attribute `href`/`src` und jeder Eintrag in `srcset` (Test je Schreibweise). Relative Ziele müssen eine Datei im Schaufenster treffen (kein `..`-Ausbruch, keine `.github/`, Test).                                                                              | #77           |
+| N-E3           | Heruntergeladene Workflows schaden Besuchern (z. B. Code-Knoten schickt Daten an fremde Server).                                                                                                       | mittel  | Unbekannte Hosts sind Befunde (besteht in #36); Review. Restrisiko: Besucher führen fremden Code aus, das gilt für jedes Workflow-Portfolio.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | #36           |
+| N-E4 (#75)     | Actions im Veröffentlicher haben zu viele Rechte, ungeprüfte Actions laufen, oder im öffentlichen Repo läuft ein eingeschleuster Workflow.                                                             | mittel  | #79 Teil 2: im öffentlichen Repo Actions abgeschaltet (Hilfsskript setzt es, Kontrolle `gh api repos/<org>/n8n-automation-portfolio/actions/permissions` → `"enabled": false`, in #81); im privaten `portfolio-publisher` `permissions: {}` oben, Rechte je Job, Actions per vollständigem SHA (Test über die Vorlage), Einstellung „SHA-Pinning erzwingen“ und „Actions dürfen keine PRs anlegen/freigeben“. Ersetzt den öffentlichen Workflow aus #32.                                                                                                                                                                                                                   | #32, #79      |
+| N-E5           | Neue Abhängigkeiten im Paket bringen fremden Code in den Build des Schaufensters.                                                                                                                      | mittel  | Keine Laufzeit-Abhängigkeiten, Typwächter von Hand, `fetch` aus Node (besteht in #29). Build-Abhängigkeiten = die bestehenden des Monorepos, Lockfile, Dependabot. #77/#78: keine neue Abhängigkeit (PNG und Markdown in reinem Node).                                                                                                                                                                                                                                                                                                                                                                                                                                     | #29, #77, #78 |
+| N-E6 (#75 neu) | **Deploy-Key mit Schreibrecht wird gestohlen oder missbraucht:** Workflow-Änderung im privaten Repo, kompromittierte Action im Push-Job, Schlüssel im Protokoll, Schlüssel bleibt auf Marcs PC liegen. | mittel  | #79 Teil 2: Schlüssel nur im Push-Schritt per `env:` (Test: `secrets.` kommt in der Vorlage genau einmal vor, im Job `push`); Push-Job nutzt außer `actions/download-artifact` (SHA) keine Action und keinen Cache (P1); Schlüssel nie ausgeben, Datei mit `umask 077` in `$RUNNER_TEMP`, Löschen in `if: always()` (P2); Hilfsskript erzeugt ed25519 in `mktemp -d`, löscht per `trap` auch bei Fehler, unterstützt `rotate` (alter Schlüssel wird entfernt); Kontrolle: genau ein Deploy-Key im öffentlichen Repo; im privaten Repo nur Marc mit Zugriff, Bot nicht; Ruleset-Bypass des Deploy-Keys nur für „Änderungen nur durch …“, nicht für Löschen/Force-Push (P9). | #79, #81      |
 
 ## WSL-Mirrored-Modus und Firewall
 
@@ -187,66 +227,106 @@ n8n, OAuth-Rückruf). In `.wslconfig` zusätzlich `firewall=true` eintragen (Sta
 ausdrücklich).
 
 **Zweite Linie:** Jeder Dienst in WSL bindet an `127.0.0.1`, nie an `0.0.0.0`/`::` (Dashboard:
-#10/#12 bestehen; Portfolio: #31 neu). Damit ist auch ein später versehentlich geöffneter
-Firewall-Weg wirkungslos.
+#10/#12 bestehen). Das Portfolio startet seit ADR 0005 keinen Server mehr. Damit ist auch ein
+später versehentlich geöffneter Firewall-Weg wirkungslos.
 
 **Nebenwirkung, die bleibt:** Im Mirrored-Modus erreichen die Agenten **alle** Dienste, die auf
 Windows an `127.0.0.1` lauschen (nicht nur n8n). Heute ist das nur n8n; bei neuen lokalen
 Windows-Diensten mit Bedeutung (z. B. ein lokales KI-Modell mit Verwaltungs-API) neu bewerten.
 
-## Bewertung: Vertrauenskette der Veröffentlichung (#32)
+## Bewertung: Vertrauenskette der Veröffentlichung
 
-**Lage:** Der Job `publish` im Schaufenster hält einen `GITHUB_TOKEN` mit `contents: write` und
-führt ein Node-Skript aus CC-Setup aus. Code, den der Bot schreibt, erreicht diesen Token, sobald
-er über einen normalen PR (Auto-Merge nach grünen Prüfungen, **ohne** Marc) auf `main` liegt,
-ein Tag gesetzt ist und Marc auf „Run workflow“ klickt. Was Marc beim Klick nicht sieht: ob das
-Skript seit dem letzten Mal geändert wurde.
+### Ausgangslage (#32)
 
-**Was die bestehenden Maßnahmen leisten:**
+Bot-Code erreicht `main` über einen normalen PR (Auto-Merge nach grünen Prüfungen, **ohne**
+Marc). Marc sieht beim Klick auf „Run workflow“ nicht, ob sich etwas geändert hat. Die vier
+Ergänzungen aus #32 bleiben gültig: (1) CODEOWNERS für `/apps/n8n-portfolio/publish/`, (2) eine
+Datei mit nur `node:`-Modulen, Start am exakten SHA ohne `pnpm`/`npm`, (3) Artefakt nur als Daten
+mit Datei-Allowlist (jetzt `.md`, `.json`, `.png`, `LICENSE` statt HTML/CSS/SVG, siehe N-T7),
+(4) getrennte Rulesets (Löschen/Force-Push für alle gesperrt, Bypass nur für „Änderungen nur
+durch …“).
 
-| Maßnahme                                          | Wirkung                                                                   | Reicht allein?                                         |
-| ------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Tag muss auf `main` liegen und ist unveränderlich | Kein ungeprüfter Branch-Code                                              | Nein: `main` enthält auch Bot-Code ohne Marcs Freigabe |
-| Nur Marc kann starten                             | Kein automatischer Lauf                                                   | Nein: Marc prüft keinen Code                           |
-| Job `build` nur lesend                            | Fremde Abhängigkeiten (A5) bekommen keinen Schreib-Token                  | Ja, für A5 im Build                                    |
-| Kein `pnpm install` in `publish`                  | Keine Abhängigkeiten mit Schreib-Token                                    | Ja, für A5 im Publish                                  |
-| `GITHUB_TOKEN` darf keine Workflow-Dateien ändern | Keine dauerhafte Übernahme des Schaufensters                              | Ja                                                     |
-| Code-Owner-Review für den Skript-Pfad             | In der ADR genannt, **in den Kriterien von #32 aber noch nicht verlangt** | Fehlt                                                  |
+### Variante B (E5, entschieden): Reicht die Übergabe per Git-Bundle?
 
-**Ergebnis: Mit vier Ergänzungen reicht es** (alle in #32 als Kriterien):
+**Lage:** Der Job `assemble` führt CC-Setup-Code aus (geschützt durch CODEOWNERS), hat aber
+**keinen** Schreibzugang. Er übergibt ein Git-Bundle an den Job `push`, der den Deploy-Key hält
+und keinen Code aus CC-Setup ausführt. Das ist strenger als heute, weil der Schlüssel nie in
+einem Prozess liegt, den CC-Setup-Code steuert.
 
-1. **CODEOWNERS** für das Commit-Skript (z. B. `/apps/n8n-portfolio/publish/` →
-   `@VaerLebox`). Änderungen daran brauchen Marcs Freigabe wie Regeldateien.
-2. Das Skript ist **eine Datei, nur `node:`-Module** (Test prüft die Importe). Der Job
-   `publish` checkt CC-Setup am **exakten SHA** aus dem Job `build` aus und startet das Skript
-   mit `node <pfad>`, ohne `pnpm`/`npm`.
-3. Das **Artefakt ist nur Daten:** Das Skript kopiert nur reguläre Dateien mit erlaubter Endung
-   (`.html`, `.css`, `.svg`, `.json`, `.md`, `LICENSE`, `.nojekyll`), lehnt Symlinks, Pfade mit
-   `..` und Dateien unter `.github/` ab und prüft eine Gesamtgröße (z. B. 20 MB). HTML/SVG mit
-   `<script` → Abbruch. So kann auch ein kompromittierter Build-Schritt (A5) kein Skript auf die
-   Seite schmuggeln.
-4. **Getrennte Rulesets im Schaufenster:** Löschen und Force-Push von `main` und `v*`-Tags sind
-   für **alle** gesperrt (kein Bypass, auch nicht für GitHub Actions); nur die Regel „Änderungen
-   nur durch …“ bekommt den Bypass für GitHub Actions und Marc. Grund: Ein Bypass gilt für alle
-   Regeln eines Rulesets; in einem gemeinsamen Ruleset dürfte der Actions-Token sonst auch
-   löschen und force-pushen.
+**Lücke ohne Zusatzprüfungen:** Ein Bundle ist beliebiger Git-Inhalt. „Release-Commit ist ein
+direktes Kind von `main`“ sagt nichts über den **Inhalt** des Commits: Er könnte
+`.github/workflows/`-Dateien, Symlinks, Submodule, ausführbare Dateien, fremde Autoren oder
+mehrere Commits mitbringen. Ein Deploy-Key mit Schreibrecht darf laut GitHub-Doku dieselben
+Push-Aktionen wie ein Admin ausführen
+([Managing deploy keys](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys));
+dass er Workflow-Dateien pushen kann, nehmen wir daher an. Ein kompromittierter Build-Schritt
+(A5) oder ein Fehler im Commit-Skript würde ohne die folgenden Prüfungen bis ins öffentliche
+Repo durchschlagen. Außerdem: Umgebungen mit Pflicht-Freigabe („required reviewers“) und
+Umgebungs-Secrets gibt es für private Repos im Free-Plan nicht
+([Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments));
+das Secret ist also ein normales Repo-Secret, jeder Workflow im privaten Repo könnte es lesen.
 
-**Verworfen:** Die Commit-Logik ganz in die Workflow-Datei verlegen (kein CC-Setup-Code mit
-Schreib-Token). Das wäre etwas strenger, aber ungetestetes Shell-Skript in einer Datei, die Marc
-von Hand kopiert; mit Punkt 1 erreicht das Node-Skript dieselbe Kontrolle (Marcs Freigabe) und
-bleibt getestet.
+**Ergebnis: Mit diesen Kriterien reicht es** (alle in #79 Teil 2; die Vorlage liegt unter
+`.github/showcase/`, ein Test liest sie als YAML bzw. Text und prüft P1, P2, P8 und die
+SHA-Pins; P3–P7 prüft ein Shell-Test mit einem lokal erzeugten Bare-Repo und Bundles):
 
-**Schlimmster Fall trotz allem:** Falsche Inhalte erscheinen im Schaufenster. Marc kann den
-Release-Commit per Browser zurücknehmen oder Pages abschalten; das Schaufenster enthält keine
-Geheimnisse.
+- **P1** Job `push`: kein Checkout von CC-Setup, kein Aufruf von `node`, `npm`, `pnpm`, `npx`,
+  kein Cache; einzige Action ist `actions/download-artifact` per SHA. Job `assemble`: kein
+  Secret, `persist-credentials: false`, öffentliches Repo anonym per HTTPS geholt.
+- **P2** Das Secret kommt nur im Push-Schritt per `env:` vor; Schlüsseldatei mit `umask 077`
+  unter `$RUNNER_TEMP`, nie ausgegeben, kein `set -x`; Aufräum-Schritt mit `if: always()`.
+- **P3** Öffentliches Repo frisch und ohne Arbeitskopie klonen (`--bare` oder `--no-checkout`);
+  Bundle-Datei ≤ 25 MB vor `git bundle verify`; Bundle-Inhalt nur in eine Hilfs-Referenz holen
+  (z. B. `refs/release/candidate`), nie auschecken (damit wirken weder Hooks noch
+  `.gitattributes`-Filter aus dem Bundle).
+- **P4** Genau ein neuer Commit: Eltern = aktueller `main` des öffentlichen Repos; beim ersten
+  Release (leeres Repo) ein Commit ohne Eltern. Mehr Commits, Merge-Commits oder anderer Elternteil
+  → Abbruch.
+- **P5** Commit-Nachricht exakt `release: v$VERSION` (Version aus der geprüften Eingabe, per
+  `env:`), Autor und Committer exakt der Bot (Name und E-Mail).
+- **P6** Baum-Prüfung mit `git ls-tree -r --full-tree`: nur Modus `100644` (keine Symlinks
+  `120000`, Submodule `160000`, ausführbaren Dateien `100755`); jeder Pfad passt auf
+  `^(README\.md|LICENSE|CHANGELOG\.md|workflows/[a-z0-9-]+/(workflow\.json|README\.md|screenshot\.png))$`;
+  damit ist `.github/` ausgeschlossen.
+- **P7** Abbruch, wenn Tag `v$VERSION` im öffentlichen Repo existiert (`git ls-remote --tags`);
+  der Tag wird im Push-Job selbst als Lightweight-Tag auf den geprüften Commit gesetzt, nicht aus
+  dem Bundle übernommen.
+- **P8** Push von `refs/release/candidate:refs/heads/main` und dem Tag ohne `--force` und ohne
+  `+`-Refspec; SSH mit fest hinterlegtem GitHub-Host-Schlüssel (`StrictHostKeyChecking=yes`).
+- **P9** Rulesets im öffentlichen Repo: Löschen und Force-Push von `main` und `v*` für **alle**
+  gesperrt, auch für den Deploy-Key (eigenes Ruleset ohne Bypass); Bypass `DeployKey` und Marc nur
+  im Ruleset „Änderungen nur durch …“; kein Eintrag `Integration 15368`. Ein gestohlener Schlüssel
+  kann so nichts löschen oder umschreiben, nur neue Commits anhängen.
+- **P10** Das private Repo enthält nur diesen Workflow; nur Marc hat Zugriff (Kontrolle
+  `gh api repos/<org>/portfolio-publisher/collaborators` in #81); Änderungen an der Vorlage in
+  CC-Setup brauchen Marcs Freigabe (CODEOWNERS für `.github/`), Marc überträgt sie von Hand.
+
+**Schlimmster Fall trotz allem:** Falsche Inhalte erscheinen im Schaufenster, oder der Schlüssel
+wird gestohlen. Marc löscht den Deploy-Key im öffentlichen Repo (wirkt sofort), stellt das Repo
+bei Bedarf auf privat und veröffentlicht einen korrigierten Release; Force-Push ist gesperrt, die
+Historie bleibt nachvollziehbar. Das Schaufenster enthält keine Geheimnisse.
+
+### Variante A (verworfen)
+
+Veröffentlichen per `GITHUB_TOKEN` direkt im öffentlichen Repo (Weg aus #32) ist mit E5 = B
+verworfen: Workflow-Datei, Marcs Einrichtungs-Commit und Actions-Protokolle wären öffentlich und
+würden zu CC-Setup führen (N-I14). Der Workflow aus #32 wird durch die Vorlage für
+`portfolio-publisher` ersetzt (#79 Teil 2).
 
 ## Restrisiken (in einfachen Worten, für Marc)
 
 - **Die Prüfung kann nicht alles erkennen.** Ein Firmenname, ein Ortsname oder ein interner
   Projektname in einem Text sieht für ein Programm harmlos aus. Vor dem ersten Release schaust du
-  dir die erzeugte Seite einmal selbst an (#33).
+  dir die README-Vorschau und jeden Screenshot einmal selbst an (#33).
+- **Was auf einem Bild zu sehen ist, prüft kein Programm.** Die Checkliste in #81 und dein Blick
+  auf jedes Bild sind hier die einzige Sicherung.
+- **CC-Setup ist öffentlich und nennt den Namen der Schaufenster-Org** (Doku, Skripte, Historie).
+  Wer gezielt danach sucht, findet CC-Setup. Vom Schaufenster aus führt aber kein Link dorthin.
 - **Was gepusht ist, ist öffentlich.** Rutscht doch ein Schlüssel durch, muss er beim Anbieter
-  ungültig gemacht werden; Löschen aus GitHub reicht nicht.
+  ungültig gemacht werden; Löschen aus GitHub reicht nicht. Im schlimmsten Fall nimmst du den
+  Release-Commit mit einem neuen Release zurück oder stellst das Schaufenster auf privat.
+- **Der Schreibschlüssel (Deploy-Key) ist dauerhaft gültig,** bis er ausgetauscht wird. Er kann
+  aber nur neue Commits im Schaufenster anhängen, nichts löschen; Austausch per Hilfsskript.
 - **n8n führt auf deinem Windows-PC Code aus,** den Agenten bauen. Die eingebauten Sperren von
   n8n und regelmäßige Updates halten das klein, aber n8n hatte in der Vergangenheit schwere
   Sicherheitslücken. Deshalb: n8n aktuell halten, Agenten-Nutzer nur mit Testzugängen.
@@ -257,6 +337,7 @@ Geheimnisse.
 
 ## Prüfung im Review
 
-Der Security-Agent prüft jeden PR zu #29–#33 und #36 gegen die Kennungen oben. Ein PR, der eine
-als „hoch“ eingestufte Gegenmaßnahme seines Issues nicht umsetzt oder nicht testet, ist
-blockierend.
+Der Security-Agent prüft jeden PR zu #29–#33, #36 und #77–#79 (sowie den Release-PR von #33)
+gegen die Kennungen oben. Ein PR, der eine als „hoch“ eingestufte Gegenmaßnahme seines Issues
+nicht umsetzt oder nicht testet, ist blockierend. Das gilt seit Marcs Entscheidung E5 = B
+(2026-12-10) auch für P1–P10 und N-E6.
