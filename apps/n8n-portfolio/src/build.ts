@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { formatReport, loadPortfolio, type CheckReport } from './check-files.js';
+import {
+  formatReport,
+  loadPortfolio,
+  type CheckReport,
+  type LoadedPortfolio,
+} from './check-files.js';
 import { checkShowcaseFiles } from './showcase.js';
 
 /** Das Bauen bricht ab; die Meldungen enthalten nur maskierte Auszüge und Pfade. */
@@ -20,21 +25,43 @@ function writeTree(outDir: string, files: ReadonlyMap<string, Buffer>): void {
   }
 }
 
+/**
+ * Liest eine Datei über einen Deskriptor: Typ-Prüfung und Lesen betreffen dieselbe Datei, sie kann
+ * dazwischen nicht ausgetauscht werden. Symlinks (O_NOFOLLOW) und Sonderdateien: `undefined`.
+ */
+function readRegularFile(file: string): Buffer | undefined {
+  const noFollow = (fs.constants.O_NOFOLLOW as number | undefined) ?? 0;
+  const nonBlock = (fs.constants.O_NONBLOCK as number | undefined) ?? 0;
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | noFollow | nonBlock);
+    return fs.fstatSync(fd).isFile() ? fs.readFileSync(fd) : undefined;
+  } catch {
+    return undefined; // Symlink (ELOOP), verschwunden oder nicht lesbar: kein reguläres Lesen
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
+  }
+}
+
 /** Liest die Ausgabe von der Platte zurück; Symlinks und Sonderdateien sind ein Fehler. */
 function readTree(outDir: string, errors: string[]): Map<string, Buffer> {
   const files = new Map<string, Buffer>();
   const walk = (relative: string): void => {
     const folder = path.join(outDir, ...relative.split('/').filter(Boolean));
-    for (const entry of fs.readdirSync(folder)) {
-      const name = relative === '' ? entry : `${relative}/${entry}`;
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      const name = relative === '' ? entry.name : `${relative}/${entry.name}`;
       const file = path.join(outDir, ...name.split('/'));
-      const stat = fs.lstatSync(file);
-      if (stat.isDirectory()) {
+      if (entry.isDirectory()) {
         walk(name);
-      } else if (stat.isFile()) {
-        files.set(name, fs.readFileSync(file));
       } else {
-        errors.push(`${name}: is not a regular file.`);
+        const content = entry.isFile() ? readRegularFile(file) : undefined;
+        if (content === undefined) {
+          errors.push(`${name}: is not a regular file.`);
+        } else {
+          files.set(name, content);
+        }
       }
     }
   };
@@ -54,6 +81,15 @@ export function buildShowcase(root: string, outDir: string): string[] {
   if (report.errors.length + report.findings.length > 0) {
     throw new BuildError(formatReport(report));
   }
+  try {
+    return buildChecked(loaded, outDir);
+  } catch (error) {
+    fs.rmSync(outDir, { recursive: true, force: true }); // auch bei unerwarteten Fehlern aufräumen
+    throw error;
+  }
+}
+
+function buildChecked(loaded: LoadedPortfolio, outDir: string): string[] {
   writeTree(outDir, loaded.files);
   const recheck: CheckReport = { findings: [], errors: [] };
   const written = readTree(outDir, recheck.errors);

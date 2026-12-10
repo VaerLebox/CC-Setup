@@ -39,7 +39,10 @@ const ALLOWED_ATTRIBUTES: ReadonlySet<string> = new Set([
   'media',
 ]);
 
-/** Die Schlüsselwörter, die auf die Werkstatt oder Marcs Konto zeigen (N-I14). */
+/**
+ * Die Schlüsselwörter, die auf die Werkstatt oder Marcs Konto zeigen (N-I14). Der Name der
+ * Werkstatt-Organisation fehlt noch, weil er nicht feststeht: siehe Issue #33.
+ */
 const WORKSHOP_TERMS = /vaerlebox|cc[-_ ]?setup|github\.com|(?<![\w&])#\d{1,5}(?!\w)/gi;
 
 const MAX_TARGET_LENGTH = 2000;
@@ -107,6 +110,13 @@ const ENTITY_CHARS: Readonly<Record<string, string>> = {
   lowbar: '_',
   hyphen: '-',
   dash: '-',
+  shy: '',
+  zwj: '',
+  zwnj: '',
+  lrm: '',
+  rlm: '',
+  NewLine: '',
+  Tab: '',
 };
 
 /**
@@ -117,7 +127,10 @@ function unescapeText(text: string): string {
   return text
     .replace(/&#x([0-9a-f]{1,6});/gi, (_, hex: string) => codePoint(Number.parseInt(hex, 16)))
     .replace(/&#(\d{1,7});/g, (_, dec: string) => codePoint(Number.parseInt(dec, 10)))
-    .replace(/&([a-z]{2,8});/gi, (all, name: string) => ENTITY_CHARS[name.toLowerCase()] ?? all)
+    .replace(
+      /&([a-z]{2,8});/gi,
+      (all, name: string) => ENTITY_CHARS[name] ?? ENTITY_CHARS[name.toLowerCase()] ?? all,
+    )
     .replace(/\\([!-/:-@[-`{-~])/g, '$1');
 }
 
@@ -183,25 +196,147 @@ function checkTextRules(
       }
     }
   });
+  hiddenEmails(lines.join('\n'), accepted, out);
+}
+
+/** Unsichtbare Zeichen, die in der Darstellung nicht auffallen (weiche Trennung, Nullbreite, BOM). */
+function isInvisible(char: string): boolean {
+  const code = char.codePointAt(0) ?? 0;
+  return code === 0xad || (code >= 0x200b && code <= 0x200f) || code === 0x2060 || code === 0xfeff;
+}
+/** Zeichen, die GitHub beim Darstellen verschluckt oder die Wörter nur optisch trennen. */
+const EMPHASIS = new Set(['*', '_', '~', '`']);
+const ENTITY_AT = /&(?:#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/iy;
+
+interface Normalized {
+  text: string;
+  /** Zeile (ab 1) im Originaltext für jedes Zeichen von `text` */
+  lines: number[];
+}
+
+/** Kurze Kommentare: `<!-->` und `<!--->` enden nach HTML-Regeln sofort. */
+const SHORT_COMMENTS = ['<!-->', '<!--->'] as const;
+
+/** Ende des Kommentars ab `i` (zeigt auf `<!--`); `text.length` wenn nicht beendet. */
+function commentEnd(text: string, i: number): number {
+  const short = SHORT_COMMENTS.find((start) => text.startsWith(start, i));
+  if (short !== undefined) {
+    return i + short.length;
+  }
+  const end = text.indexOf(COMMENT_END, i + COMMENT_START.length);
+  return end < 0 ? text.length : end + COMMENT_END.length;
+}
+
+/** Ende eines Kommentars oder Tags ab `i`; `undefined`, wenn dort keines beginnt. */
+function markupEnd(text: string, i: number, lastTagEnd: number): number | undefined {
+  if (text[i] !== '<') {
+    return undefined;
+  }
+  if (text.startsWith(COMMENT_START, i)) {
+    return commentEnd(text, i);
+  }
+  if (i > lastTagEnd || !/[A-Za-z/!?]/.test(text[i + 1] ?? '')) {
+    return undefined;
+  }
+  return text.indexOf('>', i) + 1;
+}
+
+/**
+ * Bildet ab, was ein Leser sieht: Kommentare und Tags, Entities, Escapes, unsichtbare Zeichen und
+ * Hervorhebungen verschwinden. Ein Durchlauf; merkt sich die Originalzeile je Zeichen.
+ */
+function normalizeVisible(text: string): Normalized {
+  const chars: string[] = [];
+  const lines: number[] = [];
+  const lastTagEnd = text.lastIndexOf('>');
+  let line = 1;
+  const push = (value: string): void => {
+    for (const char of value) {
+      if (!isInvisible(char) && !EMPHASIS.has(char)) {
+        chars.push(char);
+        lines.push(line);
+      }
+    }
+  };
+  let i = 0;
+  while (i < text.length) {
+    const char = text[i] ?? '';
+    const end = markupEnd(text, i, lastTagEnd);
+    if (end !== undefined) {
+      line += text.slice(i, end).split('\n').length - 1;
+      i = end;
+      continue;
+    }
+    if (char === '&') {
+      ENTITY_AT.lastIndex = i;
+      const entity = ENTITY_AT.exec(text)?.[0];
+      if (entity !== undefined) {
+        push(unescapeText(entity));
+        i += entity.length;
+        continue;
+      }
+    }
+    if (char === '\\' && /[!-/:-@[-`{-~]/.test(text[i + 1] ?? '')) {
+      i++;
+      continue;
+    }
+    push(char);
+    line += char === '\n' ? 1 : 0;
+    i++;
+  }
+  return { text: chars.join(''), lines };
 }
 
 /** Trennungsprüfung (N-I14): Verweise auf die Werkstatt oder Marcs Konto, nie freigebbar. */
 export function findWorkshopReferences(text: string): Finding[] {
   const out: Finding[] = [];
+  const seen = new Set<string>();
+  const report = (line: number, term: string): void => {
+    const key = `${String(line)}\u0000${term}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(finding('workshop-reference', line, term));
+    }
+  };
   text.split(/\r\n|\r|\n/).forEach((line, index) => {
     const plain = unescapeText(line);
-    const variants = plain === line ? [line] : [line, plain];
-    const seen = new Set<string>();
-    for (const variant of variants) {
+    for (const variant of plain === line ? [line] : [line, plain]) {
       for (const match of variant.matchAll(WORKSHOP_TERMS)) {
-        if (!seen.has(match[0])) {
-          seen.add(match[0]);
-          out.push(finding('workshop-reference', index + 1, match[0]));
-        }
+        report(index + 1, match[0]);
       }
     }
   });
+  const visible = normalizeVisible(text);
+  const reported = new Set(out.map((item) => item.path));
+  for (const match of visible.text.matchAll(WORKSHOP_TERMS)) {
+    const line = visible.lines[match.index] ?? 1;
+    if (!reported.has(`line ${String(line)}`)) {
+      report(line, match[0]);
+    }
+  }
   return out.slice(0, MAX_FINDINGS);
+}
+
+/** E-Mail-Adressen, die erst nach dem Entfernen von Tags, Entities und Hervorhebung sichtbar werden. */
+function hiddenEmails(text: string, accepted: ReadonlySet<number>, out: Finding[]): void {
+  const visible = normalizeVisible(text);
+  const known = new Set(out.map((item) => `${item.kind}\u0000${item.path}\u0000${item.excerpt}`));
+  let offset = 0;
+  for (const segment of visible.text.split('\n')) {
+    const line = visible.lines[offset] ?? 1;
+    offset += segment.length + 1;
+    if (accepted.has(line)) {
+      continue;
+    }
+    for (const hit of scanText(segment)) {
+      const found = finding(hit.kind, line, hit.value);
+      const key = `${found.kind}\u0000${found.path}\u0000${found.excerpt}`;
+      if (hit.kind === 'email' && !known.has(key)) {
+        known.add(key);
+        out.push(found);
+      }
+    }
+  }
 }
 
 /* ---------- Ziele von Links und Bildern ---------- */
@@ -211,12 +346,18 @@ interface Found {
   image: boolean;
   /** Referenz-Definition: ob Link oder Bild, steht erst an der Verwendung; beide Regeln gelten */
   definition?: boolean;
+  /** Bezeichnung der Referenz-Definition (normalisiert), `undefined` wenn nicht ermittelbar */
+  label?: string | undefined;
+  /** Nicht sicher lesbares Ziel (Zeilenumbruch, zu lang, nicht geschlossen): immer ein Befund */
+  invalid?: boolean;
   start: number;
   end: number;
 }
 
 interface Scan {
   targets: Found[];
+  /** Bereiche `[von, bis)` der HTML-Kommentare */
+  comments: [number, number][];
   htmlProblems: { index: number; value: string }[];
 }
 
@@ -343,12 +484,15 @@ function scanHtml(text: string, scan: Scan): void {
   const closing = new Map<string, boolean>();
   for (let i = text.indexOf('<'); i >= 0 && i < text.length; i = text.indexOf('<', i)) {
     if (text.startsWith(COMMENT_START, i)) {
-      const end = text.indexOf(COMMENT_END, i + COMMENT_START.length);
-      if (end < 0) {
+      const end = commentEnd(text, i);
+      if (SHORT_COMMENTS.some((start) => text.startsWith(start, i))) {
+        scan.htmlProblems.push({ index: i, value: 'short comment' });
+      } else if (!text.slice(i, end).endsWith(COMMENT_END)) {
         scan.htmlProblems.push({ index: i, value: 'unterminated comment' });
         return;
       }
-      i = end + COMMENT_END.length;
+      scan.comments.push([i, end]);
+      i = end;
       continue;
     }
     const after = text[i + 1];
@@ -362,15 +506,15 @@ function scanHtml(text: string, scan: Scan): void {
   }
 }
 
-/** Sucht zum `](` an Position `at` das passende `[` (für die Unterscheidung Link/Bild). */
+/**
+ * Gehört das `](` an Position `at` zu einem Bild (`![`)? Findet sich kein passendes `[`, gilt es als
+ * Bild: die Bild-Regel ist strenger (fail closed).
+ */
 function isImageAt(text: string, at: number): boolean {
   let depth = 0;
   const limit = Math.max(0, at - MAX_LABEL_LENGTH);
   for (let i = at - 1; i >= limit; i--) {
     const char = text[i];
-    if (char === '\n') {
-      return false;
-    }
     if (char === ']') {
       depth++;
     } else if (char === '[') {
@@ -380,31 +524,42 @@ function isImageAt(text: string, at: number): boolean {
       depth--;
     }
   }
-  return false;
+  return true;
 }
 
-/** Inline-Links und -Bilder: `[text](ziel "titel")`. */
+/** Inline-Links und -Bilder: `[text](ziel "titel")`. Unlesbare Ziele sind ein Befund. */
 function scanInline(text: string, scan: Scan): void {
   for (let i = text.indexOf(']('); i >= 0; i = text.indexOf('](', i + 2)) {
     const from = i + 2;
-    const close = text.indexOf(')', from);
-    const newline = text.indexOf('\n', from);
-    if (close < 0 || (newline >= 0 && newline < close) || close - from > MAX_TARGET_LENGTH) {
+    const window = text.slice(from, from + MAX_TARGET_LENGTH + 1);
+    const close = window.indexOf(')');
+    const newline = window.indexOf('\n');
+    if (close < 0 || (newline >= 0 && newline < close)) {
+      const value = window.slice(0, 40).replace(/\s+/g, ' ');
+      scan.targets.push({ value, image: true, invalid: true, start: from, end: from });
       continue;
     }
-    const inner = text.slice(from, close).trim();
+    const inner = window.slice(0, close).trim();
     const value = inner.startsWith('<')
       ? inner.slice(1, Math.max(inner.indexOf('>'), 1))
       : (inner.split(/\s+/, 1)[0] ?? '');
-    scan.targets.push({ value, image: isImageAt(text, i), start: from, end: close });
+    scan.targets.push({ value, image: isImageAt(text, i), start: from, end: from + close });
   }
 }
 
 const AUTOLINK = /<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]{0,2000})>/g;
-const REFERENCE_DEFINITION =
-  /^ {0,3}\[(?!\^)[^\]\n]{1,200}\]:[ \t]*(<[^>\n]{0,2000}>|\S{1,2000})/gm;
-const BARE_URL = /(?:\b[a-z][a-z0-9+.-]{1,31}:\/\/|\bwww\.)[^\s<>"'`]{0,2000}/gi;
-const TRAILING_PUNCTUATION = /[.,;:!?)\]*_~]+$/;
+const BARE_URL =
+  /(?:\b[a-z][a-z0-9+.-]{1,31}:\/\/|\bwww\.|(?<![\w:/.])\/\/(?=[\w[]))[^\s<>"'`]{0,2000}/gi;
+const TRAILING_PUNCTUATION = '.,;:!?)]*_~';
+
+/** Schneidet die Zeichen aus `chars` vom Ende ab (Schleife statt Regex: kein Backtracking). */
+function stripEnd(value: string, chars: string): string {
+  let end = value.length;
+  while (end > 0 && chars.includes(value[end - 1] ?? '')) {
+    end--;
+  }
+  return value.slice(0, end);
+}
 
 function scanAutolinks(text: string, scan: Scan): void {
   for (const match of text.matchAll(AUTOLINK)) {
@@ -417,13 +572,90 @@ function scanAutolinks(text: string, scan: Scan): void {
   }
 }
 
+function normalizeLabel(label: string): string {
+  return unescapeText(label).trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/**
+ * Referenz-Definitionen `[label]: ziel`. Bewusst grob und streng: jedes `]:` gilt, das Ziel darf in
+ * der nächsten Zeile oder hinter `>` (Zitat) stehen, das Label beliebig lang sein.
+ */
 function scanDefinitions(text: string, scan: Scan): void {
-  for (const match of text.matchAll(REFERENCE_DEFINITION)) {
-    const raw = match[1] ?? '';
-    const value = raw.startsWith('<') ? raw.slice(1, -1) : raw;
-    const end = match.index + match[0].length;
-    scan.targets.push({ value, image: false, definition: true, start: end - raw.length, end });
+  for (let i = text.indexOf(']:'); i >= 0; i = text.indexOf(']:', i + 2)) {
+    let from = i + 2;
+    const gapEnd = Math.min(text.length, from + MAX_TARGET_LENGTH);
+    while (from < gapEnd && (isSpace(text[from]) || text[from] === '>')) {
+      from++;
+    }
+    const window = text.slice(from, from + MAX_TARGET_LENGTH + 2);
+    const bracketed = window.startsWith('<');
+    const end = bracketed ? window.indexOf('>') : window.search(/[\s<>]|$/);
+    const value = bracketed ? window.slice(1, Math.max(end, 1)) : window.slice(0, end);
+    if (value === '') {
+      continue;
+    }
+    const before = text.slice(Math.max(0, i - MAX_LABEL_LENGTH - 100), i);
+    const open = before.lastIndexOf('[');
+    if (before[open + 1] === '^') {
+      continue; // Fußnote
+    }
+    scan.targets.push({
+      value,
+      image: false,
+      definition: true,
+      label: open < 0 ? undefined : normalizeLabel(before.slice(open + 1)),
+      invalid: end < 0 || value.length > MAX_TARGET_LENGTH,
+      start: from,
+      end: from + Math.max(end, value.length),
+    });
   }
+}
+
+interface ReferenceUses {
+  image: Set<string>;
+  link: Set<string>;
+}
+
+/** Ordnet jedem `[` das passende `]` zu (ein Durchlauf mit Stapel, linear). */
+function matchBrackets(text: string): Map<number, number> {
+  const closeOf = new Map<number, number>();
+  const open: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '[') {
+      open.push(i);
+    } else if (text[i] === ']') {
+      const start = open.pop();
+      if (start !== undefined) {
+        closeOf.set(start, i);
+      }
+    }
+  }
+  return closeOf;
+}
+
+/** Findet die Verwendungen `[text][label]`, `[label][]`, `[label]` und `![…]` von Referenzen. */
+function collectReferenceUses(text: string): ReferenceUses {
+  const uses: ReferenceUses = { image: new Set(), link: new Set() };
+  const closeOf = matchBrackets(text);
+  let skipUntil = 0; // das zweite `[…]` einer Referenz ist keine eigene Verwendung
+  for (let i = text.indexOf('['); i >= 0; i = text.indexOf('[', i + 1)) {
+    const close = closeOf.get(i) ?? -1;
+    if (i < skipUntil || close < 0 || close - i > MAX_LABEL_LENGTH) {
+      continue;
+    }
+    if (text[close + 1] === '(' || text[close + 1] === ':') {
+      continue;
+    }
+    let label = text.slice(i + 1, close);
+    if (text[close + 1] === '[') {
+      const end = text.indexOf(']', close + 2);
+      const name = end < 0 || end - close > MAX_LABEL_LENGTH ? '' : text.slice(close + 2, end);
+      label = name === '' ? label : name;
+      skipUntil = end < 0 ? skipUntil : end;
+    }
+    (text[i - 1] === '!' ? uses.image : uses.link).add(normalizeLabel(label));
+  }
+  return uses;
 }
 
 /** Nackte Adressen, die nicht schon als Ziel einer anderen Schreibweise erfasst sind. */
@@ -436,7 +668,7 @@ function scanBareUrls(text: string, scan: Scan): void {
     if (covered[match.index] === 1) {
       continue;
     }
-    const value = match[0].replace(TRAILING_PUNCTUATION, '');
+    const value = stripEnd(match[0], TRAILING_PUNCTUATION);
     scan.targets.push({
       value,
       image: false,
@@ -447,7 +679,7 @@ function scanBareUrls(text: string, scan: Scan): void {
 }
 
 function scanTargets(text: string): Scan {
-  const scan: Scan = { targets: [], htmlProblems: [] };
+  const scan: Scan = { targets: [], comments: [], htmlProblems: [] };
   scanHtml(text, scan);
   scanInline(text, scan);
   scanAutolinks(text, scan);
@@ -456,10 +688,20 @@ function scanTargets(text: string): Scan {
   return scan;
 }
 
-/** Alle Link- und Bild-Ziele eines Markdown-Textes (alle Schreibweisen). */
-export function collectLinkTargets(text: string): LinkTarget[] {
+/**
+ * Alle Link- und Bild-Ziele eines Markdown-Textes (alle Schreibweisen). Mit `visibleOnly` zählen
+ * Ziele in HTML-Kommentaren nicht (sie erscheinen nicht auf der Seite).
+ */
+export function collectLinkTargets(
+  text: string,
+  options: { visibleOnly?: boolean } = {},
+): LinkTarget[] {
   const lines = new LineIndex(text);
-  return scanTargets(text).targets.map((target) => ({
+  const scan = scanTargets(text);
+  const visible = (target: Found): boolean =>
+    options.visibleOnly !== true ||
+    !scan.comments.some(([from, to]) => target.start >= from && target.start < to);
+  return scan.targets.filter(visible).map((target) => ({
     value: target.value,
     image: target.image,
     line: lines.lineOf(target.start),
@@ -488,7 +730,7 @@ export function resolveRelativeTarget(value: string, from: string): string | und
     return undefined;
   }
   const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(from), decoded));
-  const trimmed = resolved.replace(/\/+$/, '');
+  const trimmed = stripEnd(resolved, '/');
   if (trimmed === '..' || trimmed.startsWith('../')) {
     return undefined;
   }
@@ -528,6 +770,9 @@ function targetExists(resolved: string, files: ReadonlySet<string>): boolean {
 }
 
 function isAllowedTarget(value: string, image: boolean, ctx: MarkdownContext): boolean {
+  if (/&(?:#\w+|[a-z]\w*);/i.test(value)) {
+    return false; // Entities im Ziel (`https&colon;//…`): nicht entschlüsseln, ablehnen
+  }
   if (value.startsWith('#') && value.length > 1) {
     return !image; // Sprung innerhalb der Seite
   }
@@ -536,6 +781,28 @@ function isAllowedTarget(value: string, image: boolean, ctx: MarkdownContext): b
   }
   const resolved = resolveRelativeTarget(value, ctx.path);
   return resolved !== undefined && targetExists(resolved, ctx.files);
+}
+
+/**
+ * Links und Bilder prüfen verschieden. Bei einer Referenz-Definition zählt die Verwendung: wer
+ * als Bild benutzt wird, muss die Bild-Regel erfüllen, wer als Link benutzt wird, die Link-Regel.
+ * Ohne erkennbare Verwendung genügt eine der beiden; ohne erkennbares Label müssen beide passen.
+ */
+function isTargetAllowed(target: Found, uses: ReferenceUses, ctx: MarkdownContext): boolean {
+  if (target.invalid === true) {
+    return false;
+  }
+  if (target.definition !== true) {
+    return isAllowedTarget(target.value, target.image, ctx);
+  }
+  const asImage = target.label === undefined || uses.image.has(target.label);
+  const asLink = target.label === undefined || uses.link.has(target.label);
+  const imageOk = isAllowedTarget(target.value, true, ctx);
+  const linkOk = isAllowedTarget(target.value, false, ctx);
+  if (!asImage && !asLink) {
+    return imageOk || linkOk;
+  }
+  return (!asImage || imageOk) && (!asLink || linkOk);
 }
 
 /**
@@ -554,11 +821,9 @@ export function checkMarkdown(text: string, ctx: MarkdownContext): Finding[] {
   out.push(...findWorkshopReferences(text));
   const index = new LineIndex(text);
   const scan = scanTargets(text);
+  const uses = collectReferenceUses(text);
   for (const target of scan.targets) {
-    const allowed =
-      isAllowedTarget(target.value, target.image, ctx) ||
-      (target.definition === true && isAllowedTarget(target.value, true, ctx));
-    if (!allowed) {
+    if (!isTargetAllowed(target, uses, ctx)) {
       out.push(finding('markdown-link', index.lineOf(target.start), target.value));
     }
   }

@@ -46,7 +46,9 @@ function write(relative: string, content: unknown): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(
     file,
-    typeof content === 'string' || Buffer.isBuffer(content) ? content : JSON.stringify(content),
+    typeof content === 'string' || Buffer.isBuffer(content)
+      ? content
+      : `${JSON.stringify(content, null, 2)}\n`,
   );
 }
 

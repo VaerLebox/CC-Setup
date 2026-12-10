@@ -112,7 +112,7 @@ describe('separation check on all published files (N-I14, N-T5)', () => {
       edit(WORKFLOW, (text) => {
         const workflow = JSON.parse(text) as { name: string };
         workflow.name = `Flow ${term}`;
-        return JSON.stringify(workflow);
+        return `${JSON.stringify(workflow, null, 2)}\n`;
       });
       const files = checkPortfolio(root)
         .findings.filter((item) => item.kind === 'workshop-reference')
@@ -127,7 +127,7 @@ describe('separation check on all published files (N-I14, N-T5)', () => {
     edit(WORKFLOW, (text) => {
       const workflow = JSON.parse(text) as { name: string };
       workflow.name = 'Flow VaerLebox';
-      return JSON.stringify(workflow);
+      return `${JSON.stringify(workflow, null, 2)}\n`;
     });
     edit(`workflows/${SLUG}/meta.json`, (text) => {
       const meta = JSON.parse(text) as WorkflowMeta;
@@ -222,7 +222,7 @@ describe('workflow.json checks', () => {
           parameters: { jsCode },
         },
       ];
-      return JSON.stringify(workflow);
+      return `${JSON.stringify(workflow, null, 2)}\n`;
     };
     const escapes = code("const a = 'x\\nstream\\nend'; const r = /\\bset\\b/;");
     expect(escapes).toContain('\\\\nstream\\\\n');

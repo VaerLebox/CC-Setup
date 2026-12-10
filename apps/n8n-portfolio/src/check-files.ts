@@ -155,6 +155,9 @@ function unexpectedEntries(
 
 /** Quelle des Schaufensters: Dateien aus `showcase/` und `CHANGELOG.md`. */
 function loadShowcaseRoot(root: string, report: CheckReport, files: Map<string, Buffer>): void {
+  if (isLinkedFolder(root, 'showcase', report)) {
+    return;
+  }
   unexpectedEntries(
     report,
     root,
@@ -223,9 +226,22 @@ function loadWorkflowFolder(
   }
 }
 
+/** Ist `name` unter `root` ein verlinkter Ordner? Dann ein Fehler: er könnte aus dem Paket zeigen. */
+function isLinkedFolder(root: string, name: string, report: CheckReport): boolean {
+  try {
+    if (fs.lstatSync(path.join(root, name)).isSymbolicLink()) {
+      report.errors.push(`${name}: is not a regular folder.`);
+      return true;
+    }
+  } catch {
+    return false; // fehlt: das meldet der jeweilige Aufrufer
+  }
+  return false;
+}
+
 function listWorkflowFolders(root: string, report: CheckReport): string[] {
   const dir = path.join(root, 'workflows');
-  if (!fs.existsSync(dir)) {
+  if (isLinkedFolder(root, 'workflows', report) || !fs.existsSync(dir)) {
     return [];
   }
   const slugs: string[] = [];

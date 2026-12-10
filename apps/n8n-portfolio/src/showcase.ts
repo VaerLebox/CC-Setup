@@ -16,8 +16,10 @@ export const PUBLISHED_WORKFLOW_FILES = ['workflow.json', 'README.md', 'screensh
 export const PUBLISHED_ROOT_FILES = ['README.md', 'LICENSE', 'CHANGELOG.md'] as const;
 
 const WORKFLOW_FILE = /^workflows\/([^/]+)\/(workflow\.json|README\.md|screenshot\.png)$/;
-const CREDENTIALS_HEADING = /^(#{1,6})[ \t]+required credentials[ \t]*#*[ \t]*$/i;
 const HEADING = /^(#{1,6})[ \t]+\S/;
+const CREDENTIALS_TITLE = 'required credentials';
+/** Größte Verschachtelung in `workflow.json` beim Durchsuchen der Texte. */
+const MAX_JSON_DEPTH = 100;
 const WORKFLOW_MENTION = /(?<![\w./-])workflows\/([A-Za-z0-9_-]+)/g;
 
 export type ShowcaseFiles = ReadonlyMap<string, Uint8Array>;
@@ -34,7 +36,33 @@ function inconsistent(out: FileFinding[], file: string, value: string): void {
   out.push({ file, kind: 'inconsistent', path: '', excerpt: mask(value) });
 }
 
-/** `workflow.json`: Trennungsprüfung auf dem Rohtext, alle weiteren Regeln auf den geparsten Strings. */
+/** Alle Texte und Schlüssel eines JSON-Werts mit ihrem Pfad (ohne Rekursion, Tiefe begrenzt). */
+function jsonTexts(value: unknown): { path: string; text: string }[] | undefined {
+  const out: { path: string; text: string }[] = [];
+  const stack: { path: string; value: unknown; depth: number }[] = [{ path: '', value, depth: 0 }];
+  for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
+    if (item.depth > MAX_JSON_DEPTH) {
+      return undefined;
+    }
+    if (typeof item.value === 'string') {
+      out.push({ path: item.path, text: item.value });
+    } else if (item.value !== null && typeof item.value === 'object') {
+      for (const [key, child] of Object.entries(item.value)) {
+        const path = `${item.path}.${key}`;
+        out.push({ path, text: key });
+        stack.push({ path, value: child, depth: item.depth + 1 });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * `workflow.json`: nur in der kanonischen Form von `pull` (zwei Leerzeichen, abschließender
+ * Zeilenumbruch). Doppelte Schlüssel würden beim Parsen verschwinden, der Rohtext aber veröffentlicht
+ * werden; in kanonischer Form kann das nicht vorkommen. Trennungsprüfung auf Rohtext und auf allen
+ * geparsten Texten und Schlüsseln (JSON-Escapes), alle weiteren Regeln auf den geparsten Strings.
+ */
 function checkWorkflowFile(
   name: string,
   text: string,
@@ -42,7 +70,8 @@ function checkWorkflowFile(
   out: FileFinding[],
   errors: string[],
 ): void {
-  add(out, name, findWorkshopReferences(text));
+  const rawFindings = findWorkshopReferences(text);
+  add(out, name, rawFindings);
   let parsed: unknown;
   try {
     parsed = JSON.parse(text) as unknown;
@@ -50,22 +79,64 @@ function checkWorkflowFile(
     errors.push(`${name}: is not valid JSON.`);
     return;
   }
+  if (text !== `${JSON.stringify(parsed, null, 2)}\n`) {
+    errors.push(`${name}: is not in canonical form (as written by pull).`);
+    return;
+  }
+  const texts = jsonTexts(parsed);
+  if (texts === undefined) {
+    errors.push(`${name}: is nested too deeply.`);
+    return;
+  }
+  const known = new Set(rawFindings.map((item) => item.excerpt));
+  for (const item of texts) {
+    const hidden = findWorkshopReferences(item.text).filter((found) => !known.has(found.excerpt));
+    out.push(...hidden.map((found) => ({ ...found, file: name, path: item.path })));
+  }
   if (meta !== undefined) {
     add(out, name, checkWorkflow(parsed, meta));
   }
 }
 
+/** Ebene der Überschrift `Required credentials`, sonst `undefined` (Vergleich ohne Regex). */
+function headingLevel(line: string): number | undefined {
+  const trimmed = line.trim();
+  const hashes = trimmed.length - trimmed.replace(/^#+/, '').length;
+  if (hashes < 1 || hashes > 6) {
+    return undefined;
+  }
+  let title = trimmed.slice(hashes);
+  if (!/^[ \t]/.test(title)) {
+    return undefined;
+  }
+  while (title.endsWith('#')) {
+    title = title.slice(0, -1);
+  }
+  return title.trim().toLowerCase() === CREDENTIALS_TITLE ? hashes : undefined;
+}
+
 /** Abschnitt unter der Überschrift `Required credentials` (bis zur nächsten gleich hohen). */
 function credentialsSection(text: string): string | undefined {
   const lines = text.split(/\r\n|\r|\n/);
-  const startIndex = lines.findIndex((line) => CREDENTIALS_HEADING.test(line));
+  const startIndex = lines.findIndex((line) => headingLevel(line) !== undefined);
   if (startIndex < 0) {
     return undefined;
   }
-  const level = (CREDENTIALS_HEADING.exec(lines[startIndex] ?? '')?.[1] ?? '#').length;
+  const level = headingLevel(lines[startIndex] ?? '') ?? 1;
   const rest = lines.slice(startIndex + 1);
   const end = rest.findIndex((line) => (HEADING.exec(line)?.[1] ?? '######1').length <= level);
   return (end < 0 ? rest : rest.slice(0, end)).join('\n');
+}
+
+/** Kommt `word` als ganzes Wort vor (Buchstaben, Ziffern, `-`, `_` davor/danach zählen nicht)? */
+function containsWord(text: string, word: string): boolean {
+  const isWordChar = (char: string | undefined): boolean => /[\w-]/.test(char ?? '');
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    if (!isWordChar(text[at - 1]) && !isWordChar(text[at + word.length])) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function checkPrototypeReadme(
@@ -83,7 +154,7 @@ function checkPrototypeReadme(
     return;
   }
   for (const credential of meta.requiredCredentials) {
-    if (!section.includes(credential)) {
+    if (!containsWord(section, credential)) {
       inconsistent(out, file, credential);
     }
   }
@@ -92,7 +163,7 @@ function checkPrototypeReadme(
 function checkRootReadme(text: string, manifest: PortfolioManifest, out: FileFinding[]): void {
   const file = 'README.md';
   const linked = new Set<string>();
-  for (const target of collectLinkTargets(text)) {
+  for (const target of collectLinkTargets(text, { visibleOnly: true })) {
     if (!isAbsoluteTarget(target.value)) {
       const resolved = resolveRelativeTarget(target.value, file);
       if (resolved !== undefined) {
