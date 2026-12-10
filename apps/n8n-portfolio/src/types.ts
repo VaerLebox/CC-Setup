@@ -70,7 +70,8 @@ export type FindingKind =
   | 'inconsistent'
   | 'image-format'
   | 'image-metadata'
-  | 'image-size';
+  | 'image-size'
+  | 'google-id';
 
 export interface Finding {
   kind: FindingKind;
