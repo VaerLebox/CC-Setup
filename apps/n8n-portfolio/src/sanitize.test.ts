@@ -72,6 +72,25 @@ describe('sanitizeWorkflow – allowlists', () => {
     expect(result.findings).toEqual([]);
   });
 
+  it.each([
+    'description',
+    'sourceWorkflowId',
+    'triggerCount',
+    'parentFolder',
+    'zz-random-field-91',
+  ])('drops unknown top-level field %s without reporting it or outputting its value', (field) => {
+    const result = sanitizeWorkflow({ ...loadRaw(), [field]: { note: 'FAKE-LEAK-9' } });
+    expect(field in result.workflow).toBe(false);
+    expect(Object.keys(result.workflow).sort()).toEqual([
+      'connections',
+      'name',
+      'nodes',
+      'settings',
+    ]);
+    expect(result.findings).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain('FAKE-LEAK-9');
+  });
+
   it('drops other settings (errorWorkflow, callerIds)', () => {
     const json = JSON.stringify(sanitizeWorkflow(loadRaw()).workflow);
     expect(json).not.toContain('FAKEERRORWF');
@@ -127,14 +146,13 @@ describe('sanitizeWorkflow – allowlists', () => {
     ]);
   });
 
-  it('reports unknown top-level and node fields as findings and drops them', () => {
+  it('drops unknown top-level fields and reports unknown node fields', () => {
     const raw = loadRaw();
     raw.surpriseField = 'FAKE-SURPRISE';
     const nodes = raw.nodes as Record<string, unknown>[];
     (nodes[0] as Record<string, unknown>).weirdNodeField = 'x';
     const result = sanitizeWorkflow(raw);
     expect(result.findings).toEqual([
-      { kind: 'unknown-field', path: 'surpriseField', excerpt: 'surp…(13)' },
       { kind: 'unknown-field', path: 'nodes[0].weirdNodeField', excerpt: 'weir…(14)' },
     ]);
     expect(JSON.stringify(result.workflow)).not.toContain('FAKE-SURPRISE');

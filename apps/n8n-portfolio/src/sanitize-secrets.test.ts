@@ -261,7 +261,6 @@ describe('sanitizeWorkflow – names and connections (M1)', () => {
     const result = sanitizeWorkflow({ ...raw, 'extra marc@real.test': 1 });
     const paths = [...result.replacements, ...result.findings].map((x) => x.path);
     expect(paths).toContain('connections.[key#0]');
-    expect(paths).toContain('[key#3]');
     expect(paths.join('|')).not.toMatch(/marc|real\.test|Mail/);
   });
 

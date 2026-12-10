@@ -21,24 +21,11 @@ import type {
 /** Maximale Verschachtelungstiefe der Rohdaten; tiefere Eingaben werden abgelehnt. */
 export const MAX_DEPTH = 64;
 
-/** Felder, die der Sanitizer bewusst und ohne Befund entfernt (ADR 0004, Abschnitt 5). */
-const REMOVED_WORKFLOW_FIELDS: ReadonlySet<string> = new Set([
-  'id',
-  'active',
-  'isArchived',
-  'createdAt',
-  'updatedAt',
-  'staticData',
-  'pinData',
-  'versionId',
-  'activeVersionId',
-  'activeVersion',
-  'versionCounter',
-  'meta',
-  'tags',
-  'shared',
-  'nodeGroups',
-]);
+/**
+ * Einzige Top-Level-Felder, die der Sanitizer übernimmt (Allowlist, ADR 0004, Abschnitt 5).
+ * Alle anderen Felder (z. B. `id`, `tags`, `description`, `parentFolder`) werden ohne Befund
+ * verworfen und nie ausgegeben; die Prüfung (`check`) meldet unbekannte Felder weiterhin.
+ */
 export const KEPT_WORKFLOW_FIELDS: ReadonlySet<string> = new Set([
   'name',
   'nodes',
@@ -556,7 +543,6 @@ export function sanitizeWorkflow(raw: unknown): SanitizeResult {
   }
 
   const ctx: Context = { replacements: [], findings: [] };
-  reportUnknownFields(raw, KEPT_WORKFLOW_FIELDS, REMOVED_WORKFLOW_FIELDS, '', ctx);
   reportForbiddenKeys(raw, ctx);
 
   const credentialTypes = new Set<string>();
