@@ -1,20 +1,5 @@
 {
   "slug": "demo-order-alerts",
-  "title": "Order alerts (demo)",
-  "summary": "Receives new orders by webhook and alerts the team about large ones.",
-  "problem": "Large orders need quick attention, but the team does not want to watch a dashboard all day.",
-  "solution": "A webhook receives each order, an IF node picks the large ones and a message is sent to the team chat.",
-  "steps": [
-    "A webhook receives the order as JSON.",
-    "The order is enriched with data from a REST API.",
-    "An IF node checks whether the total is above the threshold.",
-    "Large orders are announced in the team chat; all others are ignored."
-  ],
-  "setup": [
-    "Import workflow.json into n8n.",
-    "Create the chat credential and select it in the notification node.",
-    "Activate the workflow and send a test order to the webhook URL."
-  ],
   "requiredCredentials": ["slackApi"],
   "origin": "new",
   "allowedValues": []

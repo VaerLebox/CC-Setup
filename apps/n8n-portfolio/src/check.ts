@@ -28,7 +28,7 @@ const MAX_FINDINGS = 500;
  * `high-entropy`) nie: ein Agent könnte sonst einen echten Schlüssel freigeben (N-T5).
  * `private-url` ebenfalls nie: in einem öffentlichen Schaufenster gibt es dafür keinen Grund (N-E3).
  */
-const ALLOWABLE_KINDS: ReadonlySet<FindingKind> = new Set([
+export const ALLOWABLE_KINDS: ReadonlySet<FindingKind> = new Set([
   'email',
   'unknown-host',
   'local-path',
@@ -37,6 +37,8 @@ const ALLOWABLE_KINDS: ReadonlySet<FindingKind> = new Set([
 
 /** Eine Ausnahme gilt nur für kurze Strings, damit ein Prüfer sie wirklich lesen kann (M1). */
 const MAX_EXCEPTION_LENGTH = 300;
+/** Ausnahmen für Zeilen der README des Prototyps (`README.md:<zeile>`); prüft `checkMarkdown`. */
+export const README_EXCEPTION_PATH = /^README\.md:([1-9]\d{0,5})$/;
 const WEBHOOK_PATH = /^nodes\[\d+\]\.parameters\.path$/;
 
 interface TextEntry {
@@ -163,7 +165,7 @@ function distinctHits(hits: readonly Hit[]): number {
 }
 
 /** Eine Ausnahme ist nur gültig bei kurzem String, genau einem Treffer und freigebbarer Art. */
-function isValidException(text: string, hits: readonly Hit[]): boolean {
+export function isValidException(text: string, hits: readonly Hit[]): boolean {
   return (
     text.length <= MAX_EXCEPTION_LENGTH &&
     distinctHits(hits) === 1 &&
@@ -183,6 +185,9 @@ function checkExceptions(
 ): Finding[] {
   const out: Finding[] = [];
   meta.allowedValues.forEach((entry, index) => {
+    if (README_EXCEPTION_PATH.test(entry.path)) {
+      return;
+    }
     const path = `allowedValues[${String(index)}]`;
     if (
       texts.get(entry.path) !== entry.value ||
@@ -238,7 +243,7 @@ export function checkWorkflow(workflow: unknown, meta: WorkflowMeta): Finding[] 
 }
 
 /** Arten, die für Begleittexte gelten (meta.json, portfolio.json, CHANGELOG.md; N-I2). */
-const COMPANION_KINDS: ReadonlySet<FindingKind> = new Set([
+export const COMPANION_KINDS: ReadonlySet<FindingKind> = new Set([
   'secret-pattern',
   'high-entropy',
   'email',

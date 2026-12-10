@@ -1,7 +1,4 @@
 {
   "version": "0.1.0",
-  "title": "n8n Automation Portfolio",
-  "introEn": "A collection of sanitized, importable n8n workflows. Each one comes with a diagram, a short description and the list of credentials you need to set up.",
-  "summaryDe": "Eine Sammlung bereinigter n8n-Workflows zum Importieren, jeweils mit Diagramm, Beschreibung und Liste der benötigten Zugangsdaten.",
   "workflows": ["demo-order-alerts"]
 }

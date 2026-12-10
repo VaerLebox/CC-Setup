@@ -12,20 +12,11 @@ const FAKE_OPENAI = ['sk', '-test-FAKE', 'NOTREAL1234567890'].join('');
 
 const manifest = (workflows: string[] = []): unknown => ({
   version: '1.0.0',
-  title: 'Portfolio',
-  introEn: 'Intro',
-  summaryDe: 'Kurz',
   workflows,
 });
 
 const meta = (slug: string, extra: Record<string, unknown> = {}): unknown => ({
   slug,
-  title: 'Demo',
-  summary: 'Summary',
-  problem: 'Problem',
-  solution: 'Solution',
-  steps: ['One'],
-  setup: ['Two'],
   requiredCredentials: [],
   origin: 'new',
   allowedValues: [],
@@ -53,12 +44,32 @@ let root = '';
 function write(relative: string, content: unknown): void {
   const file = path.join(root, ...relative.split('/'));
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+  fs.writeFileSync(
+    file,
+    typeof content === 'string' || Buffer.isBuffer(content) ? content : JSON.stringify(content),
+  );
+}
+
+const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
+
+function rootReadme(slugs: string[]): string {
+  const rows = slugs.map(
+    (slug) => `[${slug}](workflows/${slug}) ![shot](workflows/${slug}/screenshot.png)`,
+  );
+  return ['# Showcase', '', ...rows, ''].join('\n');
+}
+
+/** Schreibt Wurzel-README und Lizenz des Schaufensters. */
+function writeShowcase(slugs: string[] = []): void {
+  write('showcase/README.md', rootReadme(slugs));
+  write('showcase/LICENSE', 'MIT License\n');
 }
 
 function writeWorkflow(slug: string, parameters: Record<string, unknown> = {}): void {
   write(`workflows/${slug}/workflow.json`, workflow(parameters));
   write(`workflows/${slug}/meta.json`, meta(slug));
+  write(`workflows/${slug}/README.md`, `# ${slug}\n`);
+  write(`workflows/${slug}/screenshot.png`, PNG);
 }
 
 beforeEach(() => {
@@ -72,12 +83,14 @@ afterEach(() => {
 describe('checkPortfolio', () => {
   it('passes an empty portfolio without a workflows folder', () => {
     write('portfolio.json', manifest());
+    writeShowcase();
     expect(checkPortfolio(root)).toEqual({ findings: [], errors: [] });
   });
 
   it('passes an empty workflows folder and a clean workflow', () => {
     write('portfolio.json', manifest(['demo']));
-    fs.mkdirSync(path.join(root, 'workflows'));
+    writeShowcase(['demo']);
+    fs.mkdirSync(path.join(root, 'workflows'), { recursive: true });
     writeWorkflow('demo', { url: 'https://api.example.com/v1' });
     write('CHANGELOG.md', '## 1.0.0\n- First release\n');
     expect(checkPortfolio(root)).toEqual({ findings: [], errors: [] });
@@ -92,34 +105,39 @@ describe('checkPortfolio', () => {
   });
 
   it('reports a finding in portfolio.json', () => {
-    write('portfolio.json', { ...(manifest() as object), introEn: `key ${FAKE_OPENAI}` });
-    const { findings } = checkPortfolio(root);
-    expect(findings.map((item) => `${item.file} ${item.path} ${item.kind}`)).toEqual([
-      'portfolio.json introEn secret-pattern',
-    ]);
+    write('portfolio.json', { ...(manifest() as object), version: `key ${FAKE_OPENAI}` });
+    const { findings, errors } = checkPortfolio(root);
+    expect(findings.filter((item) => item.file === 'portfolio.json')).toEqual([]);
+    expect(errors).toContain('portfolio.json: portfolio.json: "version" must be a SemVer version.');
+    expect(JSON.stringify(errors)).not.toContain(FAKE_OPENAI);
   });
 
   it('reports a finding in meta.json (not in the allowed value itself)', () => {
     write('portfolio.json', manifest(['demo']));
-    write('workflows/demo/workflow.json', workflow({ mail: 'someone@company.test' }));
+    writeShowcase(['demo']);
+    writeWorkflow('demo', { mail: 'someone@company.test' });
     write(
       'workflows/demo/meta.json',
       meta('demo', {
-        steps: ['Write to jane@company.test'],
         allowedValues: [
-          { path: 'nodes[0].parameters.mail', value: 'someone@company.test', reason: 'Demo' },
+          {
+            path: 'nodes[0].parameters.mail',
+            value: 'someone@company.test',
+            reason: 'Write to jane@company.test',
+          },
         ],
       }),
     );
     const { findings, errors } = checkPortfolio(root);
     expect(errors).toEqual([]);
     expect(findings.map((item) => `${item.file} ${item.path} ${item.kind}`)).toEqual([
-      'workflows/demo/meta.json steps[0] email',
+      'workflows/demo/meta.json allowedValues[0].reason email',
     ]);
   });
 
   it('reports findings in workflow.json and CHANGELOG.md', () => {
     write('portfolio.json', manifest(['demo']));
+    writeShowcase(['demo']);
     writeWorkflow('demo', { url: 'http://localhost:5678' });
     write('CHANGELOG.md', `## 1.0.0\n${FAKE_OPENAI}\n`);
     const found = checkPortfolio(root).findings.map((item) => `${item.file} ${item.path}`);
@@ -133,6 +151,8 @@ describe('checkPortfolio', () => {
 
   it('reports invalid workflow.json and meta.json', () => {
     write('portfolio.json', manifest(['demo']));
+    writeShowcase(['demo']);
+    writeWorkflow('demo');
     write('workflows/demo/workflow.json', '{ broken');
     write('workflows/demo/meta.json', { slug: 'other' });
     const { errors } = checkPortfolio(root);
@@ -144,14 +164,35 @@ describe('checkPortfolio', () => {
     );
   });
 
-  it('reports a missing meta.json or workflow.json', () => {
-    write('portfolio.json', manifest(['demo']));
-    write('workflows/demo/workflow.json', workflow());
-    expect(checkPortfolio(root).errors).toContain('workflows/demo/meta.json: could not be read.');
+  it.each(['workflow.json', 'meta.json', 'README.md', 'screenshot.png'])(
+    'reports a missing %s as missing-file',
+    (name) => {
+      write('portfolio.json', manifest(['demo']));
+      writeShowcase(['demo']);
+      writeWorkflow('demo');
+      fs.rmSync(path.join(root, 'workflows', 'demo', name));
+      const missing = checkPortfolio(root).findings.filter((item) => item.kind === 'missing-file');
+      expect(missing.map((item) => item.file)).toEqual([`workflows/demo/${name}`]);
+    },
+  );
+
+  it.each(['README.md', 'LICENSE'])('reports a missing showcase/%s as missing-file', (name) => {
+    write('portfolio.json', manifest());
+    writeShowcase();
+    fs.rmSync(path.join(root, 'showcase', name));
+    const missing = checkPortfolio(root).findings.filter((item) => item.kind === 'missing-file');
+    expect(missing.map((item) => item.file)).toEqual([`showcase/${name}`]);
+  });
+
+  it('reports a missing showcase folder', () => {
+    write('portfolio.json', manifest());
+    const missing = checkPortfolio(root).findings.filter((item) => item.kind === 'missing-file');
+    expect(missing.map((item) => item.file)).toEqual(['showcase/README.md', 'showcase/LICENSE']);
   });
 
   it('reports mismatches between portfolio.json and the folders', () => {
     write('portfolio.json', manifest(['listed']));
+    writeShowcase(['listed']);
     writeWorkflow('unlisted');
     const { errors } = checkPortfolio(root);
     expect(errors).toEqual(
@@ -164,19 +205,26 @@ describe('checkPortfolio', () => {
 
   it('reports unexpected files and masks odd names', () => {
     write('portfolio.json', manifest(['demo']));
+    writeShowcase(['demo']);
     writeWorkflow('demo');
     write('workflows/demo/raw-export.json', '{}');
     write('workflows/README.md', 'x');
+    write('showcase/index.html', '<p>x</p>');
     write(`workflows/Bad Name ${FAKE_OPENAI}/x.json`, '{}');
-    const output = JSON.stringify(checkPortfolio(root).errors);
-    expect(output).toContain('workflows/demo: contains an unexpected entry (raw-…(15)).');
-    expect(output).toContain('workflows: unexpected entry (READ…(9)).');
-    expect(output).toContain('Bad?…(');
-    expect(output).not.toContain(FAKE_OPENAI);
+    const unexpected = checkPortfolio(root).findings.filter(
+      (item) => item.kind === 'unexpected-file',
+    );
+    const found = unexpected.map((item) => `${item.file} ${item.excerpt}`);
+    expect(found).toContain('workflows/demo raw-…(15)');
+    expect(found).toContain('workflows READ…(9)');
+    expect(found).toContain('showcase inde…(10)');
+    expect(found.some((line) => line.startsWith('workflows Bad?…('))).toBe(true);
+    expect(JSON.stringify(unexpected)).not.toContain(FAKE_OPENAI);
   });
 
   it('reports too large files without reading them', () => {
     write('portfolio.json', manifest());
+    writeShowcase();
     write('CHANGELOG.md', 'a '.repeat(600_000));
     expect(checkPortfolio(root).findings).toEqual([
       { file: 'CHANGELOG.md', kind: 'too-large', path: '', excerpt: 'file' },
@@ -190,6 +238,7 @@ describe('checkPortfolio', () => {
 
   it('rejects symbolic links', () => {
     write('portfolio.json', manifest(['demo']));
+    writeShowcase(['demo']);
     fs.mkdirSync(path.join(root, 'workflows'));
     write('outside/workflow.json', workflow());
     write('outside/meta.json', meta('demo'));
@@ -198,7 +247,12 @@ describe('checkPortfolio', () => {
     } catch {
       return; // Symlinks sind auf diesem System nicht erlaubt (z. B. Windows ohne Rechte).
     }
-    expect(checkPortfolio(root).errors).toContain('workflows: unexpected entry (demo).');
+    const unexpected = checkPortfolio(root).findings.filter(
+      (item) => item.kind === 'unexpected-file',
+    );
+    expect(unexpected.map((item) => `${item.file} ${item.excerpt}`)).toContain(
+      'workflows demo…(4)',
+    );
   });
 
   it('rejects a symbolic link to a regular file', () => {
@@ -213,6 +267,7 @@ describe('checkPortfolio', () => {
 
   it('reports a dangling CHANGELOG.md symlink instead of skipping it', () => {
     write('portfolio.json', manifest());
+    writeShowcase();
     try {
       fs.symlinkSync(path.join(root, 'missing.md'), path.join(root, 'CHANGELOG.md'));
     } catch {
@@ -223,6 +278,7 @@ describe('checkPortfolio', () => {
 
   it('reports a dangling optional symlink even where O_NOFOLLOW is missing (Windows)', () => {
     write('portfolio.json', manifest());
+    writeShowcase();
     try {
       fs.symlinkSync(path.join(root, 'missing.md'), path.join(root, 'CHANGELOG.md'));
     } catch {
@@ -260,6 +316,7 @@ describe('checkPortfolio', () => {
 describe('runCheck and output', () => {
   it('returns 0 and prints OK for a clean portfolio', () => {
     write('portfolio.json', manifest());
+    writeShowcase();
     const lines: string[] = [];
     expect(runCheck(root, (line) => lines.push(line))).toBe(0);
     expect(lines).toEqual(['check: OK']);
@@ -267,8 +324,9 @@ describe('runCheck and output', () => {
 
   it('returns 1 and prints only masked findings with JSON paths', () => {
     write('portfolio.json', manifest(['demo']));
+    writeShowcase(['demo']);
     writeWorkflow('demo', { token: FAKE_OPENAI, mail: 'someone@company.test' });
-    write('workflows/demo/meta.json', meta('demo', { solution: `Use ${FAKE_OPENAI}` }));
+    write('workflows/demo/README.md', `# demo\nUse ${FAKE_OPENAI}\n`);
     write('CHANGELOG.md', `## 1.0.0\nsomeone@company.test\n`);
     const lines: string[] = [];
     expect(runCheck(root, (line) => lines.push(line))).toBe(1);
@@ -276,7 +334,7 @@ describe('runCheck and output', () => {
     expect(output).toContain(
       'FINDING workflows/demo/workflow.json nodes[0].parameters.token secret-pattern sk-t…(',
     );
-    expect(output).toContain('FINDING workflows/demo/meta.json solution secret-pattern');
+    expect(output).toContain('FINDING workflows/demo/README.md line 2 secret-pattern');
     expect(output).toContain('FINDING CHANGELOG.md line 2 email some…(20)');
     expect(output).toMatch(/check: FAILED \(\d+ problems\)/);
     expect(output).not.toContain(FAKE_OPENAI);
@@ -285,6 +343,7 @@ describe('runCheck and output', () => {
 
   it('prints errors without file contents', () => {
     write('portfolio.json', `{ "secret": "${FAKE_OPENAI}" `);
+    writeShowcase();
     const lines = formatReport(checkPortfolio(root));
     expect(lines).toEqual([
       'ERROR portfolio.json: is not valid JSON.',

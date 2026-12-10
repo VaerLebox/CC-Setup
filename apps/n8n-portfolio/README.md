@@ -3,8 +3,9 @@
 Werkstatt für das n8n-Portfolio (siehe ADR 0004, Issue #24). Dieses Paket enthält bisher nur den
 reinen Kern ohne Netzwerk und ohne Dateizugriff:
 
-- `parsePortfolioManifest` / `parseWorkflowMeta`: prüfen `portfolio.json` und `meta.json`
-  (Typ, Längen, Slug-Format, SemVer, keine unbekannten Felder).
+- `parsePortfolioManifest` / `parseWorkflowMeta`: prüfen `portfolio.json` (`version`, `workflows`
+  mit höchstens 4 Slugs) und `meta.json` (`slug`, `requiredCredentials`, `origin`,
+  `allowedValues`); Typ, Längen, Slug-Format, SemVer, keine unbekannten Felder.
 - `sanitizeWorkflow`: bereinigt einen rohen n8n-Export per Allowlist. Entfernt `pinData`, `meta`,
   `staticData`, `credentials` (die Typen werden gemeldet), `webhookId`, IDs und Zeitstempel,
   ersetzt E-Mail-Adressen und geheime Header-/Query-Werte durch Platzhalter. Schlüssel
@@ -17,10 +18,10 @@ reinen Kern ohne Netzwerk und ohne Dateizugriff:
   Tunnel-URLs, unbekannte Hosts, lokale Pfade, IP-Adressen, auch `scheme://user:pass@`-Muster).
   Alle Strings werden gescannt, auch Code- und Notiz-Knoten. Befunde sind maskiert (erste
   4 Zeichen + Länge).
-- `checkPortfolio` / `pnpm --filter @cc-setup/n8n-portfolio check`: prüft `portfolio.json`,
-  `CHANGELOG.md` und jeden Ordner `workflows/<slug>/` (`workflow.json` + `meta.json`). Exit-Code 1
-  bei jedem Befund oder Fehler. Ein fehlender oder leerer Ordner `workflows/` ist in Ordnung. Die
-  Prüfung läuft auch im Test `this repository passes the check` und damit in `pnpm verify` und CI.
+- `checkPortfolio` / `pnpm --filter @cc-setup/n8n-portfolio check`: prüft das ganze Paket
+  (siehe „Aufbau und Prüfungen“). Exit-Code 1 bei jedem Befund oder Fehler. Ein fehlender oder
+  leerer Ordner `workflows/` ist in Ordnung. Die Prüfung läuft auch im Test
+  `this repository passes the check` und damit in `pnpm verify` und CI.
 
 - `pull` / `pnpm --filter @cc-setup/n8n-portfolio pull <workflowId> <slug>`: holt einen Workflow
   über die lokale n8n-API (`GET /api/v1/workflows/{id}`), legt die Rohdatei unter
@@ -37,12 +38,53 @@ reinen Kern ohne Netzwerk und ohne Dateizugriff:
 
 Keine Laufzeit-Abhängigkeiten. Die Testdaten sind vollständig synthetisch.
 
+## Aufbau und Prüfungen (ADR 0005)
+
+```
+portfolio.json            # version, workflows (1–4 Slugs; 0 bis zum ersten Release)
+CHANGELOG.md              # wird veröffentlicht
+showcase/README.md        # Wurzel-README, von Hand, Englisch
+showcase/LICENSE          # MIT
+workflows/<slug>/workflow.json   # nur per `pull`
+workflows/<slug>/meta.json       # Maschinendaten, wird nie veröffentlicht
+workflows/<slug>/README.md       # von Hand, Englisch
+workflows/<slug>/screenshot.png  # vorerst nur auf Vorhandensein geprüft
+```
+
+`check` meldet (maskiert, mit Datei und Zeile bzw. JSON-Pfad):
+
+- `missing-file` / `unexpected-file`: ein Slug-Ordner oder `showcase/` hat eine Datei zu wenig oder
+  zu viel (in Befunden heißt die Wurzel-README `showcase/README.md`).
+- Textregeln auf **jeder** `.md`-Datei und `showcase/LICENSE`, auf dem Rohtext inklusive
+  Code-Blöcken und HTML-Kommentaren (auch hinter Markdown-Escapes und HTML-Entities):
+  Geheimnis-Muster, hohe Entropie, E-Mail außer `example.*`, lokale Pfade, private URLs, IPs.
+  Größe höchstens 100 KB.
+- `markdown-link`: Link- und Bild-Ziele. Relativ nur auf eine vorhandene Datei oder einen Ordner
+  im Schaufenster (kein `..`-Ausbruch, kein `.github/`). Absolut nur `https://`; Links nur zu
+  `n8n.io`/`docs.n8n.io`, Bilder nur relativ oder als statisches Badge
+  `https://img.shields.io/badge/…`. Erfasst werden Inline-Links und -Bilder, Referenz-
+  Definitionen, Autolinks, nackte URLs, HTML `href`/`src` und jeder Eintrag in `srcset`.
+- `markdown-html`: HTML nur aus der Allowlist (Tags `img p br a picture source sub sup details
+summary`, Attribute `src srcset href alt width height align media`); Kommentare sind erlaubt.
+- `workshop-reference`: `VaerLebox`, `CC-Setup`/`cc-setup`, `github.com`, Issue-/PR-Verweise
+  wie `#33` in jeder veröffentlichten Datei, auch in `workflow.json`. Nie freigebbar.
+- `inconsistent`: die Wurzel-README muss jeden Slug-Ordner und jedes `screenshot.png` verlinken
+  und darf keinen anderen Slug nennen; jede Prototyp-README nennt jeden Eintrag aus
+  `requiredCredentials` unter einer Überschrift `Required credentials`.
+
+`workflow.json` wird als geparstes JSON geprüft (alle Strings und Schlüssel). Auf dem Rohtext
+laufen dort nur die Trennungsprüfung, weil JSON-Escapes in Code-Knoten (`\\n`, `\\b`) sonst wie
+UNC-Pfade aussehen würden.
+
 ## Ausnahmen (`allowedValues`)
 
-In `meta.json` können einzelne Befunde freigegeben werden (JSON-Pfad, exakter Wert, Begründung).
+In `meta.json` können einzelne Befunde freigegeben werden (Pfad, exakter Wert, Begründung).
+Der Pfad ist ein JSON-Pfad in `workflow.json` oder `README.md:<zeile>` für die README desselben
+Prototyps (nur diese Datei und diese Zeile; die ganze Zeile muss dem Wert entsprechen).
 Das geht nur für `email`, `unknown-host`, `local-path` und `ip-address`.
-Geheimnis-Muster (`secret-pattern`), hohe Entropie (`high-entropy`) und private Adressen
-(`private-url`: LAN, localhost, Tunnel, Heim- und DDNS-Hosts) lassen sich nie freigeben.
+Geheimnis-Muster (`secret-pattern`), hohe Entropie (`high-entropy`), private Adressen
+(`private-url`: LAN, localhost, Tunnel, Heim- und DDNS-Hosts) und Trennungsverweise
+(`workshop-reference`) lassen sich nie freigeben.
 Eine Ausnahme gilt nur für einen String mit höchstens 300 Zeichen und genau einem Treffer.
 Eine Ausnahme, deren Pfad oder Wert nicht mehr existiert, ist selbst ein Befund.
 
@@ -62,14 +104,15 @@ Die Prüfung ist ein Netz, kein Beweis. Nur das Review erkennt:
 2. **Dann Marc informieren** (Moderator), damit er Branch, Pull Request und Verlauf bereinigt.
 3. Erst danach den Inhalt entfernen und die Ursache beheben (Test oder Prüfregel ergänzen).
 
-## Schaufenster bauen (`build`, `demo`)
+## Schaufenster zusammenstellen (`build`, `demo`)
 
-- `pnpm --filter @cc-setup/n8n-portfolio build`: prüft das echte Portfolio (Check aus #36) und
-  schreibt die statische Seite nach `dist/showcase/`. Bei jedem Befund bricht der Bau ab. Die
-  Ausgabe wird zusätzlich auf verbotene Konstrukte, fremde Adressen und Geheimnisse geprüft,
-  auch auf dem Klartext hinter dem Escaping.
+- `pnpm --filter @cc-setup/n8n-portfolio build`: führt `check` aus, kopiert genau die
+  veröffentlichten Dateien (`README.md`, `LICENSE`, `CHANGELOG.md` und je Prototyp
+  `workflow.json`, `README.md`, `screenshot.png`) nach `dist/showcase/`, liest die Ausgabe von der
+  Platte zurück und prüft sie noch einmal mit denselben Regeln. Bei jedem Befund bricht der Bau ab
+  und die Ausgabe wird gelöscht. `meta.json` wird nie kopiert. Es wird nichts gerendert.
 - `pnpm --filter @cc-setup/n8n-portfolio demo`: dasselbe mit den synthetischen Daten aus
-  `fixtures/demo`, zum Ausprobieren (gleiche Ausgabe nach `dist/showcase/`).
+  `fixtures/demo` (gleiche Ausgabe nach `dist/showcase/`).
 
-Die Seite lädt keine Skripte; die Content-Security-Policy ist
-`default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'`.
+Noch offen: die Bildprüfung (PNG-Format, Metadaten-Chunks) kommt mit #78; bis dahin wird
+`screenshot.png` nur auf Vorhandensein und Größe (höchstens 2 MB) geprüft.

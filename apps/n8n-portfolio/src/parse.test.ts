@@ -4,20 +4,11 @@ import { isValidSlug, parsePortfolioManifest, parseWorkflowMeta } from './parse.
 
 const manifest = {
   version: '1.0.0',
-  title: 'Demo portfolio',
-  introEn: 'Synthetic intro.',
-  summaryDe: 'Synthetische Zusammenfassung.',
   workflows: ['demo-one', 'demo-two'],
 };
 
 const meta = {
   slug: 'demo-one',
-  title: 'Demo one',
-  summary: 'One sentence.',
-  problem: 'A synthetic problem.',
-  solution: 'A synthetic solution.',
-  steps: ['Step one'],
-  setup: ['Import the file'],
   requiredCredentials: ['openAiApi'],
   origin: 'new',
   allowedValues: [
@@ -56,13 +47,11 @@ describe('parsePortfolioManifest', () => {
 
   it('rejects unknown keys, including __proto__ from JSON', () => {
     expect(() => parsePortfolioManifest({ ...manifest, extra: 1 })).toThrow(/unknown fields/);
-    const crafted: unknown = JSON.parse(
-      '{"version":"1.0.0","title":"t","introEn":"i","summaryDe":"s","workflows":[],"__proto__":{"x":1}}',
-    );
+    const crafted: unknown = JSON.parse('{"version":"1.0.0","workflows":[],"__proto__":{"x":1}}');
     expect(() => parsePortfolioManifest(crafted)).toThrow(/unknown fields/);
   });
 
-  it.each(['version', 'title', 'introEn', 'summaryDe', 'workflows'])('requires %s', (key) => {
+  it.each(['version', 'workflows'])('requires %s', (key) => {
     expect(() => parsePortfolioManifest(without(manifest, key))).toThrow(PortfolioInputError);
   });
 
@@ -80,22 +69,24 @@ describe('parsePortfolioManifest', () => {
     },
   );
 
-  it('enforces length limits (introEn 1000, summaryDe 600, title 120)', () => {
-    expect(parsePortfolioManifest({ ...manifest, introEn: 'a'.repeat(1000) }).introEn).toHaveLength(
-      1000,
+  it('rejects the fields of the old site layout as unknown', () => {
+    for (const key of ['title', 'introEn', 'summaryDe']) {
+      expect(() => parsePortfolioManifest({ ...manifest, [key]: 'x' })).toThrow(/unknown fields/);
+    }
+  });
+
+  it('accepts 0 to 4 workflows and rejects more', () => {
+    expect(parsePortfolioManifest({ ...manifest, workflows: [] }).workflows).toEqual([]);
+    const four = ['a', 'b', 'c', 'd'];
+    expect(parsePortfolioManifest({ ...manifest, workflows: four }).workflows).toEqual(four);
+    expect(() => parsePortfolioManifest({ ...manifest, workflows: [...four, 'e'] })).toThrow(
+      /more than 4/,
     );
-    expect(() => parsePortfolioManifest({ ...manifest, introEn: 'a'.repeat(1001) })).toThrow(
-      /introEn/,
-    );
-    expect(() => parsePortfolioManifest({ ...manifest, summaryDe: 'a'.repeat(601) })).toThrow(
-      /summaryDe/,
-    );
-    expect(() => parsePortfolioManifest({ ...manifest, title: 'a'.repeat(121) })).toThrow(/title/);
   });
 
   it('rejects wrong types, blank texts and bad workflow lists', () => {
-    expect(() => parsePortfolioManifest({ ...manifest, title: 5 })).toThrow(PortfolioInputError);
-    expect(() => parsePortfolioManifest({ ...manifest, title: '   ' })).toThrow(
+    expect(() => parsePortfolioManifest({ ...manifest, version: 5 })).toThrow(PortfolioInputError);
+    expect(() => parsePortfolioManifest({ ...manifest, version: '   ' })).toThrow(
       PortfolioInputError,
     );
     expect(() => parsePortfolioManifest({ ...manifest, workflows: 'demo' })).toThrow(/array/);
@@ -103,12 +94,6 @@ describe('parsePortfolioManifest', () => {
     expect(() => parsePortfolioManifest({ ...manifest, workflows: ['a', 'a'] })).toThrow(
       /duplicates/,
     );
-    expect(() =>
-      parsePortfolioManifest({
-        ...manifest,
-        workflows: Array.from({ length: 101 }, (_, i) => `w${String(i)}`),
-      }),
-    ).toThrow(/more than/);
   });
 
   it('does not echo input values in error messages', () => {
@@ -148,35 +133,19 @@ describe('parseWorkflowMeta', () => {
     ).toThrow(/unknown fields/);
   });
 
-  it.each([
-    'slug',
-    'title',
-    'summary',
-    'problem',
-    'solution',
-    'steps',
-    'setup',
-    'requiredCredentials',
-    'origin',
-    'allowedValues',
-  ])('requires %s', (key) => {
+  it.each(['slug', 'requiredCredentials', 'origin', 'allowedValues'])('requires %s', (key) => {
     expect(() => parseWorkflowMeta(without(meta, key))).toThrow(PortfolioInputError);
   });
 
-  it('enforces length limits', () => {
-    expect(parseWorkflowMeta({ ...meta, summary: 'a'.repeat(200) }).summary).toHaveLength(200);
-    expect(() => parseWorkflowMeta({ ...meta, summary: 'a'.repeat(201) })).toThrow(/summary/);
-    expect(() => parseWorkflowMeta({ ...meta, problem: 'a'.repeat(2001) })).toThrow(/problem/);
-    expect(() => parseWorkflowMeta({ ...meta, steps: ['a'.repeat(501)] })).toThrow(/steps/);
-    expect(() =>
-      parseWorkflowMeta({ ...meta, steps: Array.from({ length: 31 }, () => 'a') }),
-    ).toThrow(/more than/);
+  it('rejects the fields of the old site layout as unknown', () => {
+    for (const key of ['title', 'summary', 'problem', 'solution', 'steps', 'setup']) {
+      expect(() => parseWorkflowMeta({ ...meta, [key]: 'x' })).toThrow(/unknown fields/);
+    }
   });
 
   it('validates origin, lists and credential types', () => {
     expect(() => parseWorkflowMeta({ ...meta, origin: 'other' })).toThrow(/origin/);
-    expect(() => parseWorkflowMeta({ ...meta, steps: [1] })).toThrow(/steps/);
-    expect(() => parseWorkflowMeta({ ...meta, setup: 'x' })).toThrow(/array/);
+    expect(() => parseWorkflowMeta({ ...meta, requiredCredentials: 'x' })).toThrow(/array/);
     expect(() => parseWorkflowMeta({ ...meta, requiredCredentials: ['bad type!'] })).toThrow(
       /credential/,
     );
@@ -194,7 +163,7 @@ describe('parseWorkflowMeta', () => {
   });
 
   it('allows empty lists', () => {
-    const empty = { ...meta, steps: [], setup: [], requiredCredentials: [], allowedValues: [] };
+    const empty = { ...meta, requiredCredentials: [], allowedValues: [] };
     expect(parseWorkflowMeta(empty)).toEqual(empty);
   });
 });

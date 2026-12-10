@@ -8,12 +8,6 @@ const BASIC = ['Basic ', 'YWRtaW46c2VjcmV0cGFzcw=='].join('');
 function makeMeta(allowedValues: WorkflowMeta['allowedValues'] = []): WorkflowMeta {
   return {
     slug: 'demo',
-    title: 'Demo',
-    summary: 'S',
-    problem: 'P',
-    solution: 'S',
-    steps: [],
-    setup: [],
     requiredCredentials: [],
     origin: 'new',
     allowedValues,

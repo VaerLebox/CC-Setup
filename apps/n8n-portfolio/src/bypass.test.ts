@@ -13,12 +13,6 @@ const FAKE_SLACK_HOOK = ['https://hooks.slack.com/services/', 'T000/B000/XXXXXXX
 
 const meta: WorkflowMeta = {
   slug: 'demo',
-  title: 'Demo',
-  summary: 'S',
-  problem: 'P',
-  solution: 'S',
-  steps: [],
-  setup: [],
   requiredCredentials: [],
   origin: 'new',
   allowedValues: [],
@@ -190,9 +184,6 @@ describe('CLI exit code fails closed', () => {
   let root = '';
   const manifest = JSON.stringify({
     version: '1.0.0',
-    title: 'P',
-    introEn: 'I',
-    summaryDe: 'K',
     workflows: [],
   });
 

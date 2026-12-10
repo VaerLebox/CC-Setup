@@ -2,19 +2,19 @@
   "name": "@cc-setup/n8n-portfolio",
   "version": "0.1.0",
   "private": true,
-  "description": "Werkstatt für das n8n-Portfolio: Parser und Bereiniger (Sanitizer)",
+  "description": "Werkstatt für das n8n-Portfolio: Bereiniger, Prüfungen und Zusammenstellung des README-Schaufensters",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node dist/build-site.js",
+    "build": "tsc -p tsconfig.build.json && node dist/build-cli.js",
     "check": "tsc -p tsconfig.build.json && node dist/cli.js",
     "pull": "tsc -p tsconfig.build.json && node dist/pull-cli.js",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "demo": "tsc -p tsconfig.build.json && node dist/build-site.js fixtures/demo"
+    "demo": "tsc -p tsconfig.build.json && node dist/build-cli.js fixtures/demo"
   },
   "dependencies": {
     "@cc-setup/shared": "workspace:*"

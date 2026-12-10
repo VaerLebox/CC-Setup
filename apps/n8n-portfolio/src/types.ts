@@ -2,26 +2,14 @@
 export interface PortfolioManifest {
   /** SemVer, z. B. "1.0.0" */
   version: string;
-  title: string;
-  /** Einleitung, Englisch, höchstens 1000 Zeichen */
-  introEn: string;
-  /** Kurze deutsche Zusammenfassung, höchstens 600 Zeichen */
-  summaryDe: string;
-  /** Slugs in Anzeigereihenfolge; jeder muss als Ordner existieren */
+  /** Slugs in Anzeigereihenfolge (höchstens 4); jeder muss als Ordner existieren */
   workflows: string[];
 }
 
-/** workflows/<slug>/meta.json – alle Texte Englisch, reiner Text (kein HTML, kein Markdown) */
+/** workflows/<slug>/meta.json – nur Maschinendaten, wird nicht veröffentlicht (ADR 0005) */
 export interface WorkflowMeta {
   /** /^[a-z0-9]+(-[a-z0-9]+)*$/, höchstens 60 Zeichen, gleich dem Ordnernamen */
   slug: string;
-  title: string;
-  /** Ein Satz für die Karte, höchstens 200 Zeichen */
-  summary: string;
-  problem: string;
-  solution: string;
-  steps: string[];
-  setup: string[];
   /** Vom Sanitizer gemeldete Zugangsdaten-Typen, z. B. "openAiApi" */
   requiredCredentials: string[];
   origin: 'thesis' | 'new';
@@ -29,7 +17,7 @@ export interface WorkflowMeta {
 }
 
 export interface AllowedValue {
-  /** JSON-Pfad, z. B. "nodes[3].parameters.url" */
+  /** JSON-Pfad, z. B. "nodes[3].parameters.url", oder "README.md:<zeile>" für die README des Prototyps */
   path: string;
   value: string;
   reason: string;
@@ -73,7 +61,13 @@ export type FindingKind =
   | 'unknown-host'
   | 'local-path'
   | 'ip-address'
-  | 'invalid-exception';
+  | 'invalid-exception'
+  | 'markdown-link'
+  | 'markdown-html'
+  | 'workshop-reference'
+  | 'missing-file'
+  | 'unexpected-file'
+  | 'inconsistent';
 
 export interface Finding {
   kind: FindingKind;
