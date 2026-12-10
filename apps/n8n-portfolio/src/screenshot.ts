@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PortfolioInputError, fail } from './guards.js';
 import { workflowFilePath } from './paths.js';
-import { MAX_IMAGE_BYTES, checkPng, readPngInfo, stripPngMetadata } from './png.js';
+import { MAX_IMAGE_BYTES, checkPng, readPngInfo, safeType, stripPngMetadata } from './png.js';
 
 export interface ScreenshotResult {
   width: number;
@@ -25,10 +25,19 @@ function readSource(source: string): Buffer {
     if (!stat.isFile() || link.isSymbolicLink() || stat.ino !== link.ino || stat.dev !== link.dev) {
       return fail('Source is not a regular file.');
     }
-    if (stat.size > MAX_IMAGE_BYTES) {
+    const buffer = Buffer.alloc(MAX_IMAGE_BYTES + 1);
+    let total = 0;
+    while (total < buffer.length) {
+      const count = fs.readSync(fd, buffer, total, buffer.length - total, null);
+      if (count === 0) {
+        break;
+      }
+      total += count;
+    }
+    if (total > MAX_IMAGE_BYTES) {
       return fail('Source is larger than 2 MB.');
     }
-    return fs.readFileSync(fd);
+    return buffer.subarray(0, total);
   } catch (error) {
     if (error instanceof PortfolioInputError) {
       throw error;
@@ -39,6 +48,19 @@ function readSource(source: string): Buffer {
     if (fd !== undefined) {
       fs.closeSync(fd);
     }
+  }
+}
+
+/** Schreibt neu und ohne Links zu folgen: ein vorhandener Link an dieser Stelle wird zuerst entfernt. */
+function writeTemp(temp: string, bytes: Uint8Array): void {
+  fs.rmSync(temp, { force: true });
+  const noFollow = (fs.constants.O_NOFOLLOW as number | undefined) ?? 0;
+  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollow;
+  const fd = fs.openSync(temp, flags, 0o644);
+  try {
+    fs.writeFileSync(fd, bytes);
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -68,12 +90,15 @@ export function importScreenshot(
   const input = readSource(source);
   const original = readPngInfo(input);
   const stripped = stripPngMetadata(input);
-  if (checkPng(stripped, '').length > 0) {
-    return fail('Image violates the size limits (width 1200-3840 px, height up to 2400 px).');
+  const violations = checkPng(stripped, '').map((finding) => finding.excerpt.split(' ')[0]);
+  if (violations.length > 0) {
+    return fail(
+      `Image violates the limits (${[...new Set(violations)].join(', ')}; width 1200-3840 px, height up to 2400 px, file up to 2 MB).`,
+    );
   }
   const temp = `${target}.tmp`;
   try {
-    fs.writeFileSync(temp, stripped);
+    writeTemp(temp, stripped);
     fs.renameSync(temp, target);
   } catch {
     fs.rmSync(temp, { force: true });
@@ -81,7 +106,9 @@ export function importScreenshot(
   }
   const info = readPngInfo(stripped);
   const kept = new Set(info.chunks);
-  const removed = [...new Set(original.chunks.filter((type) => !kept.has(type)))];
+  const removed = [
+    ...new Set(original.chunks.filter((type) => !kept.has(type)).map((type) => safeType(type))),
+  ];
   return { width: info.width, height: info.height, bytes: stripped.length, removed };
 }
 

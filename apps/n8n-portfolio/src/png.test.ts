@@ -53,9 +53,8 @@ describe('stripPngMetadata', () => {
   });
 
   it('keeps all allowlisted chunks in order', () => {
-    const extra = ['PLTE', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'pHYs'].map((type) =>
-      chunk(type, Buffer.alloc(3)),
-    );
+    const sizes: Record<string, number> = { PLTE: 3, tRNS: 3, gAMA: 4, cHRM: 32, sRGB: 1, pHYs: 9 };
+    const extra = Object.entries(sizes).map(([type, size]) => chunk(type, Buffer.alloc(size)));
     const png = makePng({ extra: [...extra, ...metadataChunks()] });
     expect(readPngInfo(stripPngMetadata(png)).chunks).toEqual([
       'IHDR',
@@ -126,5 +125,55 @@ describe('checkPng', () => {
   it('reports a file over 2 MB as image-size', () => {
     const big = Buffer.concat([makePng(), Buffer.alloc(2 * 1024 * 1024)]);
     expect(kinds(big)).toEqual(['image-size']);
+  });
+});
+
+describe('strict chunk rules', () => {
+  const withExtra = (extra: Buffer[]): Buffer => makePng({ extra });
+
+  it.each([
+    ['gAMA', 3],
+    ['cHRM', 31],
+    ['sRGB', 2],
+    ['pHYs', 8],
+    ['PLTE', 4],
+    ['PLTE', 771],
+    ['PLTE', 0],
+    ['tRNS', 257],
+  ])('rejects %s with length %i', (type, size) => {
+    const png = withExtra([chunk(type, Buffer.alloc(size))]);
+    expect(kinds(png)).toEqual(['image-format']);
+    expect(() => stripPngMetadata(png)).toThrow(/length/);
+  });
+
+  it('accepts correctly sized ancillary chunks', () => {
+    const png = withExtra([
+      chunk('gAMA', Buffer.alloc(4)),
+      chunk('cHRM', Buffer.alloc(32)),
+      chunk('sRGB', Buffer.alloc(1)),
+      chunk('pHYs', Buffer.alloc(9)),
+      chunk('PLTE', Buffer.alloc(768)),
+      chunk('tRNS', Buffer.alloc(256)),
+    ]);
+    expect(kinds(png)).toEqual([]);
+  });
+
+  it('rejects a chunk length of 0xFFFFFFFF as truncated', () => {
+    const png = makePng();
+    png.writeUInt32BE(0xff_ff_ff_ff, 8);
+    expect(() => readPngInfo(png)).toThrow(/truncated/);
+    expect(kinds(png)).toEqual(['image-format']);
+  });
+
+  it('rejects IDAT chunks that are not consecutive', () => {
+    const png = Buffer.concat([
+      PNG_SIGNATURE,
+      ihdr(1200, 10),
+      chunk('IDAT', Buffer.alloc(1)),
+      chunk('tEXt', Buffer.from('a\0b')),
+      chunk('IDAT', Buffer.alloc(1)),
+      chunk('IEND'),
+    ]);
+    expect(() => readPngInfo(png)).toThrow(/consecutive/);
   });
 });

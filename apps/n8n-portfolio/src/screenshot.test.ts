@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readPngInfo } from './png.js';
-import { makePng, metadataChunks } from './png.test-helper.js';
+import { chunk, makePng, metadataChunks } from './png.test-helper.js';
 import { importScreenshot, runScreenshot } from './screenshot.js';
 
 let root = '';
@@ -93,7 +93,7 @@ describe('importScreenshot', () => {
     fs.writeFileSync(source, 'not a png');
     expect(() => importScreenshot(root, 'demo', source)).toThrow(/PNG/);
     fs.writeFileSync(source, makePng({ width: 800 }));
-    expect(() => importScreenshot(root, 'demo', source)).toThrow(/size limits/);
+    expect(() => importScreenshot(root, 'demo', source)).toThrow(/width/);
     expect(fs.existsSync(target())).toBe(false);
   });
 
@@ -130,5 +130,28 @@ describe('runScreenshot', () => {
     expect(code).toBe(1);
     expect(lines).toEqual(['screenshot: FAILED Source could not be read.']);
     expect(lines.join('\n')).not.toContain(root);
+  });
+});
+
+describe('hardening', () => {
+  it('does not follow a symlink planted at the temp path', () => {
+    const outside = path.join(root, 'outside.txt');
+    fs.writeFileSync(outside, 'keep');
+    fs.symlinkSync(outside, `${target()}.tmp`);
+    fs.writeFileSync(source, makePng());
+    importScreenshot(root, 'demo', source);
+    expect(fs.readFileSync(outside, 'utf8')).toBe('keep');
+    expect(readPngInfo(fs.readFileSync(target())).width).toBe(1200);
+  });
+
+  it('prints removed chunk types only as safe characters', () => {
+    fs.writeFileSync(source, makePng({ extra: [chunk('t\u001b[1', Buffer.alloc(0))] }));
+    const { lines } = run(['demo', source]);
+    expect(lines.join('\n')).not.toContain('\u001b');
+  });
+
+  it('names the violated limit without paths', () => {
+    fs.writeFileSync(source, makePng({ width: 800, height: 3000 }));
+    expect(() => importScreenshot(root, 'demo', source)).toThrow(/width, height/);
   });
 });

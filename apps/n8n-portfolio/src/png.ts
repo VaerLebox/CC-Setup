@@ -79,6 +79,36 @@ function validateStructure(chunks: readonly RawChunk[]): void {
   if (chunks.at(-1)?.type !== 'IEND') {
     return fail('PNG has no IEND chunk at the end.');
   }
+  const idatIndexes = chunks.flatMap((chunk, index) => (chunk.type === 'IDAT' ? [index] : []));
+  if (idatIndexes.at(-1) !== (idatIndexes[0] ?? 0) + idatIndexes.length - 1) {
+    return fail('PNG has IDAT chunks that are not consecutive.');
+  }
+  for (const chunk of chunks) {
+    if (!hasValidLength(chunk)) {
+      return fail('PNG has a chunk with an invalid length.');
+    }
+  }
+}
+
+/** Längen der behaltenen Hilfs-Chunks nach PNG-Spezifikation. */
+function hasValidLength({ type, data }: RawChunk): boolean {
+  const size = data.length;
+  switch (type) {
+    case 'gAMA':
+      return size === 4;
+    case 'cHRM':
+      return size === 32;
+    case 'sRGB':
+      return size === 1;
+    case 'pHYs':
+      return size === 9;
+    case 'PLTE':
+      return size > 0 && size <= 768 && size % 3 === 0;
+    case 'tRNS':
+      return size <= 256;
+    default:
+      return true;
+  }
 }
 
 /** Liest Breite, Höhe und Chunk-Reihenfolge; wirft bei ungültiger PNG. */
@@ -99,7 +129,7 @@ export function stripPngMetadata(bytes: Uint8Array): Uint8Array {
 }
 
 /** Chunk-Typ für die Ausgabe: nur druckbares ASCII, sonst `?` (kein Rohtext aus der Datei). */
-function safeType(type: string): string {
+export function safeType(type: string): string {
   return type.replaceAll(/[^A-Za-z0-9]/g, '?');
 }
 
