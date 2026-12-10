@@ -86,7 +86,7 @@ Der Moderator startet automatisch. Beschreibe einfach, was du haben möchtest.
 ## 6. Admin-Ablauf (für alle Einstellungen, die nur du ändern darfst)
 
 Ab der Umstellung auf das Bot-Konto (#28) ist in WSL **nur der Bot** angemeldet. Für Einstellungen
-mit Admin-Rechten (Skripte `repo-einstellungen.sh`, `schaufenster-einstellungen.sh`) meldest du
+mit Admin-Rechten (Skripte `repo-einstellungen.sh`, `schaufenster-einstellungen.sh`, `schaufenster-schluessel.sh`) meldest du
 dich kurz und getrennt als du selbst an. Würdest du dich einfach normal anmelden, hätten alle
 Agenten wieder deine Admin-Rechte. Deshalb immer genau so:
 
@@ -112,76 +112,100 @@ vorhanden ist, und brechen sonst mit einer klaren Meldung ab, bevor etwas geänd
 
 ## 7. Schaufenster einrichten (n8n-Portfolio, einmalig)
 
-Voraussetzung: Die Organisation `marc-schlueter-automation` existiert (Teil A von #27), der
-Moderator hat gemeldet, dass das Veröffentlichungs-Skript und die Webseiten-Erzeugung (#31, #32)
-gemergt sind. Die Webseite hat dann diese Adresse:
-<https://marc-schlueter-automation.github.io/n8n-automation-portfolio/>.
+So funktioniert es (ADR 0005, Abschnitt 6): Das Schaufenster ist ein **öffentliches** Repo ohne
+Workflow-Dateien und ohne Actions. Der „Veröffentlichen“-Knopf liegt in einem zweiten, **privaten**
+Repo `portfolio-publisher` derselben Organisation. Es schreibt mit einem Schlüssel (Deploy-Key)
+ins öffentliche Repo, der **nur dort** gilt. So stehen im öffentlichen Repo nur Commits
+`release: vX.Y.Z` vom Bot `github-actions[bot]`, und nichts zeigt auf dein Konto oder CC-Setup.
 
-### 7.1 Repo anlegen (Browser)
+Voraussetzung: Die Organisation `marc-schlueter-automation` existiert, und der Moderator hat
+gemeldet, dass #79 gemergt ist.
+
+### 7.1 Öffentliches Repo anlegen (Browser)
 
 1. github.com → „+“ → **New repository**. Besitzer `marc-schlueter-automation`, Name
-   `n8n-automation-portfolio`, **Public**, Haken bei **Add a README file**, keine Lizenz, kein
-   `.gitignore`.
-2. Das Repo ist jetzt da und hat einen Branch `main`.
+   `n8n-automation-portfolio`, **Public**.
+2. **Alles leer lassen:** kein Haken bei „Add a README file“, keine Lizenz, kein `.gitignore`.
+3. **Create repository.** GitHub Pages **nicht** einschalten.
 
-### 7.2 Einstellungen setzen: Variante A (Skript)
+### 7.2 Privates Repo anlegen (Browser)
 
-Nach dem Admin-Ablauf (Abschnitt 6), in Schritt 6 im Ordner `~/CC-Setup`:
+1. „+“ → **New repository**. Besitzer `marc-schlueter-automation`, Name `portfolio-publisher`,
+   **Private**.
+2. Auch hier alles leer lassen (kein README). In diesem Repo soll später nur eine Datei liegen.
+3. **Create repository.** Keine weiteren Personen einladen; nur du hast Zugriff.
+
+### 7.3 Organisation prüfen (Browser)
+
+1. Org `marc-schlueter-automation` → **People**: deine Mitgliedschaft steht auf **Private**.
+2. Org-Profil (Name, Beschreibung, Website): kein Link auf dein persönliches Konto oder CC-Setup.
+
+### 7.4 Einstellungen und Schlüssel setzen (Admin-Ablauf)
+
+Mach den Admin-Ablauf aus Abschnitt 6 bis einschließlich Schritt 5 und wechsle dann in den Ordner
+`~/CC-Setup`:
+
+```sh
+cd ~/CC-Setup
+```
+
+Einstellungen des öffentlichen Repos (Issues, Wiki, Projekte aus; nur Squash-Merge; Secret
+Scanning mit Push-Schutz; **Actions aus**; vier Rulesets):
 
 ```sh
 bash scripts/schaufenster-einstellungen.sh marc-schlueter-automation/n8n-automation-portfolio
 ```
 
-Das Skript prüft zuerst deine Berechtigungen und setzt dann: Issues, Wiki und Projekte aus; nur
-Squash-Merge; Secret Scanning mit Push-Schutz; Standard-Rechte des `GITHUB_TOKEN` nur lesend;
-Actions dürfen keine Pull Requests freigeben; Actions nur mit vollständigem Commit-SHA; vier
-Rulesets (Details unten); GitHub Pages aus `main`, Ordner `/`.
+Schreibschlüssel anlegen (erzeugt den Schlüssel in einem Wegwerf-Ordner, trägt ihn im öffentlichen
+Repo als Deploy-Key mit Schreibrecht ein, legt den privaten Teil als Secret `PORTFOLIO_DEPLOY_KEY`
+im privaten Repo ab, löscht alle lokalen Kopien und stellt die Rechte des privaten Repos auf das
+Nötigste):
 
-Für CC-Setup selbst legt `bash scripts/repo-einstellungen.sh` (ebenfalls im Admin-Ablauf) jetzt
-zusätzlich das Ruleset „portfolio-Tags schützen“ an: Tags `portfolio-v*` lassen sich weder
-löschen noch verschieben noch force-pushen, auch nicht durch den Bot.
+```sh
+bash scripts/schaufenster-schluessel.sh setup marc-schlueter-automation/n8n-automation-portfolio marc-schlueter-automation/portfolio-publisher
+```
 
-### 7.3 Einstellungen setzen: Variante B (Klick-Anleitung, gleiches Ergebnis)
+Du siehst den Schlüssel nie und musst nichts kopieren. Beide Skripte brechen bei einem Fehler ab,
+bevor etwas halb eingerichtet bleibt.
 
-Im Repo `n8n-automation-portfolio` als du selbst, unter **Settings**:
+### 7.5 Kontrolle (noch im Admin-Ablauf)
 
-1. **General**: bei „Features“ **Wikis**, **Issues** und **Projects** ausschalten. Bei „Pull
-   Requests“ nur **Allow squash merging** angehakt lassen, **Automatically delete head branches**
-   an.
-2. **Advanced Security** (oder „Code security“): **Secret scanning** und **Push protection**
-   einschalten.
-3. **Actions → General**:
-   - „Workflow permissions“: **Read repository contents and packages permissions**, der Haken bei
-     **Allow GitHub Actions to create and approve pull requests** bleibt **aus**.
-   - „Actions permissions“: **Allow all actions and reusable workflows**, darunter **Require
-     actions to be pinned to a full-length commit SHA** anhaken. Speichern.
-4. **Rules → Rulesets → New ruleset → New branch ruleset** (bzw. **New tag ruleset**). Vier
-   Stück, alle mit „Enforcement status: Active“:
-   1. `main nicht löschen` (Branch): Target branches → **Include default branch**. **Keine**
-      Bypass-Einträge. Haken bei **Restrict deletions** und **Block force pushes**.
-   2. `Tags v* nicht löschen` (Tag): Target tags → **Include by pattern** → `v*`. **Keine**
-      Bypass-Einträge. Haken bei **Restrict deletions**, **Block force pushes** und **Restrict updates**.
-   3. `main nur Actions und Marc` (Branch): Target **Include default branch**. Bypass list:
-      **GitHub Actions** (App) und **dein Konto** hinzufügen, jeweils „Always allow“. Haken bei
-      **Restrict updates**.
-   4. `Tags v* nur Actions und Marc` (Tag): Target `v*`. Bypass wie bei 3. Haken nur bei **Restrict
-      creations**.
-5. **Pages**: Settings → Pages → Source **Deploy from a branch**, Branch `main`, Ordner `/ (root)`,
-   Save.
+Jeder Befehl einzeln; erwartet ist jeweils das Ergebnis in der zweiten Spalte.
 
-Warum vier Rulesets statt einem? Ein Bypass gilt für **alle** Regeln eines Rulesets. Stünden
-„Löschen sperren“ und „nur Actions und Marc dürfen ändern“ zusammen, dürfte der Workflow-Token
-auch löschen und Force-Push machen. So darf er es nie.
+| Befehl                                                                                              | Erwartet                               |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `gh api repos/marc-schlueter-automation/n8n-automation-portfolio/actions/permissions --jq .enabled` | `false`                                |
+| `gh api repos/marc-schlueter-automation/n8n-automation-portfolio/keys --jq '.[].title'`             | genau eine Zeile `portfolio-publisher` |
+| `gh api repos/marc-schlueter-automation/n8n-automation-portfolio/rulesets --jq '.[].name'`          | vier Namen                             |
+| `gh api repos/marc-schlueter-automation/portfolio-publisher/collaborators --jq '.[].login'`         | nur dein Konto `VaerLebox`             |
+| `gh secret list --repo marc-schlueter-automation/portfolio-publisher`                               | `PORTFOLIO_DEPLOY_KEY`                 |
+| `gh variable list --repo marc-schlueter-automation/portfolio-publisher`                             | `SOURCE_REPO`, `TARGET_REPO`           |
 
-### 7.4 Workflow-Datei einfügen (Browser)
+Weicht etwas ab, sag es dem Moderator (ohne Schlüssel oder Token zu nennen). Danach den
+Admin-Ablauf ab Schritt 7 beenden (abmelden, Anmeldung widerrufen).
+
+### 7.6 Workflow-Datei im privaten Repo anlegen (Browser)
 
 1. In CC-Setup die Datei `.github/showcase/publish-portfolio.yml` öffnen, **Raw** → alles
    markieren und kopieren.
-2. Im Repo `n8n-automation-portfolio`: **Add file → Create new file**. Dateiname:
-   `.github/workflows/publish-portfolio.yml` (beim Tippen der Schrägstriche entstehen die
-   Ordner). Inhalt einfügen, **Commit directly to the main branch** (dein Konto darf wegen des
-   Bypasses). Aktualisieren musst du die Datei nur selbst und nur, wenn der Moderator es sagt.
+2. Im Repo `portfolio-publisher`: **creating a new file** (bzw. **Add file → Create new file**).
+   Dateiname: `.github/workflows/publish-portfolio.yml` (beim Tippen der Schrägstriche entstehen
+   die Ordner). Inhalt einfügen, **Commit directly to the main branch**.
 3. Prüfen: Reiter **Actions** zeigt links „Publish portfolio“.
+
+Das ist die **einzige** Datei in diesem Repo. Ändert der Moderator die Vorlage in CC-Setup (nur
+mit deiner Freigabe), überträgst du die neue Fassung genauso von Hand.
+
+### 7.7 Schlüssel austauschen oder bei Verdacht sperren
+
+- **Regelmäßig oder nach einem Umzug des Rechners:** Admin-Ablauf (Abschnitt 6), dann
+  `bash scripts/schaufenster-schluessel.sh rotate marc-schlueter-automation/n8n-automation-portfolio marc-schlueter-automation/portfolio-publisher`.
+  Das Skript trägt den neuen Schlüssel ein, aktualisiert das Secret und entfernt erst dann den
+  alten; danach gibt es wieder genau einen Deploy-Key.
+- **Verdacht auf Diebstahl:** Sofort im Browser im öffentlichen Repo **Settings → Deploy keys →
+  Delete** (wirkt sofort). Danach ein neuer Schlüssel mit `setup` (Befehl wie in 7.4). Ein
+  gestohlener Schlüssel kann nur neue Commits anhängen; Löschen und Force-Push sind für alle
+  gesperrt.
 
 ## 8. Eine Version veröffentlichen
 
@@ -191,18 +215,20 @@ auch löschen und Force-Push machen. So darf er es nie.
    (`git tag -a portfolio-vX.Y.Z <merge-commit> -m "portfolio X.Y.Z"`, dann
    `git push origin portfolio-vX.Y.Z`). Der Tag ist danach gesperrt und lässt sich nicht
    verschieben oder löschen.
-2. Beim **ersten Mal**: die erzeugte Seite einmal selbst ansehen (siehe Bedrohungsmodell,
-   Restrisiken).
-3. Im Repo `n8n-automation-portfolio`: **Actions → Publish portfolio → Run workflow**, Branch
-   `main`, Version `X.Y.Z` (ohne `v`) eingeben, **Run workflow**.
-4. Der Lauf hat zwei Teile: `build` (baut und prüft) und `publish` (ein Commit
-   `release: vX.Y.Z` und Tag `vX.Y.Z`). Nach 1 bis 2 Minuten ist die Seite unter der Adresse oben
-   aktualisiert.
+2. Beim **ersten Mal**: die README-Vorschau und jedes Screenshot-Bild einmal selbst ansehen
+   (siehe Bedrohungsmodell, Restrisiken).
+3. Im **privaten** Repo `portfolio-publisher`: **Actions → Publish portfolio → Run workflow**,
+   Branch `main`, Version `X.Y.Z` (ohne `v`) eingeben, **Run workflow**.
+4. Der Lauf hat drei Teile: `build` (baut und prüft), `assemble` (macht den Release-Commit und
+   packt ihn in ein Bundle) und `push` (prüft das Bundle noch einmal und schreibt Commit
+   `release: vX.Y.Z` plus Tag `vX.Y.Z` ins öffentliche Repo).
 5. Bricht ein Lauf ab, steht der Grund im Log (z. B. „Tag commit is not part of main“ oder
-   „tag v1.0.0 already exists“). Es wurde dann nichts veröffentlicht. Dem Moderator die
+   „tag vX.Y.Z already exists“). Es wurde dann nichts veröffentlicht. Dem Moderator die
    Fehlermeldung geben, keine Schlüssel.
-6. Zurücknehmen: Der Browser bietet „Revert“ nur für Pull Requests an, nicht für diesen
-   direkten Commit. Am einfachsten: in den Settings → Pages die Veröffentlichung abschalten
-   (die Seite ist dann sofort offline). Soll die Seite wieder auf einen alten Stand, den
-   Moderator bitten, einen neuen Release mit der letzten guten Version zu veröffentlichen.
-   Alte Tags und Commits werden nie verändert oder gelöscht.
+6. Kontrolle: das öffentliche Repo **ohne Anmeldung** ansehen (privates Browserfenster): nur
+   Inhalt und Commits `release: vX.Y.Z` von `github-actions[bot]`, kein Hinweis auf dich oder
+   CC-Setup.
+7. Zurücknehmen: Commits und Tags werden nie verändert oder gelöscht. Soll das Schaufenster auf
+   einen alten Stand, bittest du den Moderator um einen neuen Release mit der letzten guten
+   Version. Im Notfall stellst du das öffentliche Repo auf privat (Settings → General → Danger
+   Zone → Change visibility).

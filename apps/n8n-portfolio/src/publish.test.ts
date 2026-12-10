@@ -187,7 +187,7 @@ describe('assemble-release PNG check (same rules as src/png.ts)', () => {
     expectRejected('not a PNG');
     const good = makePng({ width: 20, height: 10 });
     const broken = Buffer.from(good);
-    broken[broken.length - 20] ^= 0xff;
+    broken.writeUInt8(broken.readUInt8(broken.length - 20) ^ 0xff, broken.length - 20);
     withPng(broken);
     expectRejected('bad checksum');
     withPng(Buffer.concat([good, Buffer.from('x')]));
