@@ -1,0 +1,855 @@
+{
+  "name": "Prototyp 2 (agent): Multi-Agenten-Klassifikation von Kundennachrichten",
+  "nodes": [
+    {
+      "id": "88775129-72ff-40a5-9b12-5df5f5686c05",
+      "name": "Start (manuell)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [32, 480],
+      "parameters": {}
+    },
+    {
+      "id": "d7805a71-ec49-4417-ab98-5aeea5e8953d",
+      "name": "Nachricht simulieren",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [176, 480],
+      "parameters": {
+        "jsCode": "// 0=Beschwerde, 1=Bestellung, 2=Anfrage, 3=Sonstiges/Spam, 4=Grenzfall (uneindeutig)\nconst SELECTED = 4;\nconst mails = [\n  { from: \"kunde1@example.com\", subject: \"Beschwerde - defekte Lieferung\",\n    body: `Sehr geehrte Damen und Herren,\n\ndie gestern gelieferte Ware war beschädigt - zwei von vier Artikeln sind zerbrochen\nangekommen. Das ist bereits das zweite Mal. Ich erwarte umgehend Ersatz und eine\nStellungnahme, sonst storniere ich meinen Vertrag.\n\nMit freundlichen Grüßen\nAlex Sample` },\n\n  { from: \"kunde2@example.com\", subject: \"Bestellung Nachbestellung Toner\",\n    body: `Hallo,\n\nwir möchten wie besprochen 5 Toner HP 26X sowie 10 Kartons Kopierpapier A4\nnachbestellen. Bitte liefern Sie an die bekannte Adresse und senden die Rechnung\nper E-Mail. Vielen Dank.\n\nBeste Grüße\nEinkauf, Example Trading Ltd` },\n\n  { from: \"kunde3@example.com\", subject: \"Frage zu Lieferzeiten\",\n    body: `Guten Tag,\n\nkönnen Sie mir sagen, wie lange die Lieferung aktuell dauert, wenn ich heute\nbestelle? Und bieten Sie auch Expressversand an? Danke im Voraus.\n\nViele Grüße\nSam Example` },\n\n  { from: \"user@example.com\", subject: \"GEWINNEN SIE JETZT 1000 EUR!!!\",\n    body: `Herzlichen Glückwunsch! Sie wurden ausgewählt! Klicken Sie hier, um Ihren\nGewinn abzuholen. Nur heute! Limitiertes Angebot! Jetzt handeln!!!` },\n\n  { from: \"kunde5@example.com\", subject: \"Rückfrage\",\n    body: `Hallo, meine letzte Bestellung ist noch nicht da und ich bin ehrlich gesagt\netwas unzufrieden. Können Sie den Status prüfen? Falls sie nicht bald kommt, würde ich\ngerne eine andere Menge bestellen. Danke.` }\n];\n\nconst mail = mails[SELECTED];\nreturn [{ json: mail }];"
+      }
+    },
+    {
+      "id": "27006f53-038b-4619-8243-5e09eca0abbb",
+      "name": "Klassifikator A",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [448, 256],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Betreff: {{ $json.subject }}\nAbsender: {{ $json.from }}\nNachricht:\n{{ $json.body }}",
+        "options": {
+          "systemMessage": "Du bist ein Klassifikator für eingehende Kundennachrichten. Ordne die Nachricht genau\neiner der folgenden Kategorien zu:\n- \"Beschwerde\": Unzufriedenheit, Reklamation, Mangel, Eskalationsandrohung.\n- \"Bestellung\": konkrete Bestell- oder Nachbestellabsicht.\n- \"Anfrage\": Frage nach Informationen (Lieferzeit, Preis, Verfügbarkeit) ohne Bestellung.\n- \"Sonstiges\": Spam, Werbung, oder nichts von obigem.\n\nAntworte ausschließlich mit einem JSON-Objekt, ohne weiteren Text:\n{\"kategorie\": \"Beschwerde\"|\"Bestellung\"|\"Anfrage\"|\"Sonstiges\", \"confidence\": <0..1>, \"begruendung\": \"<kurz>\"}\n\nVergib eine niedrige confidence, wenn die Nachricht mehrere Kategorien berührt oder\nuneindeutig ist. Rate nicht."
+        }
+      }
+    },
+    {
+      "id": "b58351a7-6938-4b98-8f41-ae26af1eb8f7",
+      "name": "Klassifikator B",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [448, 512],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Betreff: {{ $json.subject }}\nAbsender: {{ $json.from }}\nNachricht:\n{{ $json.body }}",
+        "options": {
+          "systemMessage": "Du bist ein Klassifikator für eingehende Kundennachrichten. Ordne die Nachricht genau\neiner der folgenden Kategorien zu:\n- \"Beschwerde\": Unzufriedenheit, Reklamation, Mangel, Eskalationsandrohung.\n- \"Bestellung\": konkrete Bestell- oder Nachbestellabsicht.\n- \"Anfrage\": Frage nach Informationen (Lieferzeit, Preis, Verfügbarkeit) ohne Bestellung.\n- \"Sonstiges\": Spam, Werbung, oder nichts von obigem.\n\nAntworte ausschließlich mit einem JSON-Objekt, ohne weiteren Text:\n{\"kategorie\": \"Beschwerde\"|\"Bestellung\"|\"Anfrage\"|\"Sonstiges\", \"confidence\": <0..1>, \"begruendung\": \"<kurz>\"}\n\nVergib eine niedrige confidence, wenn die Nachricht mehrere Kategorien berührt oder\nuneindeutig ist. Rate nicht."
+        }
+      }
+    },
+    {
+      "id": "9a8edf5c-8691-4708-99f6-d1a3f4e06b16",
+      "name": "Klassifikator C",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [448, 752],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Betreff: {{ $json.subject }}\nAbsender: {{ $json.from }}\nNachricht:\n{{ $json.body }}",
+        "options": {
+          "systemMessage": "Du bist ein Klassifikator für eingehende Kundennachrichten. Ordne die Nachricht genau\neiner der folgenden Kategorien zu:\n- \"Beschwerde\": Unzufriedenheit, Reklamation, Mangel, Eskalationsandrohung.\n- \"Bestellung\": konkrete Bestell- oder Nachbestellabsicht.\n- \"Anfrage\": Frage nach Informationen (Lieferzeit, Preis, Verfügbarkeit) ohne Bestellung.\n- \"Sonstiges\": Spam, Werbung, oder nichts von obigem.\n\nAntworte ausschließlich mit einem JSON-Objekt, ohne weiteren Text:\n{\"kategorie\": \"Beschwerde\"|\"Bestellung\"|\"Anfrage\"|\"Sonstiges\", \"confidence\": <0..1>, \"begruendung\": \"<kurz>\"}\n\nVergib eine niedrige confidence, wenn die Nachricht mehrere Kategorien berührt oder\nuneindeutig ist. Rate nicht."
+        }
+      }
+    },
+    {
+      "id": "82d0a37a-e5a1-4d9a-881b-363bac9435c9",
+      "name": "Urteile zusammenführen",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [848, 480],
+      "parameters": {
+        "numberInputs": 3
+      }
+    },
+    {
+      "id": "c4240226-6ca5-43c6-ba78-56bcc16ea7b2",
+      "name": "Mehrheitsentscheidung",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [992, 496],
+      "parameters": {
+        "jsCode": "// alle Items aus der Merge-Node einführen\nconst items = $input.all();\n\n// Inhalt zu JSON parsen, catch falls es als Text gegeben wurde, normalfall bereits als JSON vorhanden\nfunction parseVote(item) {\n  const raw = item.json.output ?? item.json.text ?? '';\n  try { return JSON.parse(raw); }\n  catch (e) {\n    const m = String(raw).match(/\\{[\\s\\S]*\\}/);\n    return m ? JSON.parse(m[0]) : { kategorie: 'Sonstiges', confidence: 0 };\n  }\n}\n\nconst votes = items.map(parseVote);\n\n// Stimmen zählen\nconst counts = {};\nfor (const v of votes) counts[v.kategorie] = (counts[v.kategorie] || 0) + 1;\n\n// Mehrheit bestimmen (1-1-1 einziger fall ohne Mehrheit)\nlet mehrheitKategorie = null, maxCount = 0;\nfor (const [kat, n] of Object.entries(counts)) {\n  if (n > maxCount) { maxCount = n; mehrheitKategorie = kat; }\n}\n\n// Durchschnitt der Stimmen, die zur Mehrheit gehören und Confidence auswerten\nconst passende = votes.filter(v => v.kategorie === mehrheitKategorie);\nconst avgConf = passende.reduce((s, v) => s + (v.confidence || 0), 0) / passende.length;\n\n// Wenn Confidence unter 0.7 oder Mehrheit nicht vorhanden, zur Manuellen Überprüfung eskalieren\nconst eskalation = (maxCount < 2) || (avgConf < 0.7);\n\n// Originalnachricht zurückholen, da Agenten nur ihren Output weitergeben\nconst orig = $('Nachricht simulieren').first().json;\n\n// Ergebnis ausgeben\nreturn [{ json: {\n  kategorie: mehrheitKategorie,\n  stimmen: maxCount,\n  confidence: Number(avgConf.toFixed(2)),\n  eskalation: eskalation,\n  einzelurteile: votes,\n  subject: orig.subject,\n  body: orig.body\n} }];"
+      }
+    },
+    {
+      "id": "56b4c775-31a4-4cf6-9140-9674a6bd054d",
+      "name": "Eindeutig und sicher?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1136, 496],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "c0e720ad-a4c1-4626-b244-2e11b784e4bc",
+              "leftValue": "={{ $json.eskalation}}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "190444cc-4a9c-4728-bd1a-fafd00b0ee3e",
+      "name": "Kategorie Routing",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [1280, 448],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.kategorie }}",
+                    "rightValue": "Bestellung",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "184163bd-b9ef-4a47-9e86-0e9481e1e7b7"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Bestellung"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "b530cf70-3634-4a34-80b4-7645014404d5",
+                    "leftValue": "={{ $json.kategorie }}",
+                    "rightValue": "=Beschwerde",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Beschwerde"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "b4ef9010-21fa-4e3c-90fa-b8d80d92f247",
+                    "leftValue": "={{ $json.kategorie }}",
+                    "rightValue": "Anfrage",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Anfrage"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "02a55d3c-dc20-47f9-acab-8fb46e1e1f81",
+                    "leftValue": "={{ $json.kategorie }}",
+                    "rightValue": "Sonstiges",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Sonstiges"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "480febe1-7f29-4437-b7b8-4932dea5d8ef",
+      "name": "Aktion: Bestellung",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1472, 256],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9674cacd-8684-41ab-8495-4e333b92934d",
+              "name": "zielkanal",
+              "value": "Vertrieb",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "db9417c4-9980-43ec-b588-d473f08a91cb",
+      "name": "Aktion: Beschwerde",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1472, 400],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9674cacd-8684-41ab-8495-4e333b92934d",
+              "name": "prioritaet",
+              "value": "hoch",
+              "type": "string"
+            },
+            {
+              "id": "c77e5170-a991-48a4-af08-fd0667800b7a",
+              "name": "zielkanal",
+              "value": "Beschwerdemanagement",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "c58949e6-da03-4503-a354-a19f684a217f",
+      "name": "Aktion: Anfrage",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1472, 544],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9674cacd-8684-41ab-8495-4e333b92934d",
+              "name": "zielkanal",
+              "value": "Support",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "d5ce6b33-b009-42e4-8381-6fff902f8e34",
+      "name": "Aktion: Sonstiges",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1472, 688],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9674cacd-8684-41ab-8495-4e333b92934d",
+              "name": "status",
+              "value": "verworfen",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "e77ac82a-074e-4803-9ff6-79adff828777",
+      "name": "Antwortentwurf",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [1792, 480],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body }}",
+        "options": {
+          "systemMessage": "Formuliere einen höflichen, professionellen Antwortentwurf auf die folgende\nKundennachricht. Der Entwurf ist ein VORSCHLAG, der von einem Menschen geprüft und\nfreigegeben werden muss. Gib nur den Text der Antwort zurück, ohne Anrede-Platzhalter\nzu erfinden, die du nicht kennst."
+        }
+      }
+    },
+    {
+      "id": "57aeb747-9f20-4123-b779-ac7d72b8c28e",
+      "name": "Entwurf abschließen",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [2064, 480],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "694b0f2c",
+              "name": "status",
+              "type": "string",
+              "value": "Antwortentwurf erstellt (zur Freigabe)"
+            },
+            {
+              "id": "49b1415d",
+              "name": "antwortentwurf",
+              "type": "string",
+              "value": "={{ $json.output ?? $json.text }}"
+            },
+            {
+              "id": "a1aea58d",
+              "name": "kategorie",
+              "type": "string",
+              "value": "={{ $('Mehrheitsentscheidung').first().json.kategorie }}"
+            },
+            {
+              "id": "b1d49293",
+              "name": "subject",
+              "type": "string",
+              "value": "={{ $('Mehrheitsentscheidung').first().json.subject }}"
+            },
+            {
+              "id": "2ff75768",
+              "name": "body",
+              "type": "string",
+              "value": "={{ $('Mehrheitsentscheidung').first().json.body }}"
+            },
+            {
+              "id": "597ad6f1",
+              "name": "confidence",
+              "type": "number",
+              "value": "={{ $('Mehrheitsentscheidung').first().json.confidence }}"
+            },
+            {
+              "id": "4ecc84e5",
+              "name": "stimmen",
+              "type": "number",
+              "value": "={{ $('Mehrheitsentscheidung').first().json.stimmen }}"
+            },
+            {
+              "id": "c04b7b8a",
+              "name": "zielkanal",
+              "type": "string",
+              "value": "={{ $('Mehrheitsentscheidung').first().json.kategorie === 'Beschwerde' ? 'Beschwerdemanagement' : 'Support' }}"
+            },
+            {
+              "id": "f3916984",
+              "name": "prioritaet",
+              "type": "string",
+              "value": "={{ $('Mehrheitsentscheidung').first().json.kategorie === 'Beschwerde' ? 'hoch' : 'normal' }}"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "530d6c38-9357-4f40-95b7-bd4919436709",
+      "name": "Fall: Manuelle Prüfung",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1328, 784],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "16b2ba31",
+              "name": "status",
+              "type": "string",
+              "value": "manuelle Prüfung nötig"
+            },
+            {
+              "id": "74026436",
+              "name": "grund",
+              "type": "string",
+              "value": "Uneindeutige Klassifikation oder niedrige Confidence"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "a52430eb-9167-4f95-82aa-b7e998869feb",
+      "name": "Zentraler Verteiler",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2464, 784],
+      "parameters": {
+        "jsCode": "// Zentraler Verteiler\n// Liest die klassifizierte Nachricht, bestimmt Zielkanal/Empfänger und baut die\n// fertige ausgehende Nachricht so, wie sie in einem Produktivsystem verschickt würde.\nconst d = $input.first().json;\n\n// Zuordnung Zielkanal -> Empfänger-Postfach (in der Praxis konfigurierbar)\nconst empfaenger = {\n  \"Beschwerdemanagement\": \"beschwerde@example.com\",\n  \"Vertrieb\":             \"vertrieb@example.org\",\n  \"Support\":              \"support@example.com\"\n};\nlet ausgehende;\nif (d.status && String(d.status).startsWith(\"manuelle\")) {\n  ausgehende = {\n    aktion: \"ESKALATION – manuelle Prüfung\",\n    an: \"teamleitung@example.org\",\n    betreff: `[PRÜFEN] Uneindeutige Nachricht: ${d.subject ?? \"\"}`,\n    hinweis: d.grund ?? \"Uneindeutige Klassifikation oder niedrige Confidence\",\n    einzelurteile: d.einzelurteile ?? null,\n    originalnachricht: d.body ?? \"\"\n  };\n} else if (d.status === \"verworfen\") {\n  ausgehende = {\n    aktion: \"VERWORFEN (Spam/Sonstiges)\",\n    an: null,\n    betreff: d.subject ?? \"\",\n    hinweis: \"Keine Weiterleitung – als Sonstiges/Spam eingestuft.\"\n  };\n} else {\n  const kanal = d.zielkanal ?? \"Support\";\n  ausgehende = {\n    aktion: \"WEITERLEITUNG\",\n    an: empfaenger[kanal] ?? \"support@example.com\",\n    zielkanal: kanal,\n    prioritaet: d.prioritaet ?? \"normal\",\n    betreff: `[${d.kategorie ?? \"Nachricht\"}] ${d.subject ?? \"\"}`,\n    antwortentwurf: d.antwortentwurf ?? \"(kein Entwurf – nur Weiterleitung)\",\n    freigabe_noetig: d.antwortentwurf ? true : false,\n    originalnachricht: d.body ?? \"\"\n  };\n}\n\nausgehende.klassifikation = {\n  kategorie: d.kategorie ?? null,\n  stimmen: d.stimmen ?? null,\n  confidence: d.confidence ?? null\n};\n\nreturn [{ json: ausgehende }];"
+      }
+    },
+    {
+      "id": "4ba54a57-fe48-415f-a153-934926cac0d7",
+      "name": "Anthropic Chat Model B",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [448, 640],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "claude-sonnet-4-5-20250929",
+          "cachedResultName": "Claude Sonnet 4.5"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "81400ec5-1217-47ca-a392-8e08cc759878",
+      "name": "Anthropic Chat Model A",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [448, 400],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "claude-sonnet-4-5-20250929",
+          "cachedResultName": "Claude Sonnet 4.5"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2e398bf9-bd5f-402c-b0eb-74c79653d1b8",
+      "name": "Anthropic Chat Model C",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [448, 896],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "claude-sonnet-4-5-20250929",
+          "cachedResultName": "Claude Sonnet 4.5"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1793192-396c-47c2-bbfb-775c6203de2d",
+      "name": "Anthropic Chat Model D",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [1792, 624],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "claude-sonnet-4-5-20250929",
+          "cachedResultName": "Claude Sonnet 4.5"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7d7d0eae-0c62-4948-8e15-748776380573",
+      "name": "Übersicht",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [800, 0],
+      "parameters": {
+        "content": "# Prototyp 2: Multi-Agenten-Klassifikation von Kundennachrichten\n## Drei KI-Agenten stimmen unabhängig ab, unklare Fälle gehen an einen Menschen.\n### Blau = regelbasiert · Lila = KI (Claude) · Grau = Befund",
+        "height": 156,
+        "width": 1088
+      }
+    },
+    {
+      "id": "fc7c240e-62c1-4a00-846b-15b5b9d57790",
+      "name": "1 Eingang",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [0, 320],
+      "parameters": {
+        "content": "# ① Eingang\n### Manueller Start statt Anbindung an ein Postfach\n### Code-Node simuliert eine Kundennachricht\n### `SELECTED`: 0 Beschwerde, 1 Bestellung, 2 Anfrage, 3 Spam, 4 Grenzfall",
+        "height": 316,
+        "width": 300,
+        "color": 5
+      }
+    },
+    {
+      "id": "23246022-2ebc-4266-aae1-746d9cb8a270",
+      "name": "2 Drei Klassifikatoren",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [400, 64],
+      "parameters": {
+        "content": "# ② Drei Klassifikatoren\n### Gleicher Prompt, unabhängige Urteile\n### Je Agent: Kategorie, Confidence, Begründung",
+        "height": 952,
+        "width": 302,
+        "color": 6
+      }
+    },
+    {
+      "id": "84ce3483-d25e-433c-b37d-1f249a763647",
+      "name": "3 Mehrheitsentscheid und Verteilung",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [800, 208],
+      "parameters": {
+        "content": "# ③ Mehrheitsentscheid und Verteilung\n### Merge-Node wartet auf alle drei Urteile\n### Mehrheit und Ø-Confidence der Mehrheit berechnen\n### **Eskalation**, wenn keine Mehrheit oder Ø-Confidence < 0,7 → manuelle Prüfung\n### Sonst verteilt der Switch nach Kategorie, die Aktionen setzen Zielkanal und Priorität",
+        "height": 728,
+        "width": 800,
+        "color": 5
+      }
+    },
+    {
+      "id": "5ca3f51d-9e8c-4c3e-9c3e-c090eb0d150c",
+      "name": "4 Antwortentwurf",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1744, 208],
+      "parameters": {
+        "content": "# ④ Antwortentwurf\n### Nur bei Beschwerde und Anfrage\n### Claude schreibt einen Vorschlag\n### **Wird nie automatisch versendet**",
+        "height": 548,
+        "width": 440,
+        "color": 6
+      }
+    },
+    {
+      "id": "0c2dda13-d6d4-41e1-b3a8-686c061150b2",
+      "name": "5 Zentraler Verteiler",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2400, 656],
+      "parameters": {
+        "content": "# ⑤ Verteiler\n### Baut die fertige Nachricht: Empfänger, Betreff, Priorität, Entwurf\n### Versendet nichts",
+        "height": 268,
+        "width": 260,
+        "color": 5
+      }
+    },
+    {
+      "id": "2d280955-80fd-42cd-b04c-5c0fb350f641",
+      "name": "Befund Grenzfall",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [800, 960],
+      "parameters": {
+        "content": "## Befund beim Grenzfall\n### Mehrheit vorhanden, aber Ø-Confidence unter 0,7: Die Nachricht wird trotzdem eskaliert. Erst beide Bedingungen zusammen fangen den Grenzfall ab.",
+        "height": 90,
+        "width": 800,
+        "color": 7
+      }
+    }
+  ],
+  "connections": {
+    "Start (manuell)": {
+      "main": [
+        [
+          {
+            "node": "Nachricht simulieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nachricht simulieren": {
+      "main": [
+        [
+          {
+            "node": "Klassifikator B",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Klassifikator A",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Klassifikator C",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Klassifikator A": {
+      "main": [
+        [
+          {
+            "node": "Urteile zusammenführen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Klassifikator B": {
+      "main": [
+        [
+          {
+            "node": "Urteile zusammenführen",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Klassifikator C": {
+      "main": [
+        [
+          {
+            "node": "Urteile zusammenführen",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Urteile zusammenführen": {
+      "main": [
+        [
+          {
+            "node": "Mehrheitsentscheidung",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mehrheitsentscheidung": {
+      "main": [
+        [
+          {
+            "node": "Eindeutig und sicher?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Eindeutig und sicher?": {
+      "main": [
+        [
+          {
+            "node": "Kategorie Routing",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fall: Manuelle Prüfung",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kategorie Routing": {
+      "main": [
+        [
+          {
+            "node": "Aktion: Bestellung",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aktion: Beschwerde",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aktion: Anfrage",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aktion: Sonstiges",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aktion: Bestellung": {
+      "main": [
+        [
+          {
+            "node": "Zentraler Verteiler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aktion: Beschwerde": {
+      "main": [
+        [
+          {
+            "node": "Antwortentwurf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aktion: Anfrage": {
+      "main": [
+        [
+          {
+            "node": "Antwortentwurf",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aktion: Sonstiges": {
+      "main": [
+        [
+          {
+            "node": "Zentraler Verteiler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Antwortentwurf": {
+      "main": [
+        [
+          {
+            "node": "Entwurf abschließen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entwurf abschließen": {
+      "main": [
+        [
+          {
+            "node": "Zentraler Verteiler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fall: Manuelle Prüfung": {
+      "main": [
+        [
+          {
+            "node": "Zentraler Verteiler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic Chat Model B": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Klassifikator B",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic Chat Model A": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Klassifikator A",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic Chat Model C": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Klassifikator C",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic Chat Model D": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Antwortentwurf",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

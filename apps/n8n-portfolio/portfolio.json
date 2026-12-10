@@ -3,5 +3,5 @@
   "title": "n8n Automation Portfolio",
   "introEn": "Sanitized, importable n8n workflows from a bachelor thesis on AI-assisted business automation. Each workflow comes with a diagram, a plain-language description and the list of credentials you need to set up. All examples use synthetic test data only.",
   "summaryDe": "Bereinigte, importierbare n8n-Workflows aus einer Bachelorarbeit zu KI-gestützter Büroautomatisierung: Rechnungserkennung aus E-Mails und Klassifikation von Kundennachrichten. Jeweils mit Diagramm, Beschreibung und Liste der benötigten Zugangsdaten. Alle Beispiele nutzen nur synthetische Testdaten.",
-  "workflows": []
+  "workflows": ["invoice-extraction-from-emails", "customer-message-classification"]
 }
