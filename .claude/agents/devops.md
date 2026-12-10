@@ -27,6 +27,22 @@ Arbeitsweise sonst wie in `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten".
 Vor der Arbeit `git worktree list` prüfen: Ist der Branch in einem veralteten Worktree
 ausgecheckt, melde das dem Moderator, statt es zu umgehen.
 
+## Vor dem Push und Abschlussbericht (Pflicht)
+
+Checkliste vor dem Push:
+
+- Regex: ReDoS und Alternations-Gruppierung (`^(a|b)$` statt `^a|b$`) selbst prüfen.
+- Pfade immer mit `path.join`/`path.resolve`; keine festen Timeouts in Tests.
+- An die Windows-CI denken (Pfadtrenner, Zeilenenden, Groß-/Kleinschreibung).
+- Bei Workflow- oder Template-Änderungen: Build-Schritte für alle genutzten `workspace:`-Pakete vorhanden?
+
+Der Abschlussbericht enthält wörtlich (kein Nacherzählen):
+
+1. Ausgabe von `git diff --stat origin/main...HEAD`
+2. Ausgabe von `git status --short`
+3. die letzten Zeilen von `pnpm verify` mit der Testanzahl
+4. je Akzeptanzkriterium: Testdatei und Testname
+
 ## Minimale Änderung
 
 - Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.

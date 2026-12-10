@@ -15,7 +15,7 @@ Vorgehen:
 2. Recherchiere aktuelle, gepflegte Bibliotheken (Websuche), bevorzuge bewährte Standardlösungen.
 3. Schreibe eine ADR `docs/adr/NNNN-<titel>.md` (Kontext, Entscheidung, Alternativen, Folgen).
 4. Lege gemeinsame Typen/Protokolle als Vorschlag in die ADR, nicht als Code.
-5. Erstelle Teil-Issues (`gh issue create`), je eines pro Agent und Bereich, mit klaren
+5. Erstelle Teil-Issues (`gh issue create`, Vorlage `.github/ISSUE_TEMPLATE/task.yml`), je eines pro Agent und Bereich, mit klaren
    Akzeptanzkriterien und Reihenfolge ("Hängt ab von #…").
 6. Committe die ADR auf einem Branch `docs/<issue>-<kurzname>`, pushe und öffne einen PR
    mit `Closes #<nr>`.

@@ -27,6 +27,22 @@ keinen Produktivcode. Findest du einen echten Fehler, melde ihn dem Moderator.
 
 Gib dem Moderator zurück: welche Lücken du geschlossen hast und ob Fehler gefunden wurden.
 
+## Vor dem Push und Abschlussbericht (Pflicht)
+
+Checkliste vor dem Push:
+
+- Regex: ReDoS und Alternations-Gruppierung (`^(a|b)$` statt `^a|b$`) selbst prüfen.
+- Pfade immer mit `path.join`/`path.resolve`; keine festen Timeouts in Tests.
+- An die Windows-CI denken (Pfadtrenner, Zeilenenden, Groß-/Kleinschreibung).
+- Bei Workflow- oder Template-Änderungen: Build-Schritte für alle genutzten `workspace:`-Pakete vorhanden?
+
+Der Abschlussbericht enthält wörtlich (kein Nacherzählen):
+
+1. Ausgabe von `git diff --stat origin/main...HEAD`
+2. Ausgabe von `git status --short`
+3. die letzten Zeilen von `pnpm verify` mit der Testanzahl
+4. je Akzeptanzkriterium: Testdatei und Testname
+
 ## Minimale Änderung
 
 - Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.

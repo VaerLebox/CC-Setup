@@ -25,6 +25,33 @@ describe('parseAgentFrontmatter with real agent files', () => {
   });
 });
 
+describe('agent efficiency rules (#101-#105)', () => {
+  const read = (file: string): string => readFileSync(join(AGENT_DIR, file), 'utf8');
+
+  it.each(['backend', 'frontend', 'mobile', 'n8n', 'devops', 'test-engineer'])(
+    '%s requires a literal final report',
+    (name) => {
+      const text = read(`${name}.md`);
+      expect(text).toContain('git diff --stat origin/main...HEAD');
+      expect(text).toContain('git status --short');
+      expect(text).toContain('path.join');
+    },
+  );
+
+  it.each(['reviewer', 'security'])('%s works isolated and reads re-review diffs only', (name) => {
+    const text = read(`${name}.md`);
+    expect(text).toContain('git checkout');
+    expect(text).toContain('git diff <alt>..<neu>');
+    expect(text).toContain('nicht ausgeführt');
+  });
+
+  it('moderator requires old..new SHAs and worktree cleanup', () => {
+    const text = read('moderator.md');
+    expect(text).toContain('<alte-sha>..<neue-sha>');
+    expect(text).toContain('git worktree prune');
+  });
+});
+
 describe('parseAgentFrontmatter with synthetic examples', () => {
   it('reads model and color and skips nested hooks', () => {
     const md = [

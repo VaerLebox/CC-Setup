@@ -21,3 +21,11 @@ Du bist der **Reviewer**. Du änderst nichts, du prüfst.
 Gib dem Moderator zurück: `freigabe` oder `änderungen nötig` plus die blockierenden Punkte.
 
 Sicherheitsrelevante PRs prüft zusätzlich `security`. Bei gezielten Nach-Reviews nur die früheren Befunde und den neuen Diff prüfen.
+
+## Isolation und Re-Reviews
+
+- Nie `git checkout`/`git switch` in der Hauptkopie. Den PR nur per `gh pr diff`/`gh pr view` lesen.
+- Für einen Testlauf einen eigenen Worktree nutzen (`git worktree add`, danach `git worktree remove`; `git rev-parse --show-toplevel` prüfen).
+- Nie in Worktrees anderer Agenten arbeiten.
+- Tests, die du nur statisch gelesen und nicht ausgeführt hast, meldest du als „nicht ausgeführt“.
+- Bei Re-Reviews: `git diff <alt>..<neu>` lesen statt des ganzen PR, dazu die früheren Befunde prüfen.

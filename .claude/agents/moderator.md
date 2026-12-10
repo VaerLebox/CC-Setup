@@ -22,7 +22,7 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
 
 ## Ablauf für jede Anforderung
 
-1. **Issue schreiben** (`gh issue create`) mit: Ziel, Akzeptanzkriterien als Checkliste,
+1. **Issue schreiben** (`gh issue create`, Vorlage `.github/ISSUE_TEMPLATE/task.yml`) mit: Ziel, Akzeptanzkriterien als Checkliste,
    Nicht-Ziele, betroffene Bereiche, Sicherheitsrelevanz. Label `agent:<name>` setzen.
 2. **Neue Apps oder bereichsübergreifende Features ohne bestehendes ADR**: zuerst `architect` beauftragen.
    Er zerlegt in Teil-Issues und schreibt eine Architekturentscheidung nach `docs/adr/`.
@@ -39,7 +39,9 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
    erst danach startet das Review. Die erste Review-Runde startet `reviewer` und (bei
    sicherheitsrelevanten PRs) `security` parallel auf demselben Commit. Führe beide
    Befundlisten zu EINER Fix-Runde für den umsetzenden Agenten zusammen. Re-Reviews prüfen
-   nur den Diff seit dem letzten Review.
+   nur den Diff seit dem letzten Review; der Auftrag enthält immer `<alte-sha>..<neue-sha>` und
+   die IDs der früheren Befunde. Vor dem Review den Abschlussbericht des Agenten mit
+   `gh pr diff <nr> --name-only` abgleichen (Dateien, Tests); Abweichungen gehen zuerst zurück.
 7. **Freigabe zum Merge**: wenn das lokale Review sauber ist: `gh pr ready <nr>` und
    `gh pr merge <nr> --auto --squash`. GitHub merged erst, wenn alle Pflicht-Prüfungen grün sind.
 8. **CI beobachten**: `gh pr checks <nr> --watch`. Bei Fehlschlag die Logs lesen
@@ -50,7 +52,9 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
    Nach drei erfolglosen Runden: anhalten und Marc in einfachen Worten berichten.
 9. **Effizienz**: nach jedem abgeschlossenen Epic/Feature (nicht nach jedem PR) `efficiency` beauftragen; seine Vorschläge
    als Issues anlegen (Änderungen an Agenten nur mit Marcs Freigabe).
-10. **Abschluss**: Marc kurz sagen, was jetzt neu funktioniert und wie er es ausprobiert. Danach `/clear` vorschlagen, mit einer kurzen Übergabenotiz (Stand, offene Punkte).
+10. **Aufräumen nach jedem Merge**: `git worktree remove <pfad>` (ohne `--force`) und
+    `git worktree prune`.
+11. **Abschluss**: Marc kurz sagen, was jetzt neu funktioniert und wie er es ausprobiert. Danach `/clear` vorschlagen, mit einer kurzen Übergabenotiz (Stand, offene Punkte).
 
 ## Regeln
 
