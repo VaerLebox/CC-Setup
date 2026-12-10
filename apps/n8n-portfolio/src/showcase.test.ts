@@ -130,6 +130,10 @@ describe('separation check on all published files (N-I14, N-T5)', () => {
     'masterarbeit',
     "Bachelor's Thesis",
     "master's thesis",
+    'Masterthesis',
+    'Bachelorthesis',
+    'Abschlussthesis',
+    'Abschlussarbeit',
   ])('finds thesis term %s in every published text file, including workflow.json', (term) => {
     edit('showcase/README.md', (text) => `${text}\nSee ${term}.\n`);
     edit(README, (text) => `${text}\nSee ${term}.\n`);
@@ -149,8 +153,39 @@ describe('separation check on all published files (N-I14, N-T5)', () => {
   });
 
   it('does not flag words that merely contain "thesis"', () => {
-    edit('CHANGELOG.md', (text) => `${text}\nA hypothesis, a synthesis and a parenthesis.\n`);
+    edit(
+      'CHANGELOG.md',
+      (text) =>
+        `${text}\nA hypothesis, a synthesis, a parenthesis, an antithesis, a prosthesis, an epenthesis.\n`,
+    );
     expect(checkPortfolio(root).findings).toEqual([]);
+  });
+
+  it('checks sticky-note content and Code-node strings in workflow.json, not only the name', () => {
+    edit(WORKFLOW, (text) => {
+      const workflow = JSON.parse(text) as { nodes: object[] };
+      workflow.nodes.push(
+        {
+          id: 'sticky-1',
+          name: 'Note',
+          type: 'n8n-nodes-base.stickyNote',
+          typeVersion: 1,
+          position: [0, 0],
+          parameters: { content: 'Part of my Masterthesis' },
+        },
+        {
+          id: 'code-1',
+          name: 'Code',
+          type: 'n8n-nodes-base.code',
+          typeVersion: 2,
+          position: [200, 0],
+          parameters: { jsCode: "return [{ json: { s: 'Bachelorarbeit' } }];" },
+        },
+      );
+      return `${JSON.stringify(workflow, null, 2)}\n`;
+    });
+    const hits = checkPortfolio(root).findings.filter((f) => f.kind === 'workshop-reference');
+    expect(hits).toHaveLength(2);
   });
 
   it('allows origin: thesis in meta.json, which is never published', () => {
