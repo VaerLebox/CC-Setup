@@ -2,7 +2,7 @@
 export interface PortfolioManifest {
   /** SemVer, z. B. "1.0.0" */
   version: string;
-  /** Slugs in Anzeigereihenfolge (höchstens 4); jeder muss als Ordner existieren */
+  /** Slugs in Anzeigereihenfolge (1–4); jeder muss als Ordner existieren */
   workflows: string[];
 }
 

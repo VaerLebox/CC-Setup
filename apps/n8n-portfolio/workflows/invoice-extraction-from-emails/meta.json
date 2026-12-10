@@ -1,0 +1,6 @@
+{
+  "slug": "invoice-extraction-from-emails",
+  "requiredCredentials": ["anthropicApi", "googleSheetsOAuth2Api"],
+  "origin": "thesis",
+  "allowedValues": []
+}

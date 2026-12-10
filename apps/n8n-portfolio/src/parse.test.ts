@@ -75,8 +75,11 @@ describe('parsePortfolioManifest', () => {
     }
   });
 
-  it('accepts 0 to 4 workflows and rejects more', () => {
-    expect(parsePortfolioManifest({ ...manifest, workflows: [] }).workflows).toEqual([]);
+  it('accepts 1 to 4 workflows and rejects none or more', () => {
+    expect(() => parsePortfolioManifest({ ...manifest, workflows: [] })).toThrow(
+      /needs at least 1 entry/,
+    );
+    expect(parsePortfolioManifest({ ...manifest, workflows: ['a'] }).workflows).toEqual(['a']);
     const four = ['a', 'b', 'c', 'd'];
     expect(parsePortfolioManifest({ ...manifest, workflows: four }).workflows).toEqual(four);
     expect(() => parsePortfolioManifest({ ...manifest, workflows: [...four, 'e'] })).toThrow(

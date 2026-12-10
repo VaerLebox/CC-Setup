@@ -8,7 +8,7 @@ const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/;
 const CREDENTIAL_TYPE = /^[A-Za-z0-9_.-]{1,100}$/;
 
-/** Höchstens 4 Prototypen (ADR 0005); 0 gilt, bis das erste Release feststeht. */
+/** 1 bis 4 Prototypen (ADR 0005). */
 export const MAX_WORKFLOWS = 4;
 
 const LIMITS = {
@@ -45,10 +45,21 @@ function readText(source: JsonObject, key: string, max: number, label: string): 
   return value;
 }
 
-function readArray(source: JsonObject, key: string, max: number, label: string): unknown[] {
+function readArray(
+  source: JsonObject,
+  key: string,
+  max: number,
+  label: string,
+  min = 0,
+): unknown[] {
   const value = ownValue(source, key);
   if (!Array.isArray(value)) {
     return fail(`${label}: "${key}" must be an array.`);
+  }
+  if (value.length < min) {
+    return fail(
+      `${label}: "${key}" needs at least ${String(min)} ${min === 1 ? 'entry' : 'entries'}.`,
+    );
   }
   if (value.length > max) {
     return fail(`${label}: "${key}" has more than ${String(max)} entries.`);
@@ -83,7 +94,7 @@ export function parsePortfolioManifest(json: unknown): PortfolioManifest {
   if (!SEMVER.test(version)) {
     return fail(`${label}: "version" must be a SemVer version.`);
   }
-  const workflows = readArray(source, 'workflows', MAX_WORKFLOWS, label).map((slug) =>
+  const workflows = readArray(source, 'workflows', MAX_WORKFLOWS, label, 1).map((slug) =>
     isValidSlug(slug) ? slug : fail(`${label}: "workflows" entries must be valid slugs.`),
   );
   if (new Set(workflows).size !== workflows.length) {

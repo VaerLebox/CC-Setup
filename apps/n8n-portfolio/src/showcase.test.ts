@@ -351,7 +351,17 @@ describe('build', () => {
 
   it('builds the real package', () => {
     const files = buildShowcase(path.resolve(import.meta.dirname, '..'), out);
-    expect(files).toEqual(['CHANGELOG.md', 'LICENSE', 'README.md']);
+    expect(files).toEqual([
+      'CHANGELOG.md',
+      'LICENSE',
+      'README.md',
+      'workflows/customer-message-classification/README.md',
+      'workflows/customer-message-classification/screenshot.png',
+      'workflows/customer-message-classification/workflow.json',
+      'workflows/invoice-extraction-from-emails/README.md',
+      'workflows/invoice-extraction-from-emails/screenshot.png',
+      'workflows/invoice-extraction-from-emails/workflow.json',
+    ]);
   });
 
   it('loadPortfolio hands over exactly the bytes that were checked', () => {

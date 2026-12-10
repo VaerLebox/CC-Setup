@@ -84,10 +84,12 @@ afterEach(() => {
 });
 
 describe('checkPortfolio', () => {
-  it('passes an empty portfolio without a workflows folder', () => {
+  it('rejects a portfolio without any workflow', () => {
     write('portfolio.json', manifest());
     writeShowcase();
-    expect(checkPortfolio(root)).toEqual({ findings: [], errors: [] });
+    expect(checkPortfolio(root).errors).toEqual([
+      'portfolio.json: "workflows" needs at least 1 entry.',
+    ]);
   });
 
   it('passes an empty workflows folder and a clean workflow', () => {
@@ -111,7 +113,7 @@ describe('checkPortfolio', () => {
     write('portfolio.json', { ...(manifest() as object), version: `key ${FAKE_OPENAI}` });
     const { findings, errors } = checkPortfolio(root);
     expect(findings.filter((item) => item.file === 'portfolio.json')).toEqual([]);
-    expect(errors).toContain('portfolio.json: portfolio.json: "version" must be a SemVer version.');
+    expect(errors).toContain('portfolio.json: "version" must be a SemVer version.');
     expect(JSON.stringify(errors)).not.toContain(FAKE_OPENAI);
   });
 
@@ -289,8 +291,9 @@ describe('checkPortfolio', () => {
   });
 
   it('reports a dangling CHANGELOG.md symlink instead of skipping it', () => {
-    write('portfolio.json', manifest());
-    writeShowcase();
+    write('portfolio.json', manifest(['demo']));
+    writeShowcase(['demo']);
+    writeWorkflow('demo');
     try {
       fs.symlinkSync(path.join(root, 'missing.md'), path.join(root, 'CHANGELOG.md'));
     } catch {
@@ -300,8 +303,9 @@ describe('checkPortfolio', () => {
   });
 
   it('reports a dangling optional symlink even where O_NOFOLLOW is missing (Windows)', () => {
-    write('portfolio.json', manifest());
-    writeShowcase();
+    write('portfolio.json', manifest(['demo']));
+    writeShowcase(['demo']);
+    writeWorkflow('demo');
     try {
       fs.symlinkSync(path.join(root, 'missing.md'), path.join(root, 'CHANGELOG.md'));
     } catch {
@@ -338,8 +342,9 @@ describe('checkPortfolio', () => {
 
 describe('runCheck and output', () => {
   it('returns 0 and prints OK for a clean portfolio', () => {
-    write('portfolio.json', manifest());
-    writeShowcase();
+    write('portfolio.json', manifest(['demo']));
+    writeShowcase(['demo']);
+    writeWorkflow('demo');
     const lines: string[] = [];
     expect(runCheck(root, (line) => lines.push(line))).toBe(0);
     expect(lines).toEqual(['check: OK']);
