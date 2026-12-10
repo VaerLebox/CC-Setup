@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { scanText } from './scan.js';
 
-// Synthetic, ID-shaped value; not a real resource.
-const ID = '1aBcD3fGhIjKlMnOpQrStUvWxYz0123456789';
+// Invented IDs of 15-31 chars: below the 32-char entropy threshold, so only the
+// path pattern can flag them.
+const ID = 'Demo_Id-abc123XYZ';
 
 describe('scanText: scheme-less Google resource paths', () => {
   it.each([
+    `docs.google.com/spreadsheets/${ID}`,
     `docs.google.com/spreadsheets/d/${ID}/edit`,
     `docs.google.com/document/d/${ID}`,
     `drive.google.com/file/d/${ID}/view`,
@@ -14,7 +16,8 @@ describe('scanText: scheme-less Google resource paths', () => {
     `/files/${ID}`,
     `/folders/${ID}`,
   ])('flags %#', (text) => {
-    expect(scanText(`see ${text}`).length).toBeGreaterThan(0);
+    const findings = scanText(`see ${text}`);
+    expect(findings.some((f) => f.kind === 'secret-pattern')).toBe(true);
   });
 
   it('does not flag short path segments', () => {
