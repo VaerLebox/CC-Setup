@@ -77,7 +77,7 @@ describe('parsePortfolioManifest', () => {
 
   it('accepts 1 to 4 workflows and rejects none or more', () => {
     expect(() => parsePortfolioManifest({ ...manifest, workflows: [] })).toThrow(
-      /at least 1 entries/,
+      /needs at least 1 entry/,
     );
     expect(parsePortfolioManifest({ ...manifest, workflows: ['a'] }).workflows).toEqual(['a']);
     const four = ['a', 'b', 'c', 'd'];

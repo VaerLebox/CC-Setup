@@ -26,7 +26,7 @@ Possible extension: classifiers from different providers would make the votes ev
 4. A code node counts the votes weighted by confidence and checks for disagreement, a tie, low confidence and failed classifiers.
 5. Unclear cases go to **Escalate to human**, labeled `TECHNICAL FAILURE` or `VOTE PROBLEM`.
 6. A switch routes clear cases by category and sets target channel and priority; spam and other messages are discarded.
-7. For complaints and inquiries Claude writes a reply draft that needs human approval.
+7. For complaints and inquiries the reply draft is written by Fable 5.2 (Claude Model D) and needs human approval.
 8. A final code node builds the outgoing message (recipient, subject, priority, draft) without sending anything.
 
 ## Setup

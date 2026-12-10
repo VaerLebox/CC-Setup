@@ -57,7 +57,9 @@ function readArray(
     return fail(`${label}: "${key}" must be an array.`);
   }
   if (value.length < min) {
-    return fail(`${label}: "${key}" needs at least ${String(min)} entries.`);
+    return fail(
+      `${label}: "${key}" needs at least ${String(min)} ${min === 1 ? 'entry' : 'entries'}.`,
+    );
   }
   if (value.length > max) {
     return fail(`${label}: "${key}" has more than ${String(max)} entries.`);

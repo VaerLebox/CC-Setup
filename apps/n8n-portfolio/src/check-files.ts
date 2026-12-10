@@ -104,7 +104,7 @@ function parseWith<T>(parse: () => T, relative: string, report: CheckReport): T 
   } catch (error) {
     const message =
       error instanceof PortfolioInputError ? error.message : 'could not be validated.';
-    report.errors.push(`${relative}: ${message}`);
+    report.errors.push(message.startsWith(`${relative}: `) ? message : `${relative}: ${message}`);
     return undefined;
   }
 }

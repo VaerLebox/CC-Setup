@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT">
 </p>
 
-Two working prototypes for automations where an AI model does the reading and judging, while plain rules and people keep control. Each workflow comes as an importable `workflow.json`, a screenshot and a README that explains the problem, the technique and the setup. Both are meant for synthetic test data and never send anything to customers on their own.
+Two working prototypes for automations where an AI model does the reading and judging, while plain rules and people keep control. Each workflow comes as an importable `workflow.json`, a screenshot and a README that explains the problem, the technique and the setup. Both are meant for test data and never send anything to customers on their own.
 
 ## Prototypes
 

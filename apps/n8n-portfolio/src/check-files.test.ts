@@ -88,7 +88,7 @@ describe('checkPortfolio', () => {
     write('portfolio.json', manifest());
     writeShowcase();
     expect(checkPortfolio(root).errors).toEqual([
-      'portfolio.json: portfolio.json: "workflows" needs at least 1 entries.',
+      'portfolio.json: "workflows" needs at least 1 entry.',
     ]);
   });
 
@@ -113,7 +113,7 @@ describe('checkPortfolio', () => {
     write('portfolio.json', { ...(manifest() as object), version: `key ${FAKE_OPENAI}` });
     const { findings, errors } = checkPortfolio(root);
     expect(findings.filter((item) => item.file === 'portfolio.json')).toEqual([]);
-    expect(errors).toContain('portfolio.json: portfolio.json: "version" must be a SemVer version.');
+    expect(errors).toContain('portfolio.json: "version" must be a SemVer version.');
     expect(JSON.stringify(errors)).not.toContain(FAKE_OPENAI);
   });
 
