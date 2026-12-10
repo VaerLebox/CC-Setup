@@ -27,6 +27,8 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}/g,
   /-----BEGIN [A-Z0-9 ]{1,40}-----/g,
   /\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,}/g,
+  // Google-Ressourcenpfade ohne Schema (HTTP-Request an die API, Notizen mit `docs.google.com/d/<id>`).
+  /\/(?:spreadsheets\/(?:d\/)?|document\/d\/|files\/|folders\/)[A-Za-z0-9_-]{15,}/g,
   // Bei Webhook-URLs ist der Pfad selbst das Geheimnis.
   /\bhooks\.slack\.com\/services\/[A-Za-z0-9/_-]{6,}/gi,
   /\bdiscord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_-]{8,}/gi,

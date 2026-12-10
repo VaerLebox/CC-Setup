@@ -341,3 +341,5 @@ Der Security-Agent prüft jeden PR zu #29–#33, #36 und #77–#79 (sowie den Re
 gegen die Kennungen oben. Ein PR, der eine als „hoch“ eingestufte Gegenmaßnahme seines Issues
 nicht umsetzt oder nicht testet, ist blockierend. Das gilt seit Marcs Entscheidung E5 = B
 (2026-12-10) auch für P1–P10 und N-E6.
+
+> Restrisiko (N-I2, Google-IDs, #87): Community- und LangChain-Google-Nodes sind nicht in der Node-Typ-Liste; dort greifen nur die allgemeinen Text-/Entropie-Scans und die Google-Pfadmuster (`/spreadsheets/`, `/document/d/`, `/files/`, `/folders/`).

@@ -11,61 +11,119 @@ const PLAIN_ID_KEYS: ReadonlySet<string> = new Set([
   'folderId',
   'driveId',
   'spreadsheetId',
+  'sheetId',
+  'presentationId',
+  'documentURL',
+  'parents',
 ]);
 /** Vom Resource Locator zwischengespeicherte Titel und URLs der Ressource. */
 const CACHED_KEYS = ['cachedResultName', 'cachedResultUrl'] as const;
 /** Absichtlich Alternation in einer Gruppe: URL-Schema nur am Anfang, Google-Domains überall (blockt im Zweifel). */
 const GOOGLE_URL = /(?:^\s*https?:\/\/)|(?:docs\.google\.com)|(?:drive\.google\.com)/i;
+/** Ein ID-förmiges Literal; so lang ist keine normale Variable oder Methode in einem Ausdruck. */
+const ID_LITERAL = /[A-Za-z0-9_-]{15,}/;
+/** Dynamische Verweise in Ausdrücken: `$json.x`, `$('Node').item.json.y`, `$node["A"].json`. */
+const DYNAMIC_REFERENCE =
+  /\$[A-Za-z_]\w*(?:\((?:[^()]|\([^()]*\))*\))?(?:\.[A-Za-z_$][\w$]*|\[[^\]]*\])*/g;
 const SAFE_PATH_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function isGoogleNode(type: string): boolean {
   return GOOGLE_NODE_TYPE.test(type);
 }
 
-/** Platzhalter, Ausdrücke (`=...`) und leere Werte sind unkritisch. */
+/** Enthält der Wert eine Google-URL (ein führendes `=` eines Ausdrucks zählt nicht)? */
+function hasGoogleUrl(value: string): boolean {
+  return GOOGLE_URL.test(value.replace(/^=\s*/, ''));
+}
+
+/**
+ * Platzhalter und leere Werte sind unkritisch. Ein Ausdruck (`=...`) nur, wenn nach Entfernen der
+ * dynamischen Verweise kein ID-förmiges Literal übrig bleibt und er keine Google-URL enthält.
+ */
 function isHarmless(value: unknown): boolean {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  if (value === '' || value === SHEET_ID_PLACEHOLDER || value === FILE_ID_PLACEHOLDER) {
+    return true;
+  }
   return (
-    typeof value === 'string' &&
-    (value === '' ||
-      value.startsWith('=') ||
-      value === SHEET_ID_PLACEHOLDER ||
-      value === FILE_ID_PLACEHOLDER)
+    value.startsWith('=') &&
+    !hasGoogleUrl(value) &&
+    !ID_LITERAL.test(value.replace(DYNAMIC_REFERENCE, ''))
   );
 }
 
 function placeholderFor(nodeType: string, key: string): string {
-  return nodeType === 'n8n-nodes-base.googleSheets' && (key === 'documentId' || key === 'sheetName')
+  return nodeType === 'n8n-nodes-base.googleSheets' &&
+    (key === 'documentId' || key === 'sheetName' || key === 'sheetId')
     ? SHEET_ID_PLACEHOLDER
     : FILE_ID_PLACEHOLDER;
 }
 
-/** Ersetzt den Wert eines Resource Locators; gibt zurück, ob etwas geändert wurde. */
-function scrubLocator(locator: JsonObject, key: string, nodeType: string): boolean {
-  let changed = false;
+/** Resource Locator (`__rl`), auch mit `"true"` als Marker oder ohne Marker (`value` + `mode`). */
+function isLocator(object: JsonObject): boolean {
+  return (
+    object.__rl === true ||
+    object.__rl === 'true' ||
+    (Object.hasOwn(object, 'value') && Object.hasOwn(object, 'mode'))
+  );
+}
+
+/** Entfernt zwischengespeicherte Titel/URLs; gibt zurück, ob etwas entfernt wurde. */
+function dropCache(locator: JsonObject): boolean {
+  let removed = false;
   for (const cached of CACHED_KEYS) {
     if (Object.hasOwn(locator, cached)) {
       Reflect.deleteProperty(locator, cached);
-      changed = true;
+      removed = true;
     }
   }
+  return removed;
+}
+
+/** Ersetzt den Wert eines Resource Locators; gibt zurück, ob etwas geändert wurde. */
+function scrubLocatorValue(locator: JsonObject, key: string, nodeType: string): boolean {
   const value = locator.value;
   // Ein Tabellenblatt-Name ist unkritisch, außer er enthält eine Dokument-URL.
-  const critical = key === 'sheetName' ? typeof value === 'string' && GOOGLE_URL.test(value) : true;
+  const critical = key === 'sheetName' ? typeof value === 'string' && hasGoogleUrl(value) : true;
   if (critical && value !== undefined && !isHarmless(value)) {
     locator.value = placeholderFor(nodeType, key);
     locator.mode = 'id';
-    changed = true;
+    return true;
   }
+  return false;
+}
+
+/** Ersetzt rohe ID-Felder (String oder String-Liste); gibt zurück, ob etwas geändert wurde. */
+function scrubPlainId(owner: JsonObject, key: string, nodeType: string): boolean {
+  const current = owner[key];
+  if (typeof current === 'string' && !isHarmless(current)) {
+    owner[key] = placeholderFor(nodeType, key);
+    return true;
+  }
+  if (!Array.isArray(current)) {
+    return false;
+  }
+  let changed = false;
+  (current as unknown[]).forEach((item, index) => {
+    if (typeof item === 'string' && !isHarmless(item)) {
+      current[index] = placeholderFor(nodeType, key);
+      changed = true;
+    }
+  });
   return changed;
 }
 
 /**
  * Ersetzt in den Parametern eines Google-Nodes echte Ressourcen-IDs (Resource Locators und rohe
- * ID-Felder) durch Platzhalter und entfernt zwischengespeicherte Titel/URLs. Verändert `value`
+ * ID-Felder, nur bei Google-Nodes) durch Platzhalter und entfernt bei jedem Node zwischengespeicherte
+ * Titel/URLs aus Resource Locators. Verändert `value`
  * direkt und liefert die Pfade der geänderten Stellen (nie die Werte).
  */
 export function scrubGoogleIds(value: unknown, path: string, nodeType: string): string[] {
   const changedPaths: string[] = [];
+  const google = isGoogleNode(nodeType);
   const visit = (current: unknown, currentPath: string, key: string): void => {
     if (Array.isArray(current)) {
       (current as unknown[]).forEach((item, index) => {
@@ -76,8 +134,12 @@ export function scrubGoogleIds(value: unknown, path: string, nodeType: string): 
     if (!isPlainObject(current)) {
       return;
     }
-    if (current.__rl === true && scrubLocator(current, key, nodeType)) {
-      changedPaths.push(currentPath);
+    if (isLocator(current)) {
+      const dropped = dropCache(current);
+      const replaced = google && scrubLocatorValue(current, key, nodeType);
+      if (dropped || replaced) {
+        changedPaths.push(currentPath);
+      }
     }
     for (const [index, [childKey, child]] of Object.entries(current).entries()) {
       if (isForbiddenKey(childKey)) {
@@ -85,8 +147,13 @@ export function scrubGoogleIds(value: unknown, path: string, nodeType: string): 
       }
       const safeKey = SAFE_PATH_KEY.test(childKey) ? childKey : `[key#${String(index)}]`;
       const childPath = currentPath === '' ? safeKey : `${currentPath}.${safeKey}`;
-      if (PLAIN_ID_KEYS.has(childKey) && typeof child === 'string' && !isHarmless(child)) {
-        current[childKey] = placeholderFor(nodeType, childKey);
+      const isRaw = typeof child === 'string' || (Array.isArray(child) && child.length > 0);
+      if (
+        google &&
+        PLAIN_ID_KEYS.has(childKey) &&
+        isRaw &&
+        scrubPlainId(current, childKey, nodeType)
+      ) {
         changedPaths.push(childPath);
       } else {
         visit(child, childPath, childKey);

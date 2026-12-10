@@ -16,7 +16,7 @@ import {
   joinPath,
   safePathKey,
 } from './sanitize.js';
-import { isGoogleNode, scrubGoogleIds } from './google-ids.js';
+import { scrubGoogleIds } from './google-ids.js';
 import { UUID_ONLY, mask, scanText, type Hit } from './scan.js';
 import type { Finding, FindingKind, WorkflowMeta } from './types.js';
 
@@ -169,7 +169,7 @@ function checkGoogleIds(workflow: unknown): Finding[] {
   return (nodes as unknown[]).flatMap((node, index) => {
     const type = isPlainObject(node) ? ownValue(node, 'type') : undefined;
     const parameters = isPlainObject(node) ? ownValue(node, 'parameters') : undefined;
-    if (typeof type !== 'string' || !isGoogleNode(type)) {
+    if (typeof type !== 'string') {
       return [];
     }
     const base = `nodes[${String(index)}].parameters`;
