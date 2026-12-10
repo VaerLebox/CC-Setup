@@ -1,0 +1,6 @@
+{
+  "slug": "contact-request-intake-via-webhook",
+  "requiredCredentials": ["httpHeaderAuth"],
+  "origin": "new",
+  "allowedValues": []
+}

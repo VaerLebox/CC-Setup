@@ -1,0 +1,390 @@
+{
+  "name": "Contact request intake via webhook",
+  "nodes": [
+    {
+      "id": "34b7daa0-264e-41a5-8892-3f9f97b610d8",
+      "name": "Contact request webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "contact-intake",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "id": "7dcc9d8b-d50b-4414-bbca-3e751acfc955",
+      "name": "Validate request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// Pure data checks, no network, no file access, no require.\nconst item = $input.item.json;\nif (!('body' in item)) {\n  throw new Error('unexpected webhook item');\n}\nconst body = item.body;\nconst invalid = { json: { valid: false } };\nif (body === null || typeof body !== 'object' || Array.isArray(body)) {\n  return invalid;\n}\nconst allowed = ['name', 'email', 'message', 'website'];\nconst keys = Object.keys(body);\nif (keys.length > allowed.length || keys.some((key) => !allowed.includes(key))) {\n  return invalid;\n}\nconst website = body.website === undefined ? '' : body.website;\nconst fields = [body.name, body.email, body.message, website];\nif (fields.some((value) => typeof value !== 'string')) {\n  return invalid;\n}\nconst name = body.name.trim();\nconst email = body.email.trim();\nconst message = body.message.trim();\nif (body.name.length > 100 || body.email.length > 254 || body.message.length > 5000 || website.length > 200) {\n  return invalid;\n}\nif (name.length < 1 || message.length < 1 || email.length < 3) {\n  return invalid;\n}\n// Simple pattern without nested repetition; the length is already limited to 254.\nif (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {\n  return invalid;\n}\nreturn {\n  json: {\n    valid: true,\n    honeypot: website.trim().length > 0,\n    key: email.toLowerCase(),\n  },\n};"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "4eef3f33-e6d5-431c-bd61-0120bdf0fa90",
+      "name": "Is valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        600,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "9b9c1208-8e02-4fd7-9f30-b3d881acde19",
+      "name": "Honeypot filled?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.honeypot }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "cbfb1ec3-8c02-4910-afc1-517202486d2b",
+      "name": "Respond accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2100,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"status\":\"accepted\"}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "id": "8fe7587b-0a6f-4e3c-bbd8-7ef74f1b95fc",
+      "name": "Check duplicate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// Remembers at most 1000 addresses (oldest are dropped first). No require.\nconst MAX_ENTRIES = 1000;\nconst store = $getWorkflowStaticData('global');\nconst seen = Array.isArray(store.seenKeys) ? store.seenKeys : [];\nconst key = $input.item.json.key;\nconst duplicate = seen.includes(key);\nif (!duplicate) {\n  seen.push(key);\n  while (seen.length > MAX_ENTRIES) {\n    seen.shift();\n  }\n}\nstore.seenKeys = seen;\nreturn { json: { duplicate } };"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "5ef5c6bd-1c89-4d9c-b479-abd6c4c270db",
+      "name": "Is duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1500,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c3",
+              "leftValue": "={{ $json.duplicate }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "d8c71615-0811-4002-9a40-094c52c45082",
+      "name": "Ignore duplicate",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1800,
+        0
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "outcome-dup",
+              "name": "outcome",
+              "value": "duplicate ignored",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "4490d045-e1d3-4c2f-a948-e39c757b3591",
+      "name": "Hand off request",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1800,
+        200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "outcome-new",
+              "name": "outcome",
+              "value": "new request ready for hand-off",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "05c19440-a5dd-4bbe-a3a8-a6de69f58718",
+      "name": "Respond invalid request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        900,
+        500
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"status\":\"error\",\"message\":\"Invalid request.\"}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "bfb40112-560b-41aa-91f4-916b7ca07dbe",
+      "name": "Respond internal error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        900,
+        700
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"status\":\"error\",\"message\":\"Internal error.\"}",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "d843c6bf-5896-42e0-bd77-798a6c585f85",
+      "name": "Sticky Note c0ae4ed8",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        208
+      ],
+      "parameters": {
+        "content": "## Contact request intake\nPOST JSON with name, email, message and an optional hidden field \"website\" (honeypot). Spam and duplicates get the same answer as accepted requests. Replace **Hand off request** with your own step.",
+        "color": 4,
+        "width": 464,
+        "height": 224
+      }
+    }
+  ],
+  "connections": {
+    "Contact request webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate request": {
+      "main": [
+        [
+          {
+            "node": "Is valid?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond internal error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is valid?": {
+      "main": [
+        [
+          {
+            "node": "Honeypot filled?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond invalid request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Honeypot filled?": {
+      "main": [
+        [
+          {
+            "node": "Respond accepted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check duplicate": {
+      "main": [
+        [
+          {
+            "node": "Is duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond internal error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Ignore duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Hand off request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ignore duplicate": {
+      "main": [
+        [
+          {
+            "node": "Respond accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hand off request": {
+      "main": [
+        [
+          {
+            "node": "Respond accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
