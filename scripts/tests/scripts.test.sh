@@ -393,6 +393,209 @@ test_showcase_ruleset_files() {
   done
 }
 
+# --- Veröffentlichungs-Workflow: Schritt "Verify bundle" (P3-P7, Issue #79) ---
+# Der Schritt wird aus der Workflow-Vorlage geschnitten und gegen ein lokal erzeugtes Bare-Repo
+# mit guten und bösartigen Bundles ausgeführt.
+
+WORKFLOW_TEMPLATE="$SCRIPTS_DIR/../.github/showcase/publish-portfolio.yml"
+ASSEMBLE_SCRIPT="$SCRIPTS_DIR/../apps/n8n-portfolio/publish/assemble-release.mjs"
+BOT_NAME='github-actions[bot]'
+BOT_MAIL='41898282+github-actions[bot]@users.noreply.github.com'
+
+# Schneidet den run-Block des Schritts "Verify bundle" aus der Vorlage (Einrückung 10 entfernen).
+extract_verify_step() {
+  awk '
+    /^      - name: Verify bundle$/ { found = 1; next }
+    found && !inrun && /^        run: \|$/ { inrun = 1; next }
+    inrun && /^ *$/ { print ""; next }
+    inrun && /^          / { print substr($0, 11); next }
+    inrun { exit }
+  ' "$WORKFLOW_TEMPLATE"
+}
+
+# Neues "öffentliches" Repo ($REMOTE, mit Commit auf main oder leer) und frischer Klon ($WORK).
+publish_setup() {
+  REMOTE="$TMP/remote.git"
+  WORK="$TMP/work"
+  VERIFY="$TMP/verify.sh"
+  extract_verify_step >"$VERIFY"
+  "$REAL_GIT" init -q --bare -b main "$REMOTE"
+  if [ "${1:-}" != "empty" ]; then
+    "$REAL_GIT" clone -q "$REMOTE" "$TMP/seed" 2>/dev/null
+    echo old >"$TMP/seed/README.md"
+    g "$TMP/seed" add --all
+    g "$TMP/seed" commit -q -m "chore: seed"
+    g "$TMP/seed" push -q origin HEAD:main
+  fi
+  rm -rf "$WORK"
+  "$REAL_GIT" clone -q "$REMOTE" "$WORK" 2>/dev/null
+  g "$WORK" checkout -q -b cand
+}
+
+# bot_commit <Nachricht> [Autor-Name]: Commit in $WORK, Standard-Identität ist der Bot.
+bot_commit() {
+  local name="${2:-$BOT_NAME}"
+  GIT_AUTHOR_NAME="$name" GIT_AUTHOR_EMAIL="$BOT_MAIL" \
+    GIT_COMMITTER_NAME="$BOT_NAME" GIT_COMMITTER_EMAIL="$BOT_MAIL" \
+    "$REAL_GIT" -C "$WORK" -c commit.gpgsign=false commit -q "${@:3}" -m "$1"
+}
+
+make_bundle() {
+  g "$WORK" update-ref refs/heads/release-candidate HEAD
+  g "$WORK" bundle create "$TMP/release.bundle" refs/heads/release-candidate >/dev/null 2>&1
+}
+
+# run_verify <Version>: führt den Schritt in einem frischen Job-Ordner aus.
+run_verify() {
+  rm -rf "$TMP/job"
+  mkdir -p "$TMP/job/bundle"
+  cp "$TMP/release.bundle" "$TMP/job/bundle/release.bundle"
+  OUT="$(cd "$TMP/job" && VERSION="$1" TARGET_REPO=org/repo TARGET_URL="$REMOTE" bash "$VERIFY" 2>&1)"
+  CODE=$?
+}
+
+# Gültiger Release-Inhalt wie ihn assemble-release.mjs liefert.
+good_files() {
+  echo '# showcase' >"$WORK/README.md"
+  echo MIT >"$WORK/LICENSE"
+  mkdir -p "$WORK/workflows/a-b"
+  echo '{}' >"$WORK/workflows/a-b/workflow.json"
+  g "$WORK" add --all
+}
+
+has_tag() { "$REAL_GIT" -C "$TMP/job/verify.git" tag --list "$1" | grep -qx "$1"; }
+
+# bad_case <Name> <erwartete Meldung>: gemeinsame Prüfungen für abgelehnte Bundles.
+bad_case() {
+  run_verify 1.0.0
+  check "verify: $1 wird abgelehnt" exit_is 1
+  [ -z "${2:-}" ] || check "verify: $1 Meldung" contains "$2"
+  check "verify: $1 setzt keinen Tag" test ! -d "$TMP/job/verify.git/refs/tags/v1.0.0"
+}
+
+test_verify_step_extracted() {
+  setup
+  check "verify: Schritt gefunden" test "$(extract_verify_step | wc -l)" -gt 30
+  teardown
+}
+
+test_verify_good_bundle_on_main() {
+  setup
+  publish_setup
+  mkdir "$TMP/artifact"
+  echo '# showcase' >"$TMP/artifact/README.md"
+  node "$ASSEMBLE_SCRIPT" --artifact "$TMP/artifact" --repo "$WORK" --version 1.2.3 --bundle "$TMP/release.bundle" >/dev/null 2>&1
+  run_verify 1.2.3
+  check "verify: gutes Bundle (vom echten Skript) wird akzeptiert" exit_is 0
+  check "verify: Tag wird im Push-Job gesetzt" has_tag v1.2.3
+  teardown
+}
+
+test_verify_good_first_release() {
+  setup
+  publish_setup empty
+  good_files
+  bot_commit "release: v1.0.0"
+  make_bundle
+  run_verify 1.0.0
+  check "verify: erster Release ohne Eltern in leerem Repo" exit_is 0
+  check "verify: erster Release setzt Tag" has_tag v1.0.0
+  teardown
+}
+
+test_verify_rejects_extra_commit() {
+  setup; publish_setup; good_files; bot_commit "release: v1.0.0"
+  echo more >>"$WORK/README.md"; g "$WORK" add --all; bot_commit "release: v1.0.0"
+  make_bundle
+  bad_case "zwei Commits" "exactly one commit on top of main"
+  teardown
+}
+
+test_verify_rejects_foreign_parent() {
+  setup; publish_setup
+  g "$WORK" commit -q --allow-empty -m "chore: unpublished"
+  good_files; bot_commit "release: v1.0.0"; make_bundle
+  bad_case "fremder Elternteil" "exactly one commit on top of main"
+  teardown
+}
+
+test_verify_rejects_root_commit_when_main_exists() {
+  setup; publish_setup
+  g "$WORK" checkout -q --orphan fresh
+  good_files; bot_commit "release: v1.0.0"; make_bundle
+  bad_case "Wurzel-Commit bei vorhandenem main" "exactly one commit on top of main"
+  teardown
+}
+
+test_verify_rejects_workflow_file() {
+  setup; publish_setup; good_files
+  mkdir -p "$WORK/.github/workflows"
+  echo 'on: push' >"$WORK/.github/workflows/x.yml"
+  g "$WORK" add --all; bot_commit "release: v1.0.0"; make_bundle
+  bad_case ".github/workflows" "showcase file set"
+  teardown
+}
+
+test_verify_rejects_symlink() {
+  local blob
+  setup; publish_setup; good_files
+  blob=$(printf '/etc/passwd' | g "$WORK" hash-object -w --stdin)
+  g "$WORK" update-index --add --cacheinfo "120000,$blob,link.md"
+  bot_commit "release: v1.0.0"; make_bundle
+  bad_case "Symlink" "only regular files"
+  teardown
+}
+
+test_verify_rejects_executable() {
+  setup; publish_setup; good_files
+  g "$WORK" update-index --chmod=+x LICENSE
+  bot_commit "release: v1.0.0"; make_bundle
+  bad_case "ausführbare Datei" "only regular files"
+  teardown
+}
+
+test_verify_rejects_wrong_author() {
+  setup; publish_setup; good_files
+  bot_commit "release: v1.0.0" "Marc"; make_bundle
+  bad_case "falscher Autor" "must be the bot"
+  teardown
+}
+
+test_verify_rejects_wrong_message() {
+  setup; publish_setup; good_files
+  bot_commit "release: v1.0.0
+
+Source: abc"; make_bundle
+  bad_case "Nachricht mit Zusatz" "commit message must be exactly"
+  teardown
+}
+
+test_verify_rejects_existing_tag() {
+  setup; publish_setup; good_files; bot_commit "release: v1.0.0"
+  g "$REMOTE" tag v1.0.0 main; make_bundle
+  bad_case "vorhandener Tag" "already exists"
+  teardown
+}
+
+test_verify_rejects_big_or_broken_bundle() {
+  setup; publish_setup; good_files; bot_commit "release: v1.0.0"; make_bundle
+  head -c 26214401 /dev/zero >"$TMP/release.bundle"
+  bad_case "Bundle über 25 MB" "larger than 25 MB"
+  echo garbage >"$TMP/release.bundle"
+  bad_case "kaputtes Bundle" ""
+  teardown
+}
+
+test_verify_rejects_bad_version() {
+  local version
+  setup; publish_setup; good_files; bot_commit "release: v1.0.0"; make_bundle
+  for version in "1.0" "1.0.0;id" "v1.0.0" "01.0.0"; do
+    run_verify "$version"
+    check "verify: Version '$version' wird abgelehnt" exit_is 1
+  done
+  teardown
+}
+
 # --- cleanup-worktrees.sh ---
 
 CLEANUP="cleanup-worktrees.sh"
