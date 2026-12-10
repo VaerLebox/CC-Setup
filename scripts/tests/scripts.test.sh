@@ -22,11 +22,12 @@ setup() {
   export GIT_CONFIG_NOSYSTEM=1
   export PATH="$TESTS_DIR/fake-bin:$ORIGINAL_PATH"
   unset XDG_CONFIG_HOME GH_TOKEN GITHUB_TOKEN FAKE_SECRETS FAKE_SECRETS_FAIL FAKE_SECOND_ACCOUNT
-  unset FAKE_LOGOUT_FAIL FAKE_LOGIN_FAIL FAKE_SCOPES
+  unset FAKE_LOGOUT_FAIL FAKE_LOGIN_FAIL FAKE_SCOPES FAKE_ACTIONS_ENABLED FAKE_SECRET_SET_FAIL
 }
 
 teardown() {
   rm -rf "$TMP"
+  unset TMPDIR
 }
 
 # run <stdin-text> <Skript> [Argumente...]: setzt OUT (stdout+stderr) und CODE.
@@ -369,8 +370,6 @@ test_showcase_applies_settings() {
   run '' "$SHOWCASE_SCRIPT" org/showcase
   check "schaufenster: Erfolg-Exitcode" exit_is 0
   check "schaufenster: Issues/Wiki/Projekte aus" grep -q 'has_issues=false -F has_wiki=false -F has_projects=false' "$FAKE_STATE/calls"
-  check "schaufenster: GITHUB_TOKEN nur lesend" grep -q 'default_workflow_permissions=read -F can_approve_pull_request_reviews=false' "$FAKE_STATE/calls"
-  check "schaufenster: Actions per SHA fixiert" grep -q 'sha_pinning_required=true' "$FAKE_STATE/calls"
   check "schaufenster: vier Rulesets" test "$(grep -c 'repos/org/showcase/rulesets --input' "$FAKE_STATE/calls")" = 4
   teardown
 }
@@ -383,14 +382,121 @@ test_showcase_ruleset_files() {
     check "ruleset $f: sperrt Force-Push" grep -q '"non_fast_forward"' "$dir/$f.json"
   done
   for f in main-restrict tags-restrict; do
-    check "ruleset $f: Bypass nur Actions und Marc" test "$(grep -c '"actor_type"' "$dir/$f.json")" = 2
+    check "ruleset $f: Bypass nur Deploy-Key und Marc" test "$(grep -c '"actor_type"' "$dir/$f.json")" = 2
     check "ruleset $f: ohne Löschen/Force-Push" test -z "$(grep -E 'deletion|non_fast_forward' "$dir/$f.json")"
   done
   for f in "main-no-delete:main nicht löschen" "tags-no-delete:Tags v* nicht löschen" \
-    "main-restrict:main nur Actions und Marc" "tags-restrict:Tags v* nur Actions und Marc"; do
+    "main-restrict:main nur Deploy-Key und Marc" "tags-restrict:Tags v* nur Deploy-Key und Marc"; do
     check "ruleset ${f%%:*}: Name passt zum Skript" grep -qF "\"name\": \"${f#*:}\"" "$dir/${f%%:*}.json"
     check "ruleset ${f%%:*}: Name steht im Skript" grep -qF "${f#*:}" "$SCRIPTS_DIR/$SHOWCASE_SCRIPT"
   done
+}
+
+test_showcase_actions_off_no_pages() {
+  setup
+  : >"$FAKE_STATE/token"
+  export FAKE_SCOPES="'gist', 'read:org', 'repo'"
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: Actions werden abgeschaltet" grep -q 'actions/permissions -F enabled=false' "$FAKE_STATE/calls"
+  check "schaufenster: kein Pages" file_lacks "/pages" "$FAKE_STATE/calls"
+  export FAKE_ACTIONS_ENABLED=true
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: Actions noch an bricht ab" exit_is 1
+  check "schaufenster: Actions noch an Meldung" contains "noch eingeschaltet"
+  teardown
+}
+
+test_showcase_ruleset_deploy_key() {
+  local dir="$SCRIPTS_DIR/../.github/rulesets/showcase" f
+  for f in main-restrict tags-restrict; do
+    check "ruleset $f: Bypass DeployKey" grep -q '"actor_type": "DeployKey"' "$dir/$f.json"
+    check "ruleset $f: kein Integration-Bypass" file_lacks 'Integration' "$dir/$f.json"
+    check "ruleset $f: Bypass nur Modus always" test "$(grep -c '"bypass_mode": "always"' "$dir/$f.json")" = 2
+  done
+  check "ruleset main-restrict: nur update" grep -q '{ "type": "update" }' "$dir/main-restrict.json"
+  check "ruleset tags-restrict: nur creation" grep -q '{ "type": "creation" }' "$dir/tags-restrict.json"
+}
+
+# --- schaufenster-schluessel.sh (N-E6) ---
+
+KEY_SCRIPT="schaufenster-schluessel.sh"
+
+key_setup() {
+  setup
+  : >"$FAKE_STATE/token"
+  export FAKE_SCOPES="'gist', 'read:org', 'repo'"
+  export TMPDIR="$TMP/tmpdir"
+  mkdir -p "$TMPDIR"
+}
+
+test_key_usage_and_scope() {
+  key_setup
+  run '' "$KEY_SCRIPT"
+  check "schluessel: ohne Argumente Abbruch" exit_is 1
+  run '' "$KEY_SCRIPT" setup org/pub 'org/pri;x'
+  check "schluessel: ungültiger Repo-Name Abbruch" exit_is 1
+  run '' "$KEY_SCRIPT" setup org/same org/same
+  check "schluessel: gleiche Repos Abbruch" exit_is 1
+  export FAKE_SCOPES="'gist'"
+  run '' "$KEY_SCRIPT" setup org/pub org/pri
+  check "schluessel: fehlender Scope bricht ab" exit_is 1
+  check "schluessel: fehlender Scope ändert nichts" file_lacks "api -X" "$FAKE_STATE/calls"
+  teardown
+}
+
+test_key_setup() {
+  key_setup
+  run '' "$KEY_SCRIPT" setup org/pub org/pri org/src
+  check "schluessel: setup Erfolg" exit_is 0
+  check "schluessel: Actions im öffentlichen Repo aus" grep -q 'api -X PUT repos/org/pub/actions/permissions -F enabled=false' "$FAKE_STATE/calls"
+  check "schluessel: privates Repo nur lesend" grep -q 'repos/org/pri/actions/permissions/workflow -f default_workflow_permissions=read -F can_approve_pull_request_reviews=false' "$FAKE_STATE/calls"
+  check "schluessel: privates Repo SHA-Pflicht" grep -q 'repos/org/pri/actions/permissions -F enabled=true -f allowed_actions=all -F sha_pinning_required=true' "$FAKE_STATE/calls"
+  check "schluessel: Variable SOURCE_REPO" grep -q 'variable set SOURCE_REPO --repo org/pri --body org/src' "$FAKE_STATE/calls"
+  check "schluessel: Variable TARGET_REPO" grep -q 'variable set TARGET_REPO --repo org/pri --body org/pub' "$FAKE_STATE/calls"
+  check "schluessel: Deploy-Key mit Schreibrecht" grep -q 'api -X POST repos/org/pub/keys .*read_only=false' "$FAKE_STATE/calls"
+  check "schluessel: Secret im privaten Repo" grep -q 'secret set PORTFOLIO_DEPLOY_KEY --repo org/pri' "$FAKE_STATE/calls"
+  check "schluessel: privater Schlüssel ging an das Secret" grep -q 'BEGIN OPENSSH PRIVATE KEY' "$FAKE_STATE/secret-value"
+  check "schluessel: öffentlicher Teil ist ed25519" grep -q 'ssh-ed25519 ' "$FAKE_STATE/calls"
+  check "schluessel: kein lokaler Schlüssel übrig" test -z "$(ls -A "$TMPDIR")"
+  check "schluessel: genau ein Deploy-Key" test "$(wc -l <"$FAKE_STATE/keys" | tr -d ' ')" = 1
+  check "schluessel: Schlüssel nie in der Ausgabe" not_contains 'PRIVATE KEY'
+  teardown
+}
+
+test_key_setup_refuses_existing_key() {
+  key_setup
+  echo 100 >"$FAKE_STATE/keys"
+  run '' "$KEY_SCRIPT" setup org/pub org/pri
+  check "schluessel: setup mit vorhandenem Key bricht ab" exit_is 1
+  check "schluessel: setup mit vorhandenem Key ändert nichts" file_lacks "api -X" "$FAKE_STATE/calls"
+  teardown
+}
+
+test_key_rotate() {
+  key_setup
+  printf '100\n101\n' >"$FAKE_STATE/keys"
+  run '' "$KEY_SCRIPT" rotate org/pub org/pri
+  check "schluessel: rotate Erfolg" exit_is 0
+  check "schluessel: rotate löscht alten Key 100" grep -q 'api -X DELETE repos/org/pub/keys/100' "$FAKE_STATE/calls"
+  check "schluessel: rotate löscht alten Key 101" grep -q 'api -X DELETE repos/org/pub/keys/101' "$FAKE_STATE/calls"
+  check "schluessel: danach genau ein Key (der neue)" test "$(cat "$FAKE_STATE/keys")" = 4711
+  check "schluessel: rotate trägt den neuen Key vor dem Löschen ein" test "$(grep -n 'api -X POST repos/org/pub/keys' "$FAKE_STATE/calls" | cut -d: -f1)" -lt "$(grep -n 'keys/100' "$FAKE_STATE/calls" | cut -d: -f1)"
+  check "schluessel: kein lokaler Schlüssel übrig" test -z "$(ls -A "$TMPDIR")"
+  teardown
+  key_setup
+  run '' "$KEY_SCRIPT" rotate org/pub org/pri
+  check "schluessel: rotate ohne Key bricht ab" exit_is 1
+  teardown
+}
+
+test_key_secret_failure_cleans_up() {
+  key_setup
+  export FAKE_SECRET_SET_FAIL=1
+  run '' "$KEY_SCRIPT" setup org/pub org/pri
+  check "schluessel: Secret-Fehler bricht ab" exit_is 1
+  check "schluessel: Secret-Fehler entfernt neuen Key wieder" test ! -s "$FAKE_STATE/keys"
+  check "schluessel: Secret-Fehler lässt keine lokalen Dateien" test -z "$(ls -A "$TMPDIR")"
+  teardown
 }
 
 # --- Veröffentlichungs-Workflow: Schritt "Verify bundle" (P3-P7, Issue #79) ---

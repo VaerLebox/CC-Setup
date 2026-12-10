@@ -1,12 +1,12 @@
 {
-  "name": "main nur Actions und Marc",
+  "name": "main nur Deploy-Key und Marc",
   "target": "branch",
   "enforcement": "active",
   "conditions": {
     "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] }
   },
   "bypass_actors": [
-    { "actor_id": 15368, "actor_type": "Integration", "bypass_mode": "always" },
+    { "actor_id": null, "actor_type": "DeployKey", "bypass_mode": "always" },
     { "actor_id": 346895982, "actor_type": "User", "bypass_mode": "always" }
   ],
   "rules": [{ "type": "update" }]
