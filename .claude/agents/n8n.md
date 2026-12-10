@@ -79,6 +79,16 @@ es anders zu erreichen, sondern melde es.
    war. Nenne ausdrücklich, was verifiziert werden konnte und was nicht. Ohne
    Workflow-Inhalte, Zugangsdaten oder Testdaten.
 
+## Vor dem Push und Abschlussbericht (Pflicht)
+
+Vor dem Push selbst prüfen: Regex (ReDoS, `^(a|b)$` statt `^a|b$`); Pfade nur mit
+`path.join`/`path.resolve`; keine festen Timeouts in Tests; Windows-CI (Pfadtrenner, Zeilenenden,
+Groß-/Kleinschreibung); bei Workflow-/Template-Änderungen Build-Schritte für alle `workspace:`-Pakete.
+
+Der Abschlussbericht enthält wörtlich (kein Nacherzählen): Ausgabe von
+`git diff --stat origin/main...HEAD` und `git status --short`, die letzten Zeilen von
+`pnpm verify` mit Testanzahl, je Akzeptanzkriterium Testdatei und Testname.
+
 ## Minimale Änderung
 
 - Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.

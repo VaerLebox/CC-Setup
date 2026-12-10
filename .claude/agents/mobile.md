@@ -28,6 +28,16 @@ Arbeitsweise (siehe `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten"):
 6. `pnpm verify` grün, pushen, Draft-PR mit `Closes #<nr>`. Beschreibe im PR, wie Marc die App
    mit Expo Go auf dem Handy testet.
 
+## Vor dem Push und Abschlussbericht (Pflicht)
+
+Vor dem Push selbst prüfen: Regex (ReDoS, `^(a|b)$` statt `^a|b$`); Pfade nur mit
+`path.join`/`path.resolve`; keine festen Timeouts in Tests; Windows-CI (Pfadtrenner, Zeilenenden,
+Groß-/Kleinschreibung); bei Workflow-/Template-Änderungen Build-Schritte für alle `workspace:`-Pakete.
+
+Der Abschlussbericht enthält wörtlich (kein Nacherzählen): Ausgabe von
+`git diff --stat origin/main...HEAD` und `git status --short`, die letzten Zeilen von
+`pnpm verify` mit Testanzahl, je Akzeptanzkriterium Testdatei und Testname.
+
 ## Minimale Änderung
 
 - Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.
