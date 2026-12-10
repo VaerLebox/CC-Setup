@@ -8,15 +8,10 @@ const SEMVER =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/;
 const CREDENTIAL_TYPE = /^[A-Za-z0-9_.-]{1,100}$/;
 
+/** Höchstens 4 Prototypen (ADR 0005); 0 gilt, bis das erste Release feststeht. */
+export const MAX_WORKFLOWS = 4;
+
 const LIMITS = {
-  title: 120,
-  introEn: 1000,
-  summaryDe: 600,
-  summary: 200,
-  longText: 2000,
-  listItem: 500,
-  listLength: 30,
-  workflows: 100,
   credentials: 50,
   allowedValues: 50,
   allowedPath: 300,
@@ -61,17 +56,6 @@ function readArray(source: JsonObject, key: string, max: number, label: string):
   return value as unknown[];
 }
 
-function readTextList(source: JsonObject, key: string, label: string): string[] {
-  return readArray(source, key, LIMITS.listLength, label).map((item) => {
-    if (typeof item !== 'string' || item.trim() === '' || item.length > LIMITS.listItem) {
-      return fail(
-        `${label}: "${key}" entries must be non-empty strings of at most ${String(LIMITS.listItem)} characters.`,
-      );
-    }
-    return item;
-  });
-}
-
 function readAllowedValue(item: unknown, label: string): AllowedValue {
   const entry = requireObject(item, `${label}: allowedValues entry`, ['path', 'value', 'reason']);
   const itemLabel = `${label}: allowedValues entry`;
@@ -94,30 +78,18 @@ function readSlug(source: JsonObject, key: string, label: string): string {
 /** Prüft `portfolio.json`. Wirft `PortfolioInputError` bei ungültiger Eingabe. */
 export function parsePortfolioManifest(json: unknown): PortfolioManifest {
   const label = 'portfolio.json';
-  const source = requireObject(json, label, [
-    'version',
-    'title',
-    'introEn',
-    'summaryDe',
-    'workflows',
-  ]);
+  const source = requireObject(json, label, ['version', 'workflows']);
   const version = readText(source, 'version', LIMITS.version, label);
   if (!SEMVER.test(version)) {
     return fail(`${label}: "version" must be a SemVer version.`);
   }
-  const workflows = readArray(source, 'workflows', LIMITS.workflows, label).map((slug) =>
+  const workflows = readArray(source, 'workflows', MAX_WORKFLOWS, label).map((slug) =>
     isValidSlug(slug) ? slug : fail(`${label}: "workflows" entries must be valid slugs.`),
   );
   if (new Set(workflows).size !== workflows.length) {
     return fail(`${label}: "workflows" contains duplicates.`);
   }
-  return {
-    version,
-    title: readText(source, 'title', LIMITS.title, label),
-    introEn: readText(source, 'introEn', LIMITS.introEn, label),
-    summaryDe: readText(source, 'summaryDe', LIMITS.summaryDe, label),
-    workflows,
-  };
+  return { version, workflows };
 }
 
 /**
@@ -128,12 +100,6 @@ export function parseWorkflowMeta(json: unknown, folderName?: string): WorkflowM
   const label = 'meta.json';
   const source = requireObject(json, label, [
     'slug',
-    'title',
-    'summary',
-    'problem',
-    'solution',
-    'steps',
-    'setup',
     'requiredCredentials',
     'origin',
     'allowedValues',
@@ -158,12 +124,6 @@ export function parseWorkflowMeta(json: unknown, folderName?: string): WorkflowM
   );
   return {
     slug,
-    title: readText(source, 'title', LIMITS.title, label),
-    summary: readText(source, 'summary', LIMITS.summary, label),
-    problem: readText(source, 'problem', LIMITS.longText, label),
-    solution: readText(source, 'solution', LIMITS.longText, label),
-    steps: readTextList(source, 'steps', label),
-    setup: readTextList(source, 'setup', label),
     requiredCredentials,
     origin,
     allowedValues: readArray(source, 'allowedValues', LIMITS.allowedValues, label).map((item) =>

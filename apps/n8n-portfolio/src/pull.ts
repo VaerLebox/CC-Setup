@@ -61,12 +61,7 @@ function storeRaw(home: string, slug: string, text: string, now: Date): string {
 }
 
 /** Eine vorhandene `meta.json` bleibt erhalten; nur `requiredCredentials` wird aktualisiert. */
-function buildMeta(
-  metaFile: string,
-  slug: string,
-  name: string,
-  credentials: string[],
-): WorkflowMeta {
+function buildMeta(metaFile: string, slug: string, credentials: string[]): WorkflowMeta {
   if (fs.existsSync(metaFile)) {
     let existing: unknown;
     try {
@@ -79,12 +74,6 @@ function buildMeta(
   return parseWorkflowMeta(
     {
       slug,
-      title: name.trim() === '' ? slug : name.slice(0, 120),
-      summary: 'Describe what this workflow does in one sentence.',
-      problem: 'Describe the problem this workflow solves.',
-      solution: 'Describe how this workflow solves it.',
-      steps: [],
-      setup: [],
       requiredCredentials: credentials,
       origin: 'new',
       allowedValues: [],
@@ -120,7 +109,7 @@ export async function pullWorkflow(
   const rawFile = storeRaw(options.home, slug, text, now);
 
   const sanitized = sanitizeWorkflow(parseRaw(text));
-  const meta = buildMeta(metaFile, slug, sanitized.workflow.name, sanitized.requiredCredentials);
+  const meta = buildMeta(metaFile, slug, sanitized.requiredCredentials);
   const findings = [...sanitized.findings, ...checkWorkflow(sanitized.workflow, meta)];
   if (findings.length > 0) {
     return { findings, rawFile, written: false };

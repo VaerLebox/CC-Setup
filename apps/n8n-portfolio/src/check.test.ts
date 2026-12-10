@@ -22,12 +22,6 @@ const FAKE_RANDOM = 'aB3xK9mQ2zL7vN4pR8tY1wE6uI0oH5sD';
 function makeMeta(allowedValues: WorkflowMeta['allowedValues'] = []): WorkflowMeta {
   return {
     slug: 'demo',
-    title: 'Demo',
-    summary: 'Demo workflow',
-    problem: 'Problem',
-    solution: 'Solution',
-    steps: [],
-    setup: [],
     requiredCredentials: [],
     origin: 'new',
     allowedValues,

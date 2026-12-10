@@ -193,12 +193,6 @@ describe.skipIf(SKIP_ON_WINDOWS)('pullWorkflow', () => {
     fs.mkdirSync(folder, { recursive: true });
     const existing = {
       slug: 'demo-flow',
-      title: 'Hand written title',
-      summary: 'S',
-      problem: 'P',
-      solution: 'Sol',
-      steps: ['one'],
-      setup: [],
       requiredCredentials: ['stale'],
       origin: 'thesis',
       allowedValues: [],
@@ -211,11 +205,9 @@ describe.skipIf(SKIP_ON_WINDOWS)('pullWorkflow', () => {
       now,
     });
     const meta = JSON.parse(fs.readFileSync(path.join(folder, 'meta.json'), 'utf8')) as {
-      title: string;
       origin: string;
       requiredCredentials: string[];
     };
-    expect(meta.title).toBe('Hand written title');
     expect(meta.origin).toBe('thesis');
     expect(meta.requiredCredentials).not.toContain('stale');
   });

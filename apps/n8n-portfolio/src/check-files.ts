@@ -1,10 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { MAX_DOCUMENT_BYTES, checkJsonTexts, checkPlainText, checkWorkflow } from './check.js';
+import { MAX_DOCUMENT_BYTES, checkJsonTexts } from './check.js';
 import { PortfolioInputError } from './guards.js';
 import { isValidSlug, parsePortfolioManifest, parseWorkflowMeta } from './parse.js';
 import { mask } from './scan.js';
+import { PUBLISHED_WORKFLOW_FILES, checkShowcaseFiles } from './showcase.js';
 import type { Finding, PortfolioManifest, WorkflowMeta } from './types.js';
+
+/** Größtes erlaubtes Bild (ADR 0005, Abschnitt 3): 2 MB. */
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+/** Quelldateien des Schaufensters → Pfad im Schaufenster. */
+const SHOWCASE_SOURCES: readonly (readonly [string, string])[] = [
+  ['showcase/README.md', 'README.md'],
+  ['showcase/LICENSE', 'LICENSE'],
+];
 
 /** Ein Befund mit der Datei, in der er steht (relativ zum Paket, mit `/`). */
 export interface FileFinding extends Finding {
@@ -15,13 +24,6 @@ export interface CheckReport {
   findings: FileFinding[];
   /** Strukturelle Fehler (fehlende, ungültige oder unerwartete Dateien), ohne Dateiinhalte. */
   errors: string[];
-}
-
-const WORKFLOW_FILES = ['workflow.json', 'meta.json'];
-
-/** Ordnernamen stammen von außen: nur gültige Slugs werden unverändert ausgegeben. */
-function displayName(name: string): string {
-  return isValidSlug(name) ? name : mask(name);
 }
 
 /** Gibt es den Pfad selbst (auch als hängender Symlink)? `lstat` folgt keinem Link. */
@@ -35,16 +37,16 @@ function existsAsLink(file: string): boolean {
 }
 
 /**
- * Liest eine Textdatei mit Größenlimit; `undefined` und ein Eintrag im Bericht bei Fehlern.
+ * Liest eine Datei mit Größenlimit; `undefined` und ein Eintrag im Bericht bei Fehlern.
  * `optional`: eine fehlende Datei ist kein Fehler. Die Datei wird genau einmal geöffnet; Prüfung und Lesen laufen über denselben Deskriptor,
  * damit sie zwischen Prüfung und Lesen nicht ausgetauscht werden kann (kein TOCTOU).
  */
-function readText(
+function readFile(
   root: string,
   relative: string,
   report: CheckReport,
-  { optional = false } = {},
-): string | undefined {
+  { optional = false, maxBytes = MAX_DOCUMENT_BYTES } = {},
+): Buffer | undefined {
   const file = path.join(root, ...relative.split('/'));
   let fd: number | undefined;
   try {
@@ -59,11 +61,11 @@ function readText(
       report.errors.push(`${relative}: is not a regular file.`);
       return undefined;
     }
-    if (stat.size > MAX_DOCUMENT_BYTES) {
+    if (stat.size > maxBytes) {
       report.findings.push({ file: relative, kind: 'too-large', path: '', excerpt: 'file' });
       return undefined;
     }
-    return fs.readFileSync(fd, 'utf8');
+    return fs.readFileSync(fd);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (optional && code === 'ENOENT' && !existsAsLink(file)) {
@@ -80,12 +82,12 @@ function readText(
   }
 }
 
-function parseJson(text: string | undefined, relative: string, report: CheckReport): unknown {
-  if (text === undefined) {
+function parseJson(bytes: Buffer | undefined, relative: string, report: CheckReport): unknown {
+  if (bytes === undefined) {
     return undefined;
   }
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(bytes.toString('utf8')) as unknown;
   } catch {
     report.errors.push(`${relative}: is not valid JSON.`);
     return undefined;
@@ -110,7 +112,7 @@ function parseWith<T>(parse: () => T, relative: string, report: CheckReport): T 
 
 function checkManifest(root: string, report: CheckReport): PortfolioManifest | undefined {
   const file = 'portfolio.json';
-  const json = parseJson(readText(root, file, report), file, report);
+  const json = parseJson(readFile(root, file, report), file, report);
   if (json === undefined) {
     return undefined;
   }
@@ -121,47 +123,125 @@ function checkManifest(root: string, report: CheckReport): PortfolioManifest | u
   return manifest;
 }
 
-function checkChangelog(root: string, report: CheckReport): void {
-  const file = 'CHANGELOG.md';
-  const text = readText(root, file, report, { optional: true });
-  if (text !== undefined) {
-    addFindings(report, file, checkPlainText(text));
-  }
-}
-
 /** `allowedValues[n].value` enthält den freigegebenen Wert selbst und wird nicht gescannt. */
 function allowedValuePaths(meta: WorkflowMeta): Set<string> {
   return new Set(meta.allowedValues.map((_, index) => `allowedValues[${String(index)}].value`));
 }
 
-function checkWorkflowFolder(root: string, slug: string, report: CheckReport): void {
+function missingFile(report: CheckReport, file: string): void {
+  report.findings.push({ file, kind: 'missing-file', path: '', excerpt: mask(file) });
+}
+
+function unexpectedEntries(
+  report: CheckReport,
+  root: string,
+  folder: string,
+  expected: readonly string[],
+): void {
+  let names: string[];
+  try {
+    names = fs.readdirSync(path.join(root, ...folder.split('/')));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return; // Ordner fehlt: die fehlenden Dateien werden einzeln gemeldet.
+    }
+    report.errors.push(`${folder}: could not be read.`);
+    return;
+  }
+  for (const name of names.filter((item) => !expected.includes(item))) {
+    report.findings.push({ file: folder, kind: 'unexpected-file', path: '', excerpt: mask(name) });
+  }
+}
+
+/** Quelle des Schaufensters: Dateien aus `showcase/` und `CHANGELOG.md`. */
+function loadShowcaseRoot(root: string, report: CheckReport, files: Map<string, Buffer>): void {
+  if (isLinkedFolder(root, 'showcase', report)) {
+    return;
+  }
+  unexpectedEntries(
+    report,
+    root,
+    'showcase',
+    SHOWCASE_SOURCES.map(([source]) => path.basename(source)),
+  );
+  for (const [source, target] of SHOWCASE_SOURCES) {
+    const bytes = readFile(root, source, report, { optional: true });
+    if (bytes !== undefined) {
+      files.set(target, bytes);
+    } else if (!reportMentions(report, source)) {
+      missingFile(report, source);
+    }
+  }
+  const changelog = readFile(root, 'CHANGELOG.md', report, { optional: true });
+  if (changelog !== undefined) {
+    files.set('CHANGELOG.md', changelog);
+  }
+}
+
+/** Wurde die Datei schon als zu groß oder nicht lesbar gemeldet (dann nicht zusätzlich "fehlt")? */
+function reportMentions(report: CheckReport, file: string): boolean {
+  return (
+    report.errors.some((error) => error.startsWith(`${file}:`)) ||
+    report.findings.some((item) => item.file === file)
+  );
+}
+
+function loadWorkflowFolder(
+  root: string,
+  slug: string,
+  report: CheckReport,
+  files: Map<string, Buffer>,
+  metas: Map<string, WorkflowMeta>,
+): void {
   const folder = `workflows/${slug}`;
-  const present = fs.readdirSync(path.join(root, folder));
-  for (const name of present) {
-    if (!WORKFLOW_FILES.includes(name)) {
-      report.errors.push(`${folder}: contains an unexpected entry (${displayName(name)}).`);
+  unexpectedEntries(report, root, folder, [...PUBLISHED_WORKFLOW_FILES, 'meta.json']);
+  for (const name of PUBLISHED_WORKFLOW_FILES) {
+    const relative = `${folder}/${name}`;
+    const bytes = readFile(root, relative, report, {
+      optional: true,
+      maxBytes: name === 'screenshot.png' ? MAX_IMAGE_BYTES : MAX_DOCUMENT_BYTES,
+    });
+    if (bytes !== undefined) {
+      files.set(relative, bytes);
+    } else if (!reportMentions(report, relative)) {
+      missingFile(report, relative);
     }
   }
   const metaFile = `${folder}/meta.json`;
-  const workflowFile = `${folder}/workflow.json`;
-  const metaJson = parseJson(readText(root, metaFile, report), metaFile, report);
-  const workflowJson = parseJson(readText(root, workflowFile, report), workflowFile, report);
+  const metaBytes = readFile(root, metaFile, report, { optional: true });
+  if (metaBytes === undefined) {
+    if (!reportMentions(report, metaFile)) {
+      missingFile(report, metaFile);
+    }
+    return;
+  }
+  const metaJson = parseJson(metaBytes, metaFile, report);
   const meta =
     metaJson === undefined
       ? undefined
       : parseWith(() => parseWorkflowMeta(metaJson, slug), metaFile, report);
-  if (meta === undefined) {
-    return;
+  if (meta !== undefined) {
+    addFindings(report, metaFile, checkJsonTexts(meta, allowedValuePaths(meta)));
+    metas.set(slug, meta);
   }
-  addFindings(report, metaFile, checkJsonTexts(meta, allowedValuePaths(meta)));
-  if (workflowJson !== undefined) {
-    addFindings(report, workflowFile, checkWorkflow(workflowJson, meta));
+}
+
+/** Ist `name` unter `root` ein verlinkter Ordner? Dann ein Fehler: er könnte aus dem Paket zeigen. */
+function isLinkedFolder(root: string, name: string, report: CheckReport): boolean {
+  try {
+    if (fs.lstatSync(path.join(root, name)).isSymbolicLink()) {
+      report.errors.push(`${name}: is not a regular folder.`);
+      return true;
+    }
+  } catch {
+    return false; // fehlt: das meldet der jeweilige Aufrufer
   }
+  return false;
 }
 
 function listWorkflowFolders(root: string, report: CheckReport): string[] {
   const dir = path.join(root, 'workflows');
-  if (!fs.existsSync(dir)) {
+  if (isLinkedFolder(root, 'workflows', report) || !fs.existsSync(dir)) {
     return [];
   }
   const slugs: string[] = [];
@@ -169,21 +249,44 @@ function listWorkflowFolders(root: string, report: CheckReport): string[] {
     if (entry.isDirectory() && isValidSlug(entry.name)) {
       slugs.push(entry.name);
     } else {
-      report.errors.push(`workflows: unexpected entry (${displayName(entry.name)}).`);
+      report.findings.push({
+        file: 'workflows',
+        kind: 'unexpected-file',
+        path: '',
+        excerpt: mask(entry.name),
+      });
     }
   }
   return slugs.sort();
 }
 
+/** Alles, was die Prüfung gelesen hat; `build` schreibt genau diese Dateien (kein zweites Lesen). */
+export interface LoadedPortfolio {
+  report: CheckReport;
+  manifest: PortfolioManifest | undefined;
+  metas: Map<string, WorkflowMeta>;
+  /** Veröffentlichte Dateien: Pfad im Schaufenster → Inhalt */
+  files: Map<string, Buffer>;
+}
+
+/** Dateien aus `showcase/` heißen in den Befunden wie in der Quelle. */
+function sourceName(name: string): string {
+  const source = SHOWCASE_SOURCES.find(([, target]) => target === name);
+  return source === undefined ? name : source[0];
+}
+
 /**
- * Prüft das ganze Paket (ADR 0004, Abschnitt 5): `portfolio.json`, `CHANGELOG.md` und jeden
- * Ordner `workflows/<slug>/` mit `workflow.json` und `meta.json`. Ein fehlender oder leerer
- * Ordner `workflows/` ist in Ordnung. Liest nur, schreibt nie.
+ * Liest das ganze Paket und prüft es (ADR 0005, Abschnitt 2): `portfolio.json`, `showcase/`,
+ * `CHANGELOG.md` und jeden Ordner `workflows/<slug>/` (genau `workflow.json`, `meta.json`,
+ * `README.md`, `screenshot.png`). Ein fehlender oder leerer Ordner `workflows/` ist in Ordnung.
+ * Liest nur, schreibt nie.
  */
-export function checkPortfolio(root: string): CheckReport {
+export function loadPortfolio(root: string): LoadedPortfolio {
   const report: CheckReport = { findings: [], errors: [] };
+  const files = new Map<string, Buffer>();
+  const metas = new Map<string, WorkflowMeta>();
   const manifest = checkManifest(root, report);
-  checkChangelog(root, report);
+  loadShowcaseRoot(root, report, files);
   const folders = listWorkflowFolders(root, report);
   if (manifest !== undefined) {
     for (const slug of manifest.workflows.filter((item) => !folders.includes(item))) {
@@ -194,9 +297,18 @@ export function checkPortfolio(root: string): CheckReport {
     }
   }
   for (const slug of folders) {
-    checkWorkflowFolder(root, slug, report);
+    loadWorkflowFolder(root, slug, report, files, metas);
   }
-  return report;
+  const showcaseFindings = checkShowcaseFiles(files, manifest, metas, report.errors);
+  report.findings.push(
+    ...showcaseFindings.map((item) => ({ ...item, file: sourceName(item.file) })),
+  );
+  return { report, manifest, metas, files };
+}
+
+/** Prüft das ganze Paket und liefert nur den Bericht. */
+export function checkPortfolio(root: string): CheckReport {
+  return loadPortfolio(root).report;
 }
 
 /** Zeilen für die Ausgabe: nur maskierte Auszüge und Pfade, nie Originalwerte. */
