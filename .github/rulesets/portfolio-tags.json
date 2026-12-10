@@ -1,0 +1,10 @@
+{
+  "name": "portfolio-Tags schützen",
+  "target": "tag",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": { "include": ["refs/tags/portfolio-v*"], "exclude": [] }
+  },
+  "bypass_actors": [],
+  "rules": [{ "type": "deletion" }, { "type": "update" }, { "type": "non_fast_forward" }]
+}
