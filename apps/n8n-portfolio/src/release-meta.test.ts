@@ -27,7 +27,7 @@ describe('release meta files', () => {
       fs.readFileSync(path.join(workflowsDir, slug, 'meta.json'), 'utf8'),
     );
     const meta = parseWorkflowMeta(json, slug);
-    expect(meta.origin).toBe('thesis');
+    expect(['thesis', 'new']).toContain(meta.origin);
     expect(checkJsonTexts(meta, new Set())).toEqual([]);
   });
 });

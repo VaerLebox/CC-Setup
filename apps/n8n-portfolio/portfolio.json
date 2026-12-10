@@ -1,4 +1,8 @@
 {
   "version": "1.0.0",
-  "workflows": ["invoice-extraction-from-emails", "customer-message-classification"]
+  "workflows": [
+    "invoice-extraction-from-emails",
+    "customer-message-classification",
+    "overdue-invoice-reminders"
+  ]
 }

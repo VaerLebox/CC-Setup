@@ -1,0 +1,540 @@
+{
+  "name": "Overdue invoice reminders (dunning run)",
+  "nodes": [
+    {
+      "id": "8c74d5d8-376b-4eb9-9c64-d21a63a89419",
+      "name": "Weekly Monday 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c5ffda43-730f-4eca-95a8-d37d793fd947",
+      "name": "Configuration",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-ref",
+              "name": "referenceDate",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "cfg-rem",
+              "name": "reminderUntilDay",
+              "value": 14,
+              "type": "number"
+            },
+            {
+              "id": "cfg-d1",
+              "name": "firstDunningUntilDay",
+              "value": 30,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "Single place for the reference date and the thresholds. Leave referenceDate empty to use today, or enter YYYY-MM-DD to fix it for tests."
+    },
+    {
+      "id": "d02108f7-beef-4905-91a6-750c4175606c",
+      "name": "Sample invoices",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Invented sample data (fictional companies, example.com addresses).\n// Due dates are derived from the reference date so every threshold is hit on any run day.\nconst cfg = $('Configuration').first().json;\nconst todayText = new Date().toISOString().slice(0, 10);\nconst refText = String(cfg.referenceDate || '').trim() || todayText;\nconst parsed = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(refText) ? Date.parse(refText + 'T00:00:00Z') : NaN;\nconst base = Number.isNaN(parsed) ? Date.parse(todayText + 'T00:00:00Z') : parsed;\n\nfunction dueDaysAgo(days) {\n  return new Date(base - days * 86400000).toISOString().slice(0, 10);\n}\nfunction row(n, company, mail, total, paid, status, due) {\n  return { json: { invoiceNumber: 'INV-' + n, company, contactEmail: mail, amountTotal: total, amountPaid: paid, status, dueDate: due } };\n}\n\nreturn [\n  row(1001, 'Brightwater Studio', 'billing.brightwater@example.com', 480, 0, 'open', dueDaysAgo(-7)),\n  row(1002, 'Kestrel Logistics', 'billing.kestrel@example.com', 1250, 0, 'open', dueDaysAgo(0)),\n  row(1003, 'Larkspur Bakery', 'billing.larkspur@example.com', 96.5, 0, 'open', dueDaysAgo(1)),\n  row(1004, 'Mossgrove Print', 'billing.mossgrove@example.com', 310, 0, 'open', dueDaysAgo(14)),\n  row(1005, 'Quillfeather Books', 'billing.quillfeather@example.com', 720, 20, 'open', dueDaysAgo(15)),\n  row(1006, 'Ironbark Tools', 'billing.ironbark@example.com', 2100, 0, 'open', dueDaysAgo(30)),\n  row(1007, 'Tidewater Cafe', 'billing.tidewater@example.com', 185.25, 0, 'open', dueDaysAgo(31)),\n  row(1008, 'Underhill Gardens', 'billing.underhill@example.com', 940, 140, 'open', dueDaysAgo(75)),\n  row(1009, 'Wrenfield Cycles', 'billing.wrenfield@example.com', 530, 530, 'paid', dueDaysAgo(40)),\n  row(1010, 'Yarrow Textiles', 'billing.yarrow@example.com', 260, 260, 'open', dueDaysAgo(20)),\n  row(1011, 'Zephyr Signs', 'billing.zephyr@example.com', 150, 0, 'open', '2026-02-30'),\n  row(1012, 'Amberly Records', 'billing.amberly@example.com', -80, 0, 'open', dueDaysAgo(10)),\n  row(1013, 'Birchline Joinery', 'billing.birchline@example.com', 410, 0, 'open', ''),\n];"
+      },
+      "notes": "Invented sample data. Replace with a real invoice source. Due dates are derived from the reference date."
+    },
+    {
+      "id": "0f579c66-b875-42ea-ac7d-b7aa39bdcb3e",
+      "name": "Assign dunning level",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const cfg = $('Configuration').first().json;\nconst DAY = 86400000;\n\nfunction parseDay(value) {\n  if (typeof value !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)) return null;\n  const time = Date.parse(value + 'T00:00:00Z');\n  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== value) return null;\n  return time;\n}\nfunction isMoney(value) {\n  return typeof value === 'number' && Number.isFinite(value);\n}\n\nconst todayText = new Date().toISOString().slice(0, 10);\nconst refText = String(cfg.referenceDate || '').trim() || todayText;\nconst refTime = parseDay(refText);\nconst reminderMax = cfg.reminderUntilDay;\nconst firstMax = cfg.firstDunningUntilDay;\nconst thresholdsValid =\n  Number.isInteger(reminderMax) && Number.isInteger(firstMax) && reminderMax >= 1 && firstMax > reminderMax;\n\nconst inv = $json;\nconst result = { ...inv, referenceDate: refText, level: 'skip', daysOverdue: null, openAmount: null, hint: '' };\n\nfunction fail(hint) {\n  result.level = 'error';\n  result.hint = hint;\n  return { json: result };\n}\n\nif (refTime === null) return fail('Invalid reference date in Configuration (use YYYY-MM-DD)');\nif (!thresholdsValid) return fail('Invalid thresholds in Configuration');\n\nif (inv.status === 'paid') {\n  result.hint = 'Already paid';\n  return { json: result };\n}\nif (!isMoney(inv.amountTotal) || !isMoney(inv.amountPaid) || inv.amountTotal < 0 || inv.amountPaid < 0) {\n  return fail('Missing or negative amount');\n}\nconst open = Math.round((inv.amountTotal - inv.amountPaid) * 100) / 100;\nif (open < 0) return fail('Paid amount exceeds invoice amount');\nconst dueTime = parseDay(inv.dueDate);\nif (dueTime === null) return fail('Missing or invalid due date (expected YYYY-MM-DD)');\n\nresult.openAmount = open;\nconst days = Math.round((refTime - dueTime) / DAY);\nresult.daysOverdue = days;\nif (open === 0) {\n  result.hint = 'Nothing open';\n  return { json: result };\n}\nif (days <= 0) {\n  result.hint = 'Not overdue yet';\n  return { json: result };\n}\nif (days <= reminderMax) result.level = 'reminder';\nelse if (days <= firstMax) result.level = 'dunning1';\nelse result.level = 'dunning2';\nreturn { json: result };"
+      },
+      "notes": "Date logic only. Sets level to reminder, dunning1, dunning2, skip or error."
+    },
+    {
+      "id": "a68b2b35-d6ca-42ab-8b7b-ffe9ef3b1890",
+      "name": "Route by level",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        960,
+        300
+      ],
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "renameOutput": true,
+              "outputKey": "Reminder",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.level }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "reminder"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "1st dunning",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.level }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "dunning1"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "2nd dunning",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.level }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "dunning2"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "renameOutput": true,
+              "outputKey": "Data error",
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.level }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "error"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Skipped"
+        }
+      }
+    },
+    {
+      "id": "114850c4-b2bc-464e-873e-977ed5a7ea28",
+      "name": "Draft reminder",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1220,
+        60
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r-subj",
+              "name": "draftSubject",
+              "value": "=Friendly reminder: invoice {{ $json.invoiceNumber }}",
+              "type": "string"
+            },
+            {
+              "id": "r-body",
+              "name": "draftBody",
+              "value": "=Dear {{ $json.company }} team,\n\nour invoice {{ $json.invoiceNumber }} is {{ $json.daysOverdue }} day(s) past its due date. The open amount is {{ $json.openAmount.toFixed(2) }} EUR. If you have already paid, please ignore this message.\n\nKind regards\nAccounts receivable",
+              "type": "string"
+            },
+            {
+              "id": "r-sent",
+              "name": "sent",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7640c56d-c6ef-4e2d-889d-076f64864cc8",
+      "name": "Collect results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1480,
+        380
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 5
+      }
+    },
+    {
+      "id": "4e502451-2e39-4f00-8445-e5206a8b85c6",
+      "name": "Draft 1st dunning",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1220,
+        220
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1-subj",
+              "name": "draftSubject",
+              "value": "=1st dunning: invoice {{ $json.invoiceNumber }}",
+              "type": "string"
+            },
+            {
+              "id": "d1-body",
+              "name": "draftBody",
+              "value": "=Dear {{ $json.company }} team,\n\ninvoice {{ $json.invoiceNumber }} is now {{ $json.daysOverdue }} days overdue and we have not received a payment yet. Please transfer the open amount of {{ $json.openAmount.toFixed(2) }} EUR within 7 days.\n\nKind regards\nAccounts receivable",
+              "type": "string"
+            },
+            {
+              "id": "d1-sent",
+              "name": "sent",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f736e9f7-8e8a-437f-89f9-662eea17e106",
+      "name": "Draft 2nd dunning",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1220,
+        380
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d2-subj",
+              "name": "draftSubject",
+              "value": "=2nd dunning (final notice): invoice {{ $json.invoiceNumber }}",
+              "type": "string"
+            },
+            {
+              "id": "d2-body",
+              "name": "draftBody",
+              "value": "=Dear {{ $json.company }} team,\n\ninvoice {{ $json.invoiceNumber }} is {{ $json.daysOverdue }} days overdue despite our earlier messages. Please pay the open amount of {{ $json.openAmount.toFixed(2) }} EUR within 5 days. Otherwise we will have to take further steps.\n\nKind regards\nAccounts receivable",
+              "type": "string"
+            },
+            {
+              "id": "d2-sent",
+              "name": "sent",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a24aacc6-6a15-4f18-b794-9ae44af75af9",
+      "name": "Flag data problem",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1220,
+        540
+      ],
+      "parameters": {
+        "mode": "manual",
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e-note",
+              "name": "action",
+              "value": "Check this invoice by hand. No draft was created.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "Invoices with bad data end up here with a hint instead of crashing the run."
+    },
+    {
+      "id": "639fd32e-dff4-43af-9475-12b3a2d7e9b6",
+      "name": "Skip (paid, nothing open or not due)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        700
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "ab792400-20ef-4e7f-9f26-f72bd3bd1162",
+      "name": "Summary per level",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1720,
+        380
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const items = $input.all().map((i) => i.json);\nconst names = { reminder: 'Reminder', dunning1: '1st dunning', dunning2: '2nd dunning', error: 'Data error', skip: 'Skipped' };\nconst levels = Object.keys(names).map((key) => {\n  const rows = items.filter((r) => r.level === key);\n  const total = rows.reduce((sum, r) => sum + (typeof r.openAmount === 'number' ? r.openAmount : 0), 0);\n  return { level: names[key], count: rows.length, totalOpen: Math.round(total * 100) / 100 };\n});\nconst problems = items\n  .filter((r) => r.level === 'error')\n  .map((r) => ({ invoiceNumber: r.invoiceNumber || '(unknown)', hint: r.hint }));\nreturn [{\n  json: {\n    referenceDate: items.length > 0 ? items[0].referenceDate : null,\n    invoicesChecked: items.length,\n    levels,\n    problems,\n    note: 'Drafts only. No e-mail was sent.',\n  },\n}];"
+      },
+      "notes": "One item with count and open amount per level, plus a list of data problems."
+    }
+  ],
+  "connections": {
+    "Weekly Monday 08:00": {
+      "main": [
+        [
+          {
+            "node": "Configuration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuration": {
+      "main": [
+        [
+          {
+            "node": "Sample invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample invoices": {
+      "main": [
+        [
+          {
+            "node": "Assign dunning level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assign dunning level": {
+      "main": [
+        [
+          {
+            "node": "Route by level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by level": {
+      "main": [
+        [
+          {
+            "node": "Draft reminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft 1st dunning",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft 2nd dunning",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Flag data problem",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip (paid, nothing open or not due)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft reminder": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect results": {
+      "main": [
+        [
+          {
+            "node": "Summary per level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft 1st dunning": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Draft 2nd dunning": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Flag data problem": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Skip (paid, nothing open or not due)": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
