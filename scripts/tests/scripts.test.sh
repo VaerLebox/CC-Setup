@@ -22,7 +22,7 @@ setup() {
   export GIT_CONFIG_NOSYSTEM=1
   export PATH="$TESTS_DIR/fake-bin:$ORIGINAL_PATH"
   unset XDG_CONFIG_HOME GH_TOKEN GITHUB_TOKEN FAKE_SECRETS FAKE_SECRETS_FAIL FAKE_SECOND_ACCOUNT
-  unset FAKE_LOGOUT_FAIL FAKE_LOGIN_FAIL
+  unset FAKE_LOGOUT_FAIL FAKE_LOGIN_FAIL FAKE_SCOPES
 }
 
 teardown() {
@@ -322,6 +322,75 @@ test_repo_secret_reported() {
   run '' "$REPO_SCRIPT" org/repo
   check "repo: Abfragefehler wird gemeldet" contains "Secrets konnten nicht abgefragt werden"
   teardown
+}
+
+# --- Tag-Ruleset in repo-einstellungen.sh und schaufenster-einstellungen.sh ---
+
+SHOWCASE_SCRIPT="schaufenster-einstellungen.sh"
+
+test_repo_tag_ruleset_applied() {
+  setup
+  : >"$FAKE_STATE/token"
+  run '' "$REPO_SCRIPT" org/repo
+  check "repo: Tag-Ruleset wird angelegt" grep -q 'api -X POST repos/org/repo/rulesets --input .*portfolio-tags.json' "$FAKE_STATE/calls"
+  teardown
+}
+
+test_showcase_needs_repo_argument() {
+  setup
+  : >"$FAKE_STATE/token"
+  export FAKE_SCOPES="'gist', 'read:org', 'repo'"
+  run '' "$SHOWCASE_SCRIPT"
+  check "schaufenster: ohne Repo-Argument Abbruch" exit_is 1
+  check "schaufenster: Aufruf wird gezeigt" contains "Aufruf:"
+  teardown
+}
+
+test_showcase_scope_check() {
+  setup
+  : >"$FAKE_STATE/token"
+  export FAKE_SCOPES="'gist', 'read:org'"
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: fehlender Scope bricht ab" exit_is 1
+  check "schaufenster: fehlender Scope wird genannt" contains "fehlt die Berechtigung: repo"
+  check "schaufenster: bei fehlendem Scope keine Änderung" test -z "$(grep -c 'api -X' "$FAKE_STATE/calls" | grep -v '^0$')"
+
+  unset FAKE_SCOPES
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: unbekannte Scopes brechen ab" exit_is 1
+  check "schaufenster: unbekannte Scopes werden gemeldet" contains "lassen sich nicht ermitteln"
+  teardown
+}
+
+test_showcase_applies_settings() {
+  setup
+  : >"$FAKE_STATE/token"
+  export FAKE_SCOPES="'gist', 'read:org', 'repo'"
+  run '' "$SHOWCASE_SCRIPT" org/showcase
+  check "schaufenster: Erfolg-Exitcode" exit_is 0
+  check "schaufenster: Issues/Wiki/Projekte aus" grep -q 'has_issues=false -F has_wiki=false -F has_projects=false' "$FAKE_STATE/calls"
+  check "schaufenster: GITHUB_TOKEN nur lesend" grep -q 'default_workflow_permissions=read -F can_approve_pull_request_reviews=false' "$FAKE_STATE/calls"
+  check "schaufenster: Actions per SHA fixiert" grep -q 'sha_pinning_required=true' "$FAKE_STATE/calls"
+  check "schaufenster: vier Rulesets" test "$(grep -c 'repos/org/showcase/rulesets --input' "$FAKE_STATE/calls")" = 4
+  teardown
+}
+
+test_showcase_ruleset_files() {
+  local dir="$SCRIPTS_DIR/../.github/rulesets/showcase" f
+  for f in main-no-delete tags-no-delete; do
+    check "ruleset $f: kein Bypass" grep -q '"bypass_actors": \[\]' "$dir/$f.json"
+    check "ruleset $f: sperrt Löschen" grep -q '"deletion"' "$dir/$f.json"
+    check "ruleset $f: sperrt Force-Push" grep -q '"non_fast_forward"' "$dir/$f.json"
+  done
+  for f in main-restrict tags-restrict; do
+    check "ruleset $f: Bypass nur Actions und Marc" test "$(grep -c '"actor_type"' "$dir/$f.json")" = 2
+    check "ruleset $f: ohne Löschen/Force-Push" test -z "$(grep -E 'deletion|non_fast_forward' "$dir/$f.json")"
+  done
+  for f in "main-no-delete:main nicht löschen" "tags-no-delete:Tags v* nicht löschen" \
+    "main-restrict:main nur Actions und Marc" "tags-restrict:Tags v* nur Actions und Marc"; do
+    check "ruleset ${f%%:*}: Name passt zum Skript" grep -qF "\"name\": \"${f#*:}\"" "$dir/${f%%:*}.json"
+    check "ruleset ${f%%:*}: Name steht im Skript" grep -qF "${f#*:}" "$SCRIPTS_DIR/$SHOWCASE_SCRIPT"
+  done
 }
 
 # --- cleanup-worktrees.sh ---

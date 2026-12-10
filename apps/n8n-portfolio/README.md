@@ -22,6 +22,19 @@ reinen Kern ohne Netzwerk und ohne Dateizugriff:
   bei jedem Befund oder Fehler. Ein fehlender oder leerer Ordner `workflows/` ist in Ordnung. Die
   Prüfung läuft auch im Test `this repository passes the check` und damit in `pnpm verify` und CI.
 
+- `pull` / `pnpm --filter @cc-setup/n8n-portfolio pull <workflowId> <slug>`: holt einen Workflow
+  über die lokale n8n-API (`GET /api/v1/workflows/{id}`), legt die Rohdatei unter
+  `~/.local/share/cc-setup/n8n-raw/` ab (Ordner `0700`, Datei `0600`, nach 30 Tagen gelöscht),
+  bereinigt und prüft. Nur ohne Befunde werden `workflows/<slug>/workflow.json` und `meta.json`
+  geschrieben (eine vorhandene `meta.json` bleibt erhalten, nur `requiredCredentials` wird
+  aktualisiert; sonst entsteht ein Gerüst zum Ausfüllen). Zugangsdaten stehen ausschließlich in
+  `~/.config/cc-setup/n8n.env` (`N8N_URL=http://127.0.0.1:<port>`, `N8N_API_KEY=…`, Rechte
+  `0600`, Format siehe `.env.example`). Keine Weiterleitungen, Timeout 15 s, Antwort höchstens
+  5 MB, Fehlermeldungen ohne Schlüssel und ohne Antwortinhalt. Danach den Slug in
+  `portfolio.json` eintragen.
+
+`pull` läuft unter Windows nicht nativ (Dateirechte `0600`/`0700` sind dort nicht verlässlich); bitte WSL oder Linux/macOS verwenden.
+
 Keine Laufzeit-Abhängigkeiten. Die Testdaten sind vollständig synthetisch.
 
 ## Ausnahmen (`allowedValues`)

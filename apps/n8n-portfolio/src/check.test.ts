@@ -205,6 +205,20 @@ describe('checkWorkflow: structure and size', () => {
     expect(paths).toEqual(expect.arrayContaining(['pinData', 'surprise', 'nodes[0].credentials']));
   });
 
+  it.each([
+    'description',
+    'sourceWorkflowId',
+    'triggerCount',
+    'parentFolder',
+    'zz-random-field-91',
+  ])('still reports unknown top-level field %s', (field) => {
+    const workflow = makeWorkflow({}, { [field]: 1 });
+    const found = checkWorkflow(workflow, makeMeta());
+    expect(found).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: 'unknown-field', path: field })]),
+    );
+  });
+
   it('reports invalid shapes', () => {
     expect(kinds(checkWorkflow('text', makeMeta()))).toEqual(['unknown-field']);
     expect(kinds(checkWorkflow({}, makeMeta())).length).toBe(4);
