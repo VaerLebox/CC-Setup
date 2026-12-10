@@ -119,7 +119,10 @@ ins öffentliche Repo, der **nur dort** gilt. So stehen im öffentlichen Repo nu
 `release: vX.Y.Z` vom Bot `github-actions[bot]`, und nichts zeigt auf dein Konto oder CC-Setup.
 
 Voraussetzung: Die Organisation `marc-schlueter-automation` existiert, und der Moderator hat
-gemeldet, dass #79 gemergt ist.
+gemeldet, dass #79 gemergt ist. Falls die Organisation noch fehlt, lege sie zuerst an
+(github.com/organizations/plan, Plan **Free**). Schalte danach in der Organisation unter
+**Settings → Member privileges** die Option **Deploy keys** ein; ohne sie lehnt
+`schaufenster-schluessel.sh` den Schlüssel ab.
 
 ### 7.1 Öffentliches Repo anlegen (Browser)
 
@@ -195,6 +198,8 @@ Admin-Ablauf ab Schritt 7 beenden (abmelden, Anmeldung widerrufen).
 
 Das ist die **einzige** Datei in diesem Repo. Ändert der Moderator die Vorlage in CC-Setup (nur
 mit deiner Freigabe), überträgst du die neue Fassung genauso von Hand.
+**Wichtig:** Nach jeder Änderung der Vorlage musst du die Datei erneut in `portfolio-publisher`
+kopieren (die Datei dort ersetzen). Sonst läuft weiter die alte Fassung.
 
 ### 7.7 Schlüssel austauschen oder bei Verdacht sperren
 
