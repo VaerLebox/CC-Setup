@@ -233,6 +233,19 @@ describe('verifyOutput', () => {
     );
   });
 
+  it('does not mistake JSON escapes in code for UNC paths, but still finds real paths', () => {
+    const entry = evilEntry();
+    const code = (jsCode: string): string =>
+      JSON.stringify({ ...entry.workflow, nodes: [{ parameters: { jsCode } }] });
+    const name = 'workflows/evil/workflow.json';
+    const escapes = code("const a = 'x\\nstream\\nend'; const r = /\\bset\\b/;");
+    expect(escapes).toContain('\\\\nstream\\\\n');
+    const clean = verifyOutput(new Map([[name, escapes]]), [entry]);
+    expect(clean.filter((p) => p.includes('local-path'))).toEqual([]);
+    const real = verifyOutput(new Map([[name, code('const p = "/home/jane/x";')]]), [entry]);
+    expect(real.join()).toContain('local-path');
+  });
+
   it('runs checkWorkflow on every workflow.json', () => {
     const entry = evilEntry();
     const bad = JSON.stringify({ ...entry.workflow, pinData: {} });
@@ -271,9 +284,11 @@ describe('build', () => {
     }
   });
 
-  it('builds the real package without workflows', () => {
+  it('builds the real package with the released workflows', () => {
     const files = renderPortfolio(path.resolve(import.meta.dirname, '..'));
-    expect(files.get('index.html')).toContain('No workflows published yet.');
+    expect(files.get('index.html')).not.toContain('No workflows published yet.');
+    expect(files.has('workflows/invoice-extraction-from-emails/workflow.json')).toBe(true);
+    expect(files.has('workflows/customer-message-classification/workflow.json')).toBe(true);
   });
 
   it('fails on check findings in the input', () => {

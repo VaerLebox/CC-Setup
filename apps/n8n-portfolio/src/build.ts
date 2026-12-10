@@ -63,11 +63,18 @@ export function verifyOutput(files: Map<string, string>, entries: SiteEntry[]): 
       }
     }
     // Roh- und Klartext-Fassung prüfen, damit Escaping (z. B. `corp\.test`) nichts verdeckt.
+    const slug = /^workflows\/([^/]+)\/workflow\.json$/.exec(name)?.[1];
+    const meta = slug === undefined ? undefined : metaBySlug.get(slug);
     const unescaped = unescapeOutput(name, content);
     const texts = unescaped === content ? [content] : [content, unescaped];
     const seen = new Set<string>();
     for (const text of texts) {
       for (const item of checkPlainText(text)) {
+        // JSON-Escapes in Code-Knoten (`\\n`, `\\b`) sehen im Rohtext wie UNC-Pfade aus. Die
+        // geparsten Strings dieser Datei prüft `checkWorkflow` unten, auch auf lokale Pfade.
+        if (meta !== undefined && item.kind === 'local-path') {
+          continue;
+        }
         const line = `${name}: ${item.kind} at ${item.path} (${item.excerpt}).`;
         if (!seen.has(line)) {
           seen.add(line);
@@ -75,8 +82,6 @@ export function verifyOutput(files: Map<string, string>, entries: SiteEntry[]): 
         }
       }
     }
-    const slug = /^workflows\/([^/]+)\/workflow\.json$/.exec(name)?.[1];
-    const meta = slug === undefined ? undefined : metaBySlug.get(slug);
     if (meta !== undefined) {
       for (const item of checkWorkflow(JSON.parse(content) as unknown, meta)) {
         problems.push(`${name}: ${item.kind} at ${item.path} (${item.excerpt}).`);
