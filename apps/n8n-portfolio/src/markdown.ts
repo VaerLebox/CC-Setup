@@ -607,7 +607,7 @@ function parseInlineTarget(content: string): { value: string; valid: boolean } {
 
 const AUTOLINK = /<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]{0,2000})>/g;
 const BARE_URL =
-  /(?:\b[a-z][a-z0-9+.-]{1,31}:\/\/|\bwww\.|(?<![\w:/.])\/\/(?=[\w[]))[^\s<>"'`]{0,2000}/gi;
+  /(?:[a-z][a-z0-9+.-]{1,31}:\/\/|www\.|(?<![\w:/.])\/\/(?=[\w[]))[^\s<>"'`]{0,2000}/gi;
 const TRAILING_PUNCTUATION = '.,;:!?)]*_~';
 
 /** Schneidet die Zeichen aus `chars` vom Ende ab (Schleife statt Regex: kein Backtracking). */

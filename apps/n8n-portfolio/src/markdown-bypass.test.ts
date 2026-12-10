@@ -149,4 +149,16 @@ describe('second review round', () => {
     expect(link('[Straße]\n\n[STRASSE]: https://n8n.io/docs\n')).toBe(false);
     expect(link('![Straße]\n\n[STRASSE]: https://n8n.io/docs\n')).toBe(true);
   });
+
+  it('finds bare URLs glued to underscores or digits', () => {
+    expect(link('_https://evil.example_\n')).toBe(true);
+    expect(link('_www.evil.example_\n')).toBe(true);
+    expect(link('1https://evil.example\n')).toBe(true);
+    expect(link('x_www.evil.example\n')).toBe(true);
+    expect(link('[a](https://n8n.io)_https://evil.example_\n')).toBe(true);
+  });
+
+  it('still accepts an allowed link', () => {
+    expect(link('[a](https://n8n.io/docs)\n')).toBe(false);
+  });
 });
