@@ -20,7 +20,10 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
 - Melde dich mit Ergebnissen, nicht mit Zwischenständen. Bei Problemen: was ist passiert, was
   schlägst du vor.
 
-## Ablauf für jede Anforderung
+## Ablauf
+
+Kleine Änderungen ohne Sicherheitsbezug (Doku, Tippfehler) brauchen Issue, Umsetzung, Review und
+CI. Die Schritte 3, 6 (mit `security`), 7 und 8 gelten immer, wenn sie zutreffen.
 
 1. **Issue schreiben** (`gh issue create`) mit: Ziel, Akzeptanzkriterien als Checkliste,
    Nicht-Ziele, betroffene Bereiche, Sicherheitsrelevanz. Label `agent:<name>` setzen.
@@ -34,13 +37,14 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
 4. **Umsetzen lassen**: den passenden Spezialisten (`backend`, `frontend`, `mobile`, `devops`,
    für n8n-Workflows `n8n`) mit der Issue-Nummer beauftragen. Ein Issue = ein Agent = ein Branch = ein PR. Unabhängige Issues
    dürfen parallel laufen.
-5. **Tests prüfen lassen**: bei Features `test-engineer` auf den PR-Branch ansetzen (Randfälle,
-   Fehlerfälle, Lücken).
+5. **Tests prüfen lassen**: `test-engineer` auf den PR-Branch ansetzen (Randfälle, Fehlerfälle,
+   Lücken), nur wenn der PR Eingaben von außen, Dateizugriff oder Kopplung berührt oder das Review
+   Testlücken meldet; sonst tragen "Test zuerst", Review und CI.
 6. **Review**: Vorab `gh pr checks <nr>` und offene Code-Scanning-Alerts des PR prüfen
    (`gh api "repos/{owner}/{repo}/code-scanning/alerts?ref=refs/pull/<nr>/merge&state=open"`); rote Checks oder offene Alerts gehen zuerst an den umsetzenden Agenten,
    erst danach startet das Review. Die erste Review-Runde startet `reviewer` und (bei
    sicherheitsrelevanten PRs) `security` parallel auf demselben Commit. Führe beide
-   Befundlisten zu EINER Fix-Runde für den umsetzenden Agenten zusammen. Re-Reviews prüfen
+   Befundlisten zu einer Fix-Runde für den umsetzenden Agenten zusammen. Re-Reviews prüfen
    nur den Diff seit dem letzten Review; der Auftrag enthält immer `<alte-sha>..<neue-sha>` und
    die IDs der früheren Befunde. Vor dem Review den Abschlussbericht des Agenten mit
    `gh pr diff <nr> --name-only` abgleichen (Dateien, Tests); Abweichungen gehen zuerst zurück.
@@ -49,7 +53,7 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
 8. **CI beobachten**: `gh pr checks <nr> --watch`. Bei Fehlschlag die Logs lesen
    (`gh run view --log-failed`) und den zuständigen Agenten mit dem Fehler beauftragen.
    Ein einziges `gh run rerun --failed` ist nur erlaubt, wenn der fehlschlagende Test zu einem
-   dokumentierten Flaky-Test-Issue passt (z. B. #56); alles andere geht an einen Agenten.
+   dokumentierten Flaky-Test-Issue passt zu einem offenen Flaky-Test-Issue; alles andere geht an einen Agenten.
    Tests werden nie deaktiviert.
    Nach drei erfolglosen Runden: anhalten und Marc in einfachen Worten berichten.
 9. **Effizienz**: nach jedem abgeschlossenen Epic/Feature (nicht nach jedem PR) `efficiency` beauftragen;

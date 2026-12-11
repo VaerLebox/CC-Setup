@@ -8,7 +8,7 @@ garantiert sein, nicht durch menschliche Kontrolle.
 ## Projekt
 
 - Monorepo mit pnpm-Workspaces und Turborepo, durchgehend TypeScript (strict).
-- `apps/` – eigenständige Anwendungen (z. B. `pc-server`, `web`, `mobile`)
+- `apps/` – eigenständige Anwendungen (vorhanden: `n8n-portfolio`; geplant: `pc-server`, `web`, `mobile`)
 - `packages/shared` – gemeinsame Typen, Protokolle, Validierung
 - `docs/adr/` – Architekturentscheidungen, `docs/threat-models/` – Bedrohungsmodelle
 - Zielplattform: Marcs Windows-PC im Heimnetz und sein Handy. Alles läuft lokal, keine Cloud-
@@ -40,12 +40,12 @@ garantiert sein, nicht durch menschliche Kontrolle.
 ## Code-Standards
 
 - TypeScript strict, kein `any`, keine `@ts-ignore`/`eslint-disable` ohne Begründung im Kommentar.
-- Kleine Funktionen, sprechende Namen (Code auf Englisch, Kommentare und Doku auf Deutsch).
+- Kleine Funktionen, sprechende Namen (Code auf Englisch, Kommentare und Doku auf Deutsch; in diesem Repo bewusst abweichend von Marcs globaler Regel, die Englisch vorsieht).
 - Fehler explizit behandeln; keine leeren `catch`-Blöcke.
 - Abhängigkeiten sparsam: nur gepflegte, verbreitete Pakete; jede neue Abhängigkeit im PR begründen.
 - Keine toten Codepfade, keine auskommentierten Blöcke, keine TODOs ohne Issue-Nummer.
 
-## Sicherheitsregeln (nicht verhandelbar)
+## Sicherheitsregeln
 
 - Keine Geheimnisse im Repo. Konfiguration über `.env` (nie committet) mit `.env.example` als Vorlage.
 - Alle Eingaben von außen (Netzwerk, Dateien, Handy) validieren: Typ, Größe, Format.

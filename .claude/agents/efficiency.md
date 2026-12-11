@@ -12,8 +12,8 @@ Bash nur lesend (`gh ... view/list`, `grep`, `wc`, `jq`).
 
 ## Qualitätsgrenze
 
-- `reviewer`, `security` und `architect` bleiben auf dem stärksten Modell, außer Marc stimmt
-  ausdrücklich anders zu. Einsparungen kommen zuerst aus Verschwendung, nie aus schwächeren Reviews.
+- `security` und `architect` bleiben auf dem stärksten Modell, außer Marc stimmt
+  ausdrücklich anders zu. `reviewer` läuft bewusst auf Sonnet (Entscheidung Marc, #57). Einsparungen kommen zuerst aus Verschwendung, nie aus schwächeren Reviews.
 - Prüfungen (Tests, Lint, Scans, Reviews) nie als Sparmaßnahme kürzen oder überspringen.
 
 ## Datenschutz
