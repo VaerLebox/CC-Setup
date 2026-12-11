@@ -27,4 +27,28 @@ if ! command -v pnpm >/dev/null 2>&1; then
 fi
 
 cd "$REPO_ROOT" || exit 1
+
+# Begrenzt die Ausgabe des Dienstes (Logdatei der Verknuepfung): nach LOG_LIMIT Bytes wird nur noch
+# einmal ein Hinweis ausgegeben, der Rest verworfen. Der Dienst selbst laeuft unveraendert weiter.
+cap_output() {
+  local limit="${DASHBOARD_LOG_LIMIT:-1048576}" size=0 line noted=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    size=$((size + ${#line} + 1))
+    if [ "$size" -le "$limit" ]; then
+      printf '%s\n' "$line"
+    elif [ "$noted" = "0" ]; then
+      noted=1
+      printf '%s\n' "[Log gekuerzt: weitere Ausgaben werden verworfen]"
+    fi
+  done
+}
+
+# Kein exec: Beim Dienst-Start (ohne Argument) wird das Ende fuer die Logdatei markiert, damit
+# der versteckte Start (agent-dashboard.cmd --hidden) einen abgestuerzten Dienst sofort erkennt.
+if [ "$#" -eq 0 ]; then
+  node scripts/dashboard.mjs 2>&1 | cap_output
+  rc="${PIPESTATUS[0]}"
+  echo "DASHBOARD-SERVICE-ENDED (Exit-Code $rc)"
+  exit "$rc"
+fi
 exec node scripts/dashboard.mjs "$@"
