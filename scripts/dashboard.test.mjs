@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import path from 'node:path';
@@ -81,6 +90,16 @@ describe('probeDashboard', () => {
       assert.equal(await probeDashboard(s.port, 1), 'foreign');
       await s.close();
     }
+  });
+
+  it('behandelt Weiterleitungen als fremd (redirect: error)', async () => {
+    const s = await listen((req, res) => {
+      res.statusCode = 302;
+      res.setHeader('location', '/anderswo');
+      res.end();
+    });
+    assert.equal(await probeDashboard(s.port, 1), 'foreign');
+    await s.close();
   });
 
   it('meldet "down", wenn nichts lauscht', async () => {
@@ -198,7 +217,7 @@ describe('scripts/agent-dashboard.cmd', () => {
 
   it('enthält keine gefährlichen oder unerwünschten Befehle', () => {
     const forbidden = [
-      /localhost/i,
+      /(?<!wsl\.)localhost/i,
       /disable-web-security/i,
       /remote-debugging/i,
       /netsh/i,
@@ -216,7 +235,27 @@ describe('scripts/agent-dashboard.cmd', () => {
   });
 
   it('leitet den Repo-Pfad aus %~dp0 ab und wandelt ihn mit wslpath um', () => {
-    assert.match(cmd, /wslpath -u "%~dp0"/);
+    assert.match(cmd, /wslpath -u "%~dp0\."/);
+  });
+
+  it('quotet Pfade nie mit abschließendem Backslash vor dem Anführungszeichen', () => {
+    assert.doesNotMatch(cmd, /%~dp0"/);
+    const wslCalls = cmd.split(/\r?\n/).filter((l) => l.includes('%WSL%'));
+    for (const line of wslCalls) assert.doesNotMatch(line, /\\"/);
+  });
+
+  it('übergibt die Distribution aus beiden UNC-Formen und nutzt absolute Systempfade', () => {
+    assert.match(cmd, /wsl\$/);
+    assert.match(cmd, /wsl\.localhost/);
+    const calls = cmd.split(/\r?\n/).filter((l) => /wsl\.exe|%WSL%|%TIMEOUT%/.test(l));
+    for (const line of calls.filter((l) => /-e /.test(l))) assert.match(line, /-d %DISTRO%/);
+    assert.match(cmd, /set "WSL=%SystemRoot%\\System32\\wsl\.exe"/);
+    assert.match(cmd, /set "TIMEOUT=%SystemRoot%\\System32\\timeout\.exe"/);
+    assert.match(cmd, /^pushd "%SystemRoot%"/m);
+  });
+
+  it('hält das Dienst-Fenster bei einem Fehler offen', () => {
+    assert.match(cmd, /:service[\s\S]*if errorlevel 1[\s\S]*pause/);
   });
 
   it('nutzt CRLF-Zeilenenden über .gitattributes', () => {
@@ -230,5 +269,85 @@ describe('scripts/dashboard-wsl.sh', () => {
   it('lädt nvm explizit statt .bashrc und startet kein vite dev/preview', () => {
     assert.match(sh, /nvm\.sh/);
     assert.doesNotMatch(sh, /bashrc|vite (dev|preview)|\/home\//);
+  });
+
+  it('installiert pnpm nie selbst und setzt DASHBOARD_PORT zurück', () => {
+    assert.doesNotMatch(sh, /corepack enable pnpm >|curl|wget|npm (i|install)/);
+    assert.match(sh, /^unset DASHBOARD_PORT$/m);
+  });
+});
+
+/** Findet ein Programm im PATH oder gibt null zurück. */
+function which(name) {
+  const r = spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+const skipReason =
+  process.platform === 'win32'
+    ? 'bash ist auf Windows-Runnern nicht verfügbar'
+    : process.getuid?.() === 0
+      ? 'das Skript lehnt root bewusst ab'
+      : !which('bash') || !which('id') || !which('dirname')
+        ? 'bash/id/dirname nicht gefunden'
+        : false;
+
+describe('scripts/dashboard-wsl.sh Verhalten', { skip: skipReason }, () => {
+  const script = path.join(repoRoot, 'scripts', 'dashboard-wsl.sh');
+
+  /** Baut ein HOME (optional mit nvm.sh, das Stubs für node/pnpm in den PATH legt). */
+  function setup({ nvmNode, nvmPnpm }) {
+    const home = mkdtempSync(path.join(tmpdir(), 'dashboard-home-'));
+    const bin = path.join(home, 'bin');
+    const stubs = path.join(home, 'stubs');
+    mkdirSync(bin);
+    mkdirSync(stubs);
+    for (const tool of ['id', 'dirname']) symlinkSync(which(tool), path.join(bin, tool));
+    const stub = (name, body) => {
+      writeFileSync(path.join(stubs, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(path.join(stubs, name), 0o755);
+    };
+    if (nvmNode) stub('node', 'echo "NODE-STUB $*"');
+    if (nvmPnpm) stub('pnpm', 'exit 0');
+    mkdirSync(path.join(home, '.nvm'));
+    writeFileSync(path.join(home, '.nvm', 'nvm.sh'), `PATH="${stubs}:$PATH"\n`);
+    return { home, bin };
+  }
+
+  function run(env, args = []) {
+    return spawnSync(which('bash'), [script, ...args], { env, encoding: 'utf8' });
+  }
+
+  it('findet node und pnpm über nvm.sh und startet dashboard.mjs', () => {
+    const { home, bin } = setup({ nvmNode: true, nvmPnpm: true });
+    try {
+      const r = run({ HOME: home, PATH: bin }, ['--probe']);
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(r.stdout, /NODE-STUB scripts\/dashboard\.mjs --probe/);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('meldet fehlendes pnpm mit Befehl und installiert nichts', () => {
+    const { home, bin } = setup({ nvmNode: true, nvmPnpm: false });
+    try {
+      const r = run({ HOME: home, PATH: bin });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /corepack enable pnpm/);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('meldet fehlendes node', () => {
+    const { home, bin } = setup({ nvmNode: false, nvmPnpm: false });
+    try {
+      const r = run({ HOME: home, PATH: bin });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /Node\.js wurde in WSL nicht gefunden/);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });

@@ -38,6 +38,7 @@ export async function probeDashboard(port, version, fetchFn = fetch) {
   let response;
   try {
     response = await fetchFn(`http://127.0.0.1:${String(port)}/api/snapshot`, {
+      redirect: 'error',
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
   } catch (error) {

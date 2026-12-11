@@ -18,7 +18,8 @@ erreichbar.
 Einmal einrichten:
 
 1. Öffne im Windows-Explorer das Repo in WSL, z. B. über die Adresszeile
-   `\\wsl$\Ubuntu\` und dann den Weg zu deinem Repo-Ordner `CC-Setup\scripts`.
+   `\\wsl$\Ubuntu\` oder `\\wsl.localhost\Ubuntu\` (beide Schreibweisen funktionieren; „Ubuntu“
+   ist der Name deiner WSL-Distribution) und dann den Weg zu deinem Repo-Ordner `CC-Setup\scripts`.
 2. Klicke die Datei `agent-dashboard.cmd` mit der **rechten** Maustaste an und wähle
    „Weitere Optionen anzeigen“ (Windows 11) → „Senden an“ → „Desktop (Verknüpfung erstellen)“.
    Alternativ: Datei mit der rechten Maustaste auf den Desktop ziehen und „Verknüpfung hier
@@ -32,6 +33,13 @@ Benutzen: Doppelklick auf die Verknüpfung.
 - Läuft das Dashboard noch nicht, öffnet sich ein Fenster „Agent-Dashboard …“ (der Dienst) und
   danach das Dashboard-Fenster. Beim ersten Mal dauert der Aufbau etwas länger.
 - Läuft es schon, wird nur das Dashboard-Fenster geöffnet. Es wird nie ein zweiter Dienst gestartet.
+- Bricht der Dienst mit einem Fehler ab, bleibt sein Fenster offen und zeigt die Meldung
+  („Taste drücken“ zum Schließen). Der Port ist fest 4317; `DASHBOARD_PORT` wird vom Start per
+  Verknüpfung bewusst ignoriert.
+- Der Dienst läuft nicht als root und installiert nie etwas selbst. Fehlt pnpm, steht der Befehl
+  (`corepack enable pnpm`) in der Meldung; den führst du einmal selbst in WSL aus.
+- Meldet Windows beim Start „UNC-Pfade werden nicht unterstützt“, ist das nur eine Warnung; die
+  Datei wechselt selbst in ein Windows-Verzeichnis.
 - Es gibt keinen Autostart mit Windows und es sind keine Administrator-Rechte nötig.
 
 ## Start per Befehl (Alternative)
@@ -67,7 +75,9 @@ gefragt. Meldet das Dashboard einen Fehler bei einer Datenquelle, bleiben die ü
 - Das Fenster „Agent-Dashboard …“ (der Dienst) schließen, oder dort `Strg+C` drücken. Das
   Dashboard-Fenster kann man jederzeit separat schließen; der Dienst läuft dann weiter, bis du ihn
   beendest.
-- Prüfen, dass nichts mehr lauscht (WSL-Terminal): `ss -ltn | grep 4317` zeigt dann nichts.
+- Prüfen, dass der Dienst wirklich beendet ist (WSL-Terminal, nach dem Schließen des Fensters):
+  `ss -ltn | grep 4317` zeigt dann nichts. Zeigt es noch eine Zeile, läuft der Dienst weiter;
+  dann in WSL `pkill -f dist/server/main.js` ausführen und erneut prüfen.
 
 ## Prüfen, dass nur dein PC zugreifen kann
 
