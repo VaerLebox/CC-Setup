@@ -3,18 +3,48 @@ import { scanText } from './scan.js';
 
 const SMALL_SIZE = 32 * 1024;
 const FACTOR = 8;
-const MAX_RATIO = 20;
-const RUNS = 3;
+// Deterministisch: gezählt wird gescannte Arbeit (Zeichen), nicht Zeit. Linear ergibt etwa FACTOR,
+// quadratisch etwa FACTOR^2. Unabhängig von Runner-Geschwindigkeit, daher stabil auf CI.
+const MAX_RATIO = FACTOR * 1.5;
 
-function medianTime(input: string): number {
-  const times: number[] = [];
-  for (let i = 0; i < RUNS; i++) {
-    const started = performance.now();
+type Exec = (this: RegExp, input: string) => RegExpExecArray | null;
+// Originale werden nur gesichert und per `.call` mit korrektem `this` aufgerufen.
+/* eslint-disable @typescript-eslint/unbound-method -- Originalmethoden zum späteren Zurücksetzen und Aufrufen mit `.call` */
+const originalExec: Exec = RegExp.prototype.exec;
+const originalSlice = String.prototype.slice;
+const originalIndexOf = String.prototype.indexOf;
+/* eslint-enable @typescript-eslint/unbound-method */
+
+/** Zählt Regex-Scanweite sowie Länge/Suchweite von `slice` und `indexOf` während `scanText`. */
+function countWork(input: string): number {
+  let work = 0;
+  let counting = true;
+  RegExp.prototype.exec = function (this: RegExp, text: string) {
+    const from = this.global || this.sticky ? this.lastIndex : 0;
+    const match = originalExec.call(this, text);
+    work += (match === null ? text.length : match.index + match[0].length) - from;
+    return match;
+  };
+  String.prototype.slice = function (this: string, start?: number, end?: number) {
+    const result = originalSlice.call(this, start, end);
+    if (counting) work += result.length;
+    return result;
+  };
+  String.prototype.indexOf = function (this: string, search: string, position?: number) {
+    const from = position ?? 0;
+    const found = originalIndexOf.call(this, search, from);
+    if (counting) work += (found < 0 ? this.length : found) - from;
+    return found;
+  };
+  try {
     scanText(input);
-    times.push(performance.now() - started);
+  } finally {
+    counting = false;
+    RegExp.prototype.exec = originalExec;
+    String.prototype.slice = originalSlice;
+    String.prototype.indexOf = originalIndexOf;
   }
-  times.sort((x, y) => x - y);
-  return times[Math.floor(RUNS / 2)] ?? 0;
+  return work;
 }
 
 describe('scanText runtime', () => {
@@ -25,11 +55,7 @@ describe('scanText runtime', () => {
   ])('scales linearly with input size (%s)', (_name, unit) => {
     const small = unit.repeat(Math.ceil(SMALL_SIZE / unit.length));
     const large = unit.repeat(Math.ceil((SMALL_SIZE * FACTOR) / unit.length));
-    scanText(small); // warm-up (JIT), both sizes
-    scanText(large);
-    const ratio = medianTime(large) / Math.max(medianTime(small), 0.01);
-    // Linear: ratio is about FACTOR (7-10 measured). Quadratic: about FACTOR^2 (23-35 measured). The absolute
-    // speed of the runner cancels out, so slow CI machines do not cause false failures.
+    const ratio = countWork(large) / Math.max(countWork(small), 1);
     expect(ratio).toBeLessThan(MAX_RATIO);
   });
 
