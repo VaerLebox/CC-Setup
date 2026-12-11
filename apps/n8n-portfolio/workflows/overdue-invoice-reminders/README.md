@@ -20,16 +20,22 @@ Chasing late payments is easy to forget and easy to get wrong: the wrong tone, a
 
 1. **Configuration** holds the reference date and the thresholds in one place. Leave `referenceDate` empty to use today, or enter `YYYY-MM-DD` to fix the date for tests. Defaults: 1 to 14 days overdue is a reminder, 15 to 30 days is the 1st dunning, over 30 days is the 2nd dunning.
 2. **Sample invoices** creates 13 invented invoices (fictional companies, `example.com` addresses). Their due dates are derived from the reference date, so every threshold is hit on any day.
-3. **Assign dunning level** skips paid invoices, invoices with nothing open, invoices due today and invoices due in the future. It flags bad data as an error and sets the level for everything else.
+3. **Calculate level (sub-workflow)** calls the sub-workflow [`sub-dunning-level.json`](sub-dunning-level.json) for each invoice. The sub-workflow skips paid invoices, invoices with nothing open, invoices due today and invoices due in the future. It flags bad data as an error and sets the level for everything else.
 4. **Route by level** sends each invoice to its branch: reminder, 1st dunning, 2nd dunning, data error or skipped.
 5. Three Set nodes write subject and body of the draft. **Flag data problem** adds a hint for a manual check.
 6. **Collect results** merges all branches and **Summary per level** returns one item with count and open amount per level and the list of data problems.
 
 ## Setup
 
-1. Import `workflow.json` into n8n.
-2. Run it manually to see the result. No credentials are needed.
-3. To use it for real, replace **Sample invoices** with your invoice source (fields: `invoiceNumber`, `company`, `contactEmail`, `amountTotal`, `amountPaid`, `status`, `dueDate`) and add a send step after the drafts, ideally with a human approval.
+The main workflow calls a second workflow, so the order matters.
+
+![Sub-workflow Dunning level](screenshot-sub-dunning-level.png)
+
+1. Import [`sub-dunning-level.json`](sub-dunning-level.json) into n8n first.
+2. Import `workflow.json` into n8n.
+3. In the main workflow, open the node **Calculate level (sub-workflow)** and select the imported sub-workflow "Dunning level (sub-workflow)" from the list in the field Workflow, then save.
+4. Run the main workflow manually to see the result. No credentials are needed.
+5. To use it for real, replace **Sample invoices** with your invoice source (fields: `invoiceNumber`, `company`, `contactEmail`, `amountTotal`, `amountPaid`, `status`, `dueDate`) and add a send step after the drafts, ideally with a human approval.
 
 ## Required credentials
 

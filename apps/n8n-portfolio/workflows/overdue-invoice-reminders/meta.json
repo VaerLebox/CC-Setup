@@ -2,5 +2,11 @@
   "slug": "overdue-invoice-reminders",
   "requiredCredentials": [],
   "origin": "new",
-  "allowedValues": []
+  "allowedValues": [],
+  "subWorkflows": [
+    {
+      "name": "dunning-level",
+      "requiredCredentials": []
+    }
+  ]
 }
