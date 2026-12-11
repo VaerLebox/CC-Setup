@@ -1,0 +1,96 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  color: #1a1a1a;
+  background: #f5f5f5;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+.card {
+  background: #fff;
+  border: 1px solid #ccc;
+  border-left-width: 0.5rem;
+  border-radius: 0.25rem;
+  padding: 0.5rem 1rem;
+  margin: 1rem 0;
+}
+.role,
+.empty {
+  color: #444;
+}
+ul {
+  padding-left: 1.25rem;
+}
+.item {
+  margin: 0.25rem 0;
+}
+.item > * {
+  margin-right: 0.5rem;
+}
+a {
+  color: #0b4fa8;
+}
+a:focus-visible {
+  outline: 3px solid #1a1a1a;
+  outline-offset: 2px;
+}
+.draft {
+  border: 1px solid #444;
+  border-radius: 0.25rem;
+  padding: 0 0.25rem;
+  font-size: 0.875rem;
+}
+.check {
+  font-weight: 600;
+  font-size: 0.875rem;
+}
+.check-success {
+  color: #0f5c1f;
+}
+.check-failure {
+  color: #a30000;
+}
+.check-pending {
+  color: #6b4e00;
+}
+.check-none {
+  color: #444;
+}
+.problem {
+  background: #fff3cd;
+  border: 1px solid #6b4e00;
+  padding: 0.5rem 1rem;
+}
+.agent-red {
+  border-left-color: #c62828;
+}
+.agent-blue {
+  border-left-color: #1565c0;
+}
+.agent-green {
+  border-left-color: #2e7d32;
+}
+.agent-yellow {
+  border-left-color: #f9a825;
+}
+.agent-purple {
+  border-left-color: #6a1b9a;
+}
+.agent-orange {
+  border-left-color: #ef6c00;
+}
+.agent-pink {
+  border-left-color: #ad1457;
+}
+.agent-cyan {
+  border-left-color: #00838f;
+}
+.agent-none {
+  border-left-color: #777;
+}
