@@ -100,7 +100,11 @@ describe('release allowlist with sub-workflow files', () => {
   });
 
   it('rejects names outside the sub-workflow pattern', () => {
-    for (const bad of ['workflows/a-b/sub-X.json', 'workflows/a-b/sub-.png', 'workflows/a-b/sub-x.png']) {
+    for (const bad of [
+      'workflows/a-b/sub-X.json',
+      'workflows/a-b/sub-.png',
+      'workflows/a-b/sub-x.png',
+    ]) {
       writeArtifact({ ...BASE, [bad]: chunk('IEND') });
       const { code, out } = runScript();
       expect(code).toBe(1);
