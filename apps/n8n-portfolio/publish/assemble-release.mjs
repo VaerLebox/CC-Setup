@@ -18,9 +18,10 @@ const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const BOT_NAME = 'github-actions[bot]';
 const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
 
-// The showcase file set (ADR 0005, section 1). Same pattern as P6 in the `push` job.
-const SHOWCASE_PATH =
-  /^(README\.md|LICENSE|CHANGELOG\.md|workflows\/[a-z0-9-]+\/(workflow\.json|README\.md|screenshot\.png))$/;
+// The showcase file set (ADR 0005 section 1, ADR 0006 section 5: sub-workflow files). Same pattern
+// as P6 in the `push` job; a test keeps this, the template and src/showcase.ts in sync (U8).
+export const SHOWCASE_PATH =
+  /^(README\.md|LICENSE|CHANGELOG\.md|workflows\/[a-z0-9-]+\/(workflow\.json|README\.md|screenshot\.png|sub-[a-z0-9-]+\.json|screenshot-sub-[a-z0-9-]+\.png))$/;
 
 // Mirror of ALLOWED_PNG_CHUNKS (src/png.ts, ADR 0005 section 3). This script runs standalone
 // (no imports from the workshop), so the list is duplicated; a test keeps both in sync.

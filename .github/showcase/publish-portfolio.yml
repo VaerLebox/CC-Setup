@@ -197,7 +197,7 @@ jobs:
           export GIT_TERMINAL_PROMPT=0
           fail() { echo "push aborted: $*" >&2; exit 1; }
           bot='github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>'
-          path_pattern='^(README\.md|LICENSE|CHANGELOG\.md|workflows/[a-z0-9-]+/(workflow\.json|README\.md|screenshot\.png))$'
+          path_pattern='^(README\.md|LICENSE|CHANGELOG\.md|workflows/[a-z0-9-]+/(workflow\.json|README\.md|screenshot\.png|sub-[a-z0-9-]+\.json|screenshot-sub-[a-z0-9-]+\.png))$'
           printf '%s' "$VERSION" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' \
             || fail "version must look like 1.2.3"
           printf '%s' "$TARGET_REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
