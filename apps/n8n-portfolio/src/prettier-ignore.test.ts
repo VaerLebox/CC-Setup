@@ -33,6 +33,13 @@ describe('prettier and canonical workflow.json', () => {
     expect(result.stderr).not.toContain('Code style issues');
   });
 
+  it('leaves a canonical sub-<name>.json alone as well', () => {
+    fs.mkdirSync(tempDir, { recursive: true });
+    const file = path.join(tempDir, 'sub-level.json');
+    fs.writeFileSync(file, `${JSON.stringify({ nodes: [], tags: ['a', 'b'] }, null, 2)}\n`);
+    expect(prettierCheck(file).status).toBe(0);
+  });
+
   it('still checks other JSON files in the same folder', () => {
     fs.mkdirSync(tempDir, { recursive: true });
     const file = path.join(tempDir, 'meta.json');

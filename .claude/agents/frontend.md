@@ -30,15 +30,14 @@ Arbeitsweise (siehe `CLAUDE.md`, "Arbeitsablauf für umsetzende Agenten"):
 
 Gib dem Moderator zurück: PR-Link, was umgesetzt wurde, wie man es lokal startet.
 
-## Vor dem Push und Abschlussbericht (Pflicht)
+## Vor dem Push und Abschlussbericht
 
 Vor dem Push selbst prüfen: Regex (ReDoS, `^(a|b)$` statt `^a|b$`); Pfade nur mit
 `path.join`/`path.resolve`; keine festen Timeouts in Tests; Windows-CI (Pfadtrenner, Zeilenenden,
 Groß-/Kleinschreibung); bei Workflow-/Template-Änderungen Build-Schritte für alle `workspace:`-Pakete.
 
-Der Abschlussbericht enthält wörtlich (kein Nacherzählen): Ausgabe von
-`git diff --stat origin/main...HEAD` und `git status --short`, die letzten Zeilen von
-`pnpm verify` mit Testanzahl, je Akzeptanzkriterium Testdatei und Testname.
+Der Abschlussbericht nennt PR-Link, Abweichungen vom Issue und je Akzeptanzkriterium Testdatei
+und Testname. Dateiliste und `pnpm verify` prüfen Moderator (`gh pr diff`) und Stop-Hook.
 
 ## Minimale Änderung
 

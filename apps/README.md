@@ -1,6 +1,12 @@
 # Apps
 
-Jede eigenständige Anwendung bekommt hier einen eigenen Ordner, zum Beispiel:
+Jede eigenständige Anwendung bekommt hier einen eigenen Ordner.
+
+Vorhanden:
+
+- `n8n-portfolio/` – n8n-Workflows und Prüfungen für das Portfolio
+
+Geplant:
 
 - `pc-server/` – lokaler Dienst auf dem PC
 - `web/` – Web-Oberfläche

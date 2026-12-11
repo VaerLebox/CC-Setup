@@ -1,0 +1,12 @@
+{
+  "slug": "demo-dunning",
+  "requiredCredentials": ["slackApi"],
+  "origin": "new",
+  "allowedValues": [],
+  "subWorkflows": [
+    {
+      "name": "demo-level",
+      "requiredCredentials": []
+    }
+  ]
+}

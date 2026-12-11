@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkWorkflow } from './check.js';
-import { PortfolioInputError, fail } from './guards.js';
+import { PortfolioInputError, fail, readSmallRegularFile } from './guards.js';
 import { fetchWorkflowRaw, loadConfig } from './n8n-api.js';
-import { parseWorkflowMeta } from './parse.js';
-import { workflowFilePath } from './paths.js';
+import { MAX_SUB_WORKFLOWS, isValidSubName, parseWorkflowMeta } from './parse.js';
+import { subWorkflowFiles, workflowFilePath } from './paths.js';
 import { sanitizeWorkflow } from './sanitize.js';
+import { checkSubTriggers, splitSubArgument } from './subworkflow.js';
 import type { Finding, WorkflowMeta } from './types.js';
 
 export const RAW_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -48,6 +49,8 @@ export function pruneRawFiles(dir: string, now: Date): void {
   }
 }
 
+const MAX_META_BYTES = 64 * 1024;
+
 /** Rohdatei nach `~/.local/share/cc-setup/n8n-raw/` (Ordner `0700`, Datei `0600`). */
 function storeRaw(home: string, slug: string, text: string, now: Date): string {
   const dir = path.join(home, '.local', 'share', 'cc-setup', 'n8n-raw');
@@ -60,16 +63,26 @@ function storeRaw(home: string, slug: string, text: string, now: Date): string {
   return file;
 }
 
+/** Liest und prüft eine vorhandene `meta.json` (kein Link); `undefined`, wenn sie fehlt. */
+function readExistingMeta(metaFile: string, slug: string): WorkflowMeta | undefined {
+  const text = readSmallRegularFile(metaFile, MAX_META_BYTES, 'meta.json');
+  if (text === undefined) {
+    return undefined;
+  }
+  let existing: unknown;
+  try {
+    existing = JSON.parse(text) as unknown;
+  } catch {
+    return fail('Existing meta.json is not valid JSON.');
+  }
+  return parseWorkflowMeta(existing, slug);
+}
+
 /** Eine vorhandene `meta.json` bleibt erhalten; nur `requiredCredentials` wird aktualisiert. */
 function buildMeta(metaFile: string, slug: string, credentials: string[]): WorkflowMeta {
-  if (fs.existsSync(metaFile)) {
-    let existing: unknown;
-    try {
-      existing = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as unknown;
-    } catch {
-      return fail('Existing meta.json is not valid JSON.');
-    }
-    return { ...parseWorkflowMeta(existing, slug), requiredCredentials: credentials };
+  const existing = readExistingMeta(metaFile, slug);
+  if (existing !== undefined) {
+    return { ...existing, requiredCredentials: credentials };
   }
   return parseWorkflowMeta(
     {
@@ -80,6 +93,51 @@ function buildMeta(metaFile: string, slug: string, credentials: string[]): Workf
     },
     slug,
   );
+}
+
+/** `meta.json` mit neuem oder aktualisiertem Eintrag für `name`; alle anderen Felder bleiben. */
+function withSubWorkflow(meta: WorkflowMeta, name: string, credentials: string[]): WorkflowMeta {
+  const others = (meta.subWorkflows ?? []).filter((sub) => sub.name !== name);
+  const subWorkflows = [...others, { name, requiredCredentials: credentials }].sort((a, b) =>
+    a.name < b.name ? -1 : 1,
+  );
+  return parseWorkflowMeta({ ...meta, subWorkflows }, meta.slug);
+}
+
+/** Entfernt ein vorhandenes Ziel (auch einen Link, nie dessen Ziel) und schreibt es exklusiv neu (S1). */
+function writeReplacing(file: string, content: string): void {
+  try {
+    fs.rmSync(file, { force: true });
+    fs.writeFileSync(file, content, { flag: 'wx' });
+  } catch {
+    fail('Could not write the workflow files.');
+  }
+}
+
+/** Ein vorhandenes Ziel darf kein Link sein: ein Schreiben würde ihm folgen (U6). */
+function refuseLink(file: string): void {
+  try {
+    if (fs.lstatSync(file).isSymbolicLink()) {
+      fail('Target is a link.');
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+  }
+}
+
+/** Vorbedingungen für `--sub`, alle vor der ersten Anfrage: Name, Ordner, `meta.json`, Platz. */
+function prepareSub(metaFile: string, slug: string, name: string): WorkflowMeta {
+  const existing = readExistingMeta(metaFile, slug);
+  if (existing === undefined) {
+    return fail('Pull the main workflow first: meta.json does not exist.');
+  }
+  const subs = existing.subWorkflows ?? [];
+  if (subs.length >= MAX_SUB_WORKFLOWS && !subs.some((sub) => sub.name === name)) {
+    return fail(`At most ${String(MAX_SUB_WORKFLOWS)} sub-workflows are allowed.`);
+  }
+  return existing;
 }
 
 function parseRaw(text: string): unknown {
@@ -99,24 +157,45 @@ export async function pullWorkflow(
   workflowId: string,
   slug: string,
   options: PullOptions,
+  sub?: string,
 ): Promise<PullResult> {
   const now = (options.now ?? (() => new Date()))();
-  // Pfade zuerst berechnen: ein ungültiger Slug bricht vor jeder Anfrage ab.
-  const workflowFile = workflowFilePath(options.packageRoot, slug, 'workflow.json');
+  // Pfade und Name zuerst prüfen: ein ungültiger Slug oder Name bricht vor jeder Anfrage ab (U6).
+  if (sub !== undefined && !isValidSubName(sub)) {
+    return fail('Invalid sub-workflow name.');
+  }
+  const fileName = sub === undefined ? 'workflow.json' : subWorkflowFiles(sub).workflow;
+  const workflowFile = workflowFilePath(options.packageRoot, slug, fileName);
   const metaFile = workflowFilePath(options.packageRoot, slug, 'meta.json');
+  const existing = sub === undefined ? undefined : prepareSub(metaFile, slug, sub);
+  if (sub !== undefined) {
+    refuseLink(workflowFile);
+  }
   const config = loadConfig(options.home);
   const text = await fetchWorkflowRaw(config, workflowId, options.fetchImpl);
-  const rawFile = storeRaw(options.home, slug, text, now);
+  const rawFile = storeRaw(
+    options.home,
+    sub === undefined ? slug : `${slug}--sub-${sub}`,
+    text,
+    now,
+  );
 
   const sanitized = sanitizeWorkflow(parseRaw(text));
-  const meta = buildMeta(metaFile, slug, sanitized.requiredCredentials);
-  const findings = [...sanitized.findings, ...checkWorkflow(sanitized.workflow, meta)];
+  const meta =
+    sub === undefined || existing === undefined
+      ? buildMeta(metaFile, slug, sanitized.requiredCredentials)
+      : withSubWorkflow(existing, sub, sanitized.requiredCredentials);
+  const findings = [
+    ...sanitized.findings,
+    ...checkWorkflow(sanitized.workflow, meta, fileName),
+    ...(sub === undefined ? [] : checkSubTriggers(sanitized.workflow)),
+  ];
   if (findings.length > 0) {
     return { findings, rawFile, written: false };
   }
   fs.mkdirSync(path.dirname(workflowFile), { recursive: true });
-  fs.writeFileSync(workflowFile, `${JSON.stringify(sanitized.workflow, null, 2)}\n`);
-  fs.writeFileSync(metaFile, `${JSON.stringify(meta, null, 2)}\n`);
+  writeReplacing(workflowFile, `${JSON.stringify(sanitized.workflow, null, 2)}\n`);
+  writeReplacing(metaFile, `${JSON.stringify(meta, null, 2)}\n`);
   return { findings, rawFile, written: true };
 }
 
@@ -131,13 +210,14 @@ export async function runPull(
     write('pull: FAILED this command needs POSIX file permissions; run it in WSL.');
     return 1;
   }
-  if (args.length !== 2) {
-    write('usage: pull <workflowId> <slug>');
+  const parsed = splitSubArgument(args, 2);
+  if (parsed === undefined) {
+    write('usage: pull <workflowId> <slug> [--sub <name>]');
     return 2;
   }
-  const [workflowId = '', slug = ''] = args;
+  const [workflowId = '', slug = ''] = parsed.fixed;
   try {
-    const result = await pullWorkflow(workflowId, slug, options);
+    const result = await pullWorkflow(workflowId, slug, options, parsed.sub);
     for (const item of result.findings) {
       write(`FINDING ${item.path === '' ? '(root)' : item.path} ${item.kind} ${item.excerpt}`);
     }

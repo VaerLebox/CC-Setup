@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+
 /** Fehler für ungültige Eingaben. Die Meldung enthält nie Werte aus der Eingabe. */
 export class PortfolioInputError extends Error {
   constructor(message: string) {
@@ -8,6 +10,56 @@ export class PortfolioInputError extends Error {
 
 export function fail(message: string): never {
   throw new PortfolioInputError(message);
+}
+
+/**
+ * Liest eine kleine Textdatei über einen einzigen Deskriptor (Prüfung und Lesen betreffen dieselbe
+ * Datei, kein Check-dann-Lesen). Links (O_NOFOLLOW) und Sonderdateien: `fail`; fehlt sie: `undefined`.
+ */
+export function readSmallRegularFile(
+  file: string,
+  maxBytes: number,
+  label: string,
+): string | undefined {
+  const noFollow = (fs.constants.O_NOFOLLOW as number | undefined) ?? 0;
+  const nonBlock = (fs.constants.O_NONBLOCK as number | undefined) ?? 0;
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | noFollow | nonBlock);
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > maxBytes) {
+      return fail(`${label} is not a regular file.`);
+    }
+    // Begrenzt lesen: die Datei kann nach fstat noch wachsen.
+    const buffer = Buffer.alloc(maxBytes + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const count = fs.readSync(fd, buffer, length, buffer.length - length, null);
+      if (count === 0) {
+        break;
+      }
+      length += count;
+    }
+    if (length > maxBytes) {
+      return fail(`${label} is not a regular file.`);
+    }
+    return buffer.toString('utf8', 0, length);
+  } catch (error) {
+    if (error instanceof PortfolioInputError) {
+      throw error;
+    }
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') {
+      return undefined;
+    }
+    return fail(
+      code === 'ELOOP' ? `${label} is not a regular file.` : `${label} could not be read.`,
+    );
+  } finally {
+    if (fd !== undefined) {
+      fs.closeSync(fd);
+    }
+  }
 }
 
 export type JsonObject = Record<string, unknown>;

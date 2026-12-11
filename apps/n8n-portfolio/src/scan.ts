@@ -302,6 +302,19 @@ function scanUrls(text: string, hits: Hit[]): void {
   }
 }
 
+/** `/workflow/<id>` und `/api/v1/(workflows|credentials|executions)/<id>` mit n8n-artiger ID (U3). */
+const WORKFLOW_REFERENCE =
+  /\/(?:workflow|api\/v1\/(?:workflows|credentials|executions))\/([A-Za-z0-9]{8,})(?![A-Za-z0-9])/g;
+
+/** Nur Kennungen mit Ziffer oder Großbuchstaben: `/workflow/templates` ist ein Doku-Pfad. */
+function scanWorkflowReferences(text: string, hits: Hit[]): void {
+  for (const match of text.matchAll(WORKFLOW_REFERENCE)) {
+    if (/[0-9A-Z]/.test(match[1] ?? '')) {
+      hits.push({ kind: 'workflow-reference', value: match[0] });
+    }
+  }
+}
+
 function scanPattern(text: string, pattern: RegExp, kind: FindingKind, hits: Hit[]): void {
   for (const match of text.matchAll(pattern)) {
     hits.push({ kind, value: match[0] });
@@ -322,6 +335,7 @@ export function scanText(raw: string): Hit[] {
   scanEntropy(text, hits);
   scanEmails(text, hits);
   scanUrls(text, hits);
+  scanWorkflowReferences(text, hits);
   scanPattern(text, LOCAL_PATH, 'local-path', hits);
   scanPattern(text, IPV4, 'ip-address', hits);
   scanPattern(text, IPV6, 'ip-address', hits);

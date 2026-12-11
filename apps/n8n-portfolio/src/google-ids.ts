@@ -145,7 +145,9 @@ export function scrubGoogleIds(value: unknown, path: string, nodeType: string): 
     if (!isPlainObject(current)) {
       return;
     }
-    if (isLocator(current)) {
+    // Die Auswahl eines Unter-Workflows behält `cachedResultName` (ADR 0006); `scrubWorkflowReference`
+    // und `checkWorkflowReferences` prüfen sie, ihre URL fällt dort weg.
+    if (isLocator(current) && !(key === 'workflowId' && !google)) {
       const dropped = dropCache(current);
       const replaced = google && scrubLocatorValue(current, key, nodeType);
       if (dropped || replaced) {
