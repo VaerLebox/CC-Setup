@@ -104,14 +104,12 @@ function withSubWorkflow(meta: WorkflowMeta, name: string, credentials: string[]
   return parseWorkflowMeta({ ...meta, subWorkflows }, meta.slug);
 }
 
-/** Schreibt über eine Temp-Datei und `rename`: ein Link am Ziel wird ersetzt, nie verfolgt (S1). */
+/** Entfernt ein vorhandenes Ziel (auch einen Link, nie dessen Ziel) und schreibt es exklusiv neu (S1). */
 function writeReplacing(file: string, content: string): void {
-  const temp = `${file}.${String(process.pid)}.tmp`;
   try {
-    fs.writeFileSync(temp, content, { flag: 'wx' });
-    fs.renameSync(temp, file);
+    fs.rmSync(file, { force: true });
+    fs.writeFileSync(file, content, { flag: 'wx' });
   } catch {
-    fs.rmSync(temp, { force: true });
     fail('Could not write the workflow files.');
   }
 }
