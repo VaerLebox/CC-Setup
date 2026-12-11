@@ -79,6 +79,26 @@ describe('release allowlist with sub-workflow files', () => {
     expect(script.SHOWCASE_PATH.source).toBe(new RegExp(match?.[1] ?? '').source);
   });
 
+  it.each([
+    ['workflows/a-b/sub-.json', false],
+    ['workflows/a-b/sub-a/b.json', false],
+    ['workflows/a-b/Sub-x.json', false],
+    ['workflows/a-b/screenshot-sub-x.PNG', false],
+    ['workflows/a-b/sub-x.json.png', false],
+    ['workflows/a-b/.sub-x.json', false],
+    ['workflows/../sub-x.json', false],
+    ['workflows/a-b/sub-x.json\nworkflows/a-b/workflow.json', false],
+    ['workflows/a-b/sub-x.json', true],
+    ['workflows/a-b/screenshot-sub-x.png', true],
+  ])('path table: %j accepted=%s by SHOWCASE_PATH and template path_pattern', async (name, ok) => {
+    const script = (await import(pathToFileURL(scriptPath).href)) as { SHOWCASE_PATH: RegExp };
+    const match = /^\s*path_pattern='(.+)'$/m.exec(fs.readFileSync(templatePath, 'utf8'));
+    expect(match).not.toBeNull();
+    const template = new RegExp(match?.[1] ?? '');
+    expect(script.SHOWCASE_PATH.test(name)).toBe(ok);
+    expect(template.test(name)).toBe(ok);
+  });
+
   it('accepts sub-x.json and screenshot-sub-x.png', () => {
     writeArtifact(BASE);
     const { code, out } = runScript();
