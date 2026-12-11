@@ -8,6 +8,7 @@ import {
   type JsonObject,
 } from './guards.js';
 import { scrubGoogleIds } from './google-ids.js';
+import { scrubWorkflowReference } from './subworkflow.js';
 import { mask, scanText } from './scan.js';
 import type {
   Finding,
@@ -493,6 +494,12 @@ function sanitizeNode(
   };
   for (const changed of scrubGoogleIds(node.parameters, joinPath(path, 'parameters'), node.type)) {
     ctx.replacements.push({ path: changed, kind: 'replacement' });
+  }
+  if (scrubWorkflowReference(node.parameters, node.type, typeVersion)) {
+    ctx.replacements.push({
+      path: joinPath(joinPath(path, 'parameters'), 'workflowId'),
+      kind: 'replacement',
+    });
   }
   replaceWebhookPath(node, ownValue(raw, 'webhookId'), path, ctx);
   readOptionalFields(raw, node, path);

@@ -1,8 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { PortfolioInputError, fail } from './guards.js';
-import { workflowFilePath } from './paths.js';
+import { isValidSubName, parseWorkflowMeta } from './parse.js';
+import { subWorkflowFiles, workflowFilePath } from './paths.js';
+import { splitSubArgument } from './subworkflow.js';
 import { MAX_IMAGE_BYTES, checkPng, readPngInfo, safeType, stripPngMetadata } from './png.js';
+
+/** `meta.json` ist klein; größere Dateien werden nicht gelesen. */
+const MAX_META_BYTES = 64 * 1024;
 
 export interface ScreenshotResult {
   width: number;
@@ -76,6 +81,34 @@ function requireSlugFolder(folder: string): void {
   fail('Workflow folder does not exist.');
 }
 
+/** Das Ziel eines Unter-Workflow-Bilds darf kein Link sein; `name` muss in `meta.subWorkflows` stehen (U6). */
+function requireSubEntry(folder: string, slug: string, name: string, target: string): void {
+  const metaFile = path.join(folder, 'meta.json');
+  try {
+    if (fs.lstatSync(metaFile).isSymbolicLink() || fs.lstatSync(metaFile).size > MAX_META_BYTES) {
+      return fail('meta.json is not a regular file.');
+    }
+    const meta = parseWorkflowMeta(JSON.parse(fs.readFileSync(metaFile, 'utf8')), slug);
+    if (!(meta.subWorkflows ?? []).some((sub) => sub.name === name)) {
+      return fail('Sub-workflow is not listed in meta.json; run pull --sub first.');
+    }
+  } catch (error) {
+    if (error instanceof PortfolioInputError) {
+      throw error;
+    }
+    return fail('meta.json could not be read.');
+  }
+  try {
+    if (fs.lstatSync(target).isSymbolicLink()) {
+      fail('Target is a link.');
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+  }
+}
+
 /**
  * Übernimmt ein Bild (ADR 0005, Abschnitt 3): prüft die Quelle, entfernt alle Metadaten, prüft das
  * Ergebnis und schreibt nur `workflows/<slug>/screenshot.png` (über eine Temp-Datei; ersetzt auch einen Link).
@@ -84,9 +117,17 @@ export function importScreenshot(
   packageRoot: string,
   slug: string,
   source: string,
+  sub?: string,
 ): ScreenshotResult {
-  const target = workflowFilePath(packageRoot, slug, 'screenshot.png');
+  if (sub !== undefined && !isValidSubName(sub)) {
+    return fail('Invalid sub-workflow name.');
+  }
+  const fileName = sub === undefined ? 'screenshot.png' : subWorkflowFiles(sub).screenshot;
+  const target = workflowFilePath(packageRoot, slug, fileName);
   requireSlugFolder(path.dirname(target));
+  if (sub !== undefined) {
+    requireSubEntry(path.dirname(target), slug, sub, target);
+  }
   const input = readSource(source);
   const original = readPngInfo(input);
   const stripped = stripPngMetadata(input);
@@ -118,18 +159,21 @@ export function runScreenshot(
   packageRoot: string,
   write: (line: string) => void,
 ): number {
-  if (args.length !== 2) {
-    write('usage: screenshot <slug> <source.png>');
+  const parsed = splitSubArgument(args, 2);
+  if (parsed === undefined) {
+    write('usage: screenshot <slug> <source.png> [--sub <name>]');
     return 2;
   }
-  const [slug = '', source = ''] = args;
+  const [slug = '', source = ''] = parsed.fixed;
   try {
-    const result = importScreenshot(packageRoot, slug, source);
+    const result = importScreenshot(packageRoot, slug, source, parsed.sub);
     write(
       `size: ${String(result.width)}x${String(result.height)} px, ${String(result.bytes)} bytes`,
     );
     write(`removed chunks: ${result.removed.length === 0 ? 'none' : result.removed.join(', ')}`);
-    write(`screenshot: OK workflows/${slug}/screenshot.png written`);
+    write(
+      `screenshot: OK workflows/${slug}/${parsed.sub === undefined ? 'screenshot.png' : subWorkflowFiles(parsed.sub).screenshot} written`,
+    );
     return 0;
   } catch (error) {
     const reason = error instanceof PortfolioInputError ? error.message : 'unexpected error.';
