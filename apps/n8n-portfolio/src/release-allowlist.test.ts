@@ -101,7 +101,8 @@ describe('release allowlist with sub-workflow files', () => {
 
   it('rejects names outside the sub-workflow pattern', () => {
     for (const bad of [
-      'workflows/a-b/sub-X.json',
+      // Upper-case name must differ from BASE's sub-x.json beyond case, or Windows overwrites it.
+      'workflows/a-b/sub-Y.json',
       'workflows/a-b/sub-.png',
       'workflows/a-b/sub-x.png',
     ]) {
