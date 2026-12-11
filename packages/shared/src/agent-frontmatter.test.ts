@@ -29,12 +29,17 @@ describe('agent rules and issue templates', () => {
   const read = (file: string): string => readFileSync(join(AGENT_DIR, file), 'utf8');
 
   it.each(['backend', 'frontend', 'mobile', 'n8n', 'devops', 'test-engineer'])(
-    '%s requires a literal final report',
+    '%s has pre-push checklist and lean final report rule',
     (name) => {
       const text = read(`${name}.md`);
-      expect(text).toContain('git diff --stat origin/main...HEAD');
-      expect(text).toContain('git status --short');
+      expect(text).toContain('ReDoS');
       expect(text).toContain('path.join');
+      expect(text).toContain('Windows-CI');
+      expect(text).toContain('Abschlussbericht nennt PR-Link, Abweichungen vom Issue');
+      expect(text).toContain('Testdatei');
+      expect(text).toContain('Testname');
+      expect(text).toContain('gh pr diff');
+      expect(text).toContain('Stop-Hook');
     },
   );
 

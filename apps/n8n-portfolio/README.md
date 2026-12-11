@@ -58,7 +58,39 @@ workflows/<slug>/workflow.json   # nur per `pull`
 workflows/<slug>/meta.json       # Maschinendaten, wird nie veröffentlicht
 workflows/<slug>/README.md       # von Hand, Englisch
 workflows/<slug>/screenshot.png  # nur per `screenshot`-Befehl übernommen (Metadaten entfernt)
+workflows/<slug>/sub-<name>.json             # Unter-Workflow, nur per `pull --sub <name>` (optional, höchstens 2)
+workflows/<slug>/screenshot-sub-<name>.png   # Bild des Unter-Workflows, nur per `screenshot --sub <name>`
 ```
+
+## Unter-Workflows (ADR 0006)
+
+Ein Unter-Workflow ist kein eigenes Projekt, sondern gehört zum Slug seines Haupt-Workflows. Er hat
+keine Zeile in `showcase/README.md`, zählt nicht zur Höchstzahl 4 und steht nicht in
+`portfolio.json`. `<name>` hat das Slug-Format und höchstens 40 Zeichen.
+
+- `meta.json` bekommt das optionale Feld `subWorkflows: [{ name, requiredCredentials }]` (fehlt =
+  keine; höchstens 2, eindeutig, nach `name` sortiert).
+- `pull <workflowId> <slug> --sub <name>`: wie `pull`, schreibt aber `sub-<name>.json` und
+  aktualisiert nur den eigenen `subWorkflows`-Eintrag. Der Slug-Ordner und `meta.json` müssen
+  existieren (erst den Haupt-Workflow holen). Name, Ziel (kein Link) und Platz für den Eintrag
+  werden **vor** der ersten Anfrage geprüft. Die n8n-ID steht nie im Repo.
+- `screenshot <slug> <datei.png> --sub <name>`: schreibt `screenshot-sub-<name>.png`, nur wenn
+  `<name>` in `meta.subWorkflows` steht; sonst gleiche Prüfung wie beim Haupt-Bild.
+- Der Bereiniger leert `workflowId` in Execute-Workflow- und Tool-Workflow-Knoten
+  (`""` in Version 1, sonst `{ __rl: true, mode: "list", value: "", cachedResultName }`) und
+  entfernt `cachedResultUrl`; `cachedResultName` bleibt, damit `check` den Aufruf zuordnet.
+- Ablauf für Importierende (steht in der README des Prototyps, `check` prüft die Reihenfolge):
+  zuerst `sub-<name>.json` importieren, dann `workflow.json`, dann im aufrufenden Knoten den
+  Unter-Workflow aus der Liste wählen (die Zeile nennt den Knotennamen).
+- `allowedValues`: Pfad mit Präfix `sub-<name>.json:` gilt nur für diese Datei und nur, wenn
+  `<name>` in `meta.subWorkflows` steht; ohne Präfix gilt ein Pfad nur für `workflow.json`.
+- Fixture für den Ende-zu-Ende-Test: `fixtures/subworkflow` (`check` und `build`).
+- **Bilder prüfen (U11):** was **auf** einem Bild zu sehen ist, prüft kein Programm. Die Checkliste
+  aus #81 („Kontrollieren, jedes Bild ansehen“: keine Namen, E-Mail-Adressen, Firmennamen,
+  Zugangsdaten-Namen oder internen Projektnamen, lesbare Schrift, nur die Arbeitsfläche) gilt für
+  **jedes** `screenshot-sub-*.png`. Zusätzlich: die Auswahlliste des Execute-Knotens ist
+  geschlossen (sie zeigt sonst fremde Workflow-Namen); Marcs Schritt dazu steht in #123. Der
+  Security-Agent listet im Review den lesbaren Text jedes `screenshot-sub-*.png`.
 
 `check` meldet (maskiert, mit Datei und Zeile bzw. JSON-Pfad):
 
@@ -81,6 +113,26 @@ summary`, Attribute `src srcset href alt width height align media`); Kommentare 
   geprüft (ungültige PNG, falsche Prüfsumme, Daten nach `IEND`; nicht erlaubter Chunk;
   Pixel- oder Dateigrenzen), auch wenn jemand das Bild von Hand hineinkopiert hat. Was **auf**
   dem Bild zu sehen ist, prüft kein Programm.
+- `workflow-reference` (nie freigebbar): in **jeder** veröffentlichten JSON ein Knoten mit
+  `parameters.source` außer `database` (auch unbekannte Werte), ein Schlüssel `workflowJson`,
+  `workflowPath` oder `workflowUrl`, oder ein `workflowId` in `parameters`, das nicht leer bzw. die
+  leere Auswahl ist (auch Ausdrücke, `mode` `id`/`url`, jeder Knotentyp). Außerdem in **allen**
+  gelesenen Dateien (auch `meta.json`, `portfolio.json`, READMEs, Code und Notizen) ein Text
+  `/workflow/<id>` oder `/api/v1/(workflows|credentials|executions)/<id>` mit `<id>` aus
+  mindestens 8 Zeichen `[A-Za-z0-9]`, darunter eine Ziffer oder ein Großbuchstabe
+  (`/workflow/templates` bleibt erlaubt). Der Wert erscheint nur maskiert.
+- `missing-file` / `unexpected-file` gelten auch für `sub-<name>.json` und
+  `screenshot-sub-<name>.png` (je Eintrag in `meta.subWorkflows` beide Dateien, sonst keine).
+  `sub-*.json` durchläuft dieselben Regeln wie `workflow.json`, `screenshot-sub-*.png` dieselbe
+  PNG-Prüfung wie `screenshot.png`.
+- `inconsistent` (Unter-Workflows): jeder Aufruf nennt per `cachedResultName` den Namen eines
+  vorhandenen Unter-Workflows; jeder Unter-Workflow wird aufgerufen und hat genau einen
+  `n8n-nodes-base.executeWorkflowTrigger` und sonst keinen Auslöser (Typ endet auf `Trigger`,
+  Groß-/Kleinschreibung egal, oder `webhook`/`cron`/`interval`/`start`); die Prototyp-README bindet
+  jedes `screenshot-sub-<name>.png` als Bild ein, verlinkt jedes `sub-<name>.json` und nennt der
+  Reihe nach die Schritte „`sub-<name>.json` importieren“, „`workflow.json` importieren“ und
+  „im aufrufenden Knoten (Knotenname) auswählen (`select`/`choose`/`pick`)“; `Required credentials`
+  nennt die Vereinigung aus Haupt- und Unter-Workflow; die Wurzel-README nennt keine `sub-…`-Datei.
 - `inconsistent`: die Wurzel-README muss jeden Slug-Ordner und jedes `screenshot.png` verlinken
   und darf keinen anderen Slug nennen; jede Prototyp-README nennt jeden Eintrag aus
   `requiredCredentials` unter einer Überschrift `Required credentials`.
@@ -92,7 +144,8 @@ UNC-Pfade aussehen würden.
 ## Ausnahmen (`allowedValues`)
 
 In `meta.json` können einzelne Befunde freigegeben werden (Pfad, exakter Wert, Begründung).
-Der Pfad ist ein JSON-Pfad in `workflow.json` oder `README.md:<zeile>` für die README desselben
+Der Pfad ist ein JSON-Pfad in `workflow.json`, `sub-<name>.json:<JSON-Pfad>` für einen
+Unter-Workflow oder `README.md:<zeile>` für die README desselben
 Prototyps (nur diese Datei und diese Zeile; die ganze Zeile muss dem Wert entsprechen).
 Das geht nur für `email`, `unknown-host`, `local-path` und `ip-address`.
 Geheimnis-Muster (`secret-pattern`), hohe Entropie (`high-entropy`), private Adressen
@@ -121,7 +174,7 @@ Die Prüfung ist ein Netz, kein Beweis. Nur das Review erkennt:
 
 - `pnpm --filter @cc-setup/n8n-portfolio build`: führt `check` aus, kopiert genau die
   veröffentlichten Dateien (`README.md`, `LICENSE`, `CHANGELOG.md` und je Prototyp
-  `workflow.json`, `README.md`, `screenshot.png`) nach `dist/showcase/`, liest die Ausgabe von der
+  `workflow.json`, `README.md`, `screenshot.png` und die Dateien der Unter-Workflows) nach `dist/showcase/`, liest die Ausgabe von der
   Platte zurück und prüft sie noch einmal mit denselben Regeln. Bei jedem Befund bricht der Bau ab
   und die Ausgabe wird gelöscht. `meta.json` wird nie kopiert. Es wird nichts gerendert.
 - `pnpm --filter @cc-setup/n8n-portfolio demo`: dasselbe mit den synthetischen Daten aus

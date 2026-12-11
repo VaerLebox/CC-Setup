@@ -121,7 +121,10 @@ describe('runScreenshot', () => {
   });
 
   it('shows usage for a wrong number of arguments', () => {
-    expect(run([])).toEqual({ code: 2, lines: ['usage: screenshot <slug> <source.png>'] });
+    expect(run([])).toEqual({
+      code: 2,
+      lines: ['usage: screenshot <slug> <source.png> [--sub <name>]'],
+    });
     expect(run(['demo']).code).toBe(2);
   });
 

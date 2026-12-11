@@ -4,6 +4,7 @@ import { MAX_DOCUMENT_BYTES, checkJsonTexts } from './check.js';
 import { PortfolioInputError } from './guards.js';
 import { isValidSlug, parsePortfolioManifest, parseWorkflowMeta } from './parse.js';
 import { MAX_IMAGE_BYTES } from './png.js';
+import { subWorkflowFiles } from './paths.js';
 import { mask } from './scan.js';
 import { PUBLISHED_WORKFLOW_FILES, checkShowcaseFiles } from './showcase.js';
 import type { Finding, PortfolioManifest, WorkflowMeta } from './types.js';
@@ -193,12 +194,25 @@ function loadWorkflowFolder(
   metas: Map<string, WorkflowMeta>,
 ): void {
   const folder = `workflows/${slug}`;
-  unexpectedEntries(report, root, folder, [...PUBLISHED_WORKFLOW_FILES, 'meta.json']);
-  for (const name of PUBLISHED_WORKFLOW_FILES) {
+  // Zuerst `meta.json`: sie nennt die Unter-Workflows und damit die erwarteten Dateien (ADR 0006).
+  const metaFile = `${folder}/meta.json`;
+  const metaBytes = readFile(root, metaFile, report, { optional: true });
+  const metaJson = metaBytes === undefined ? undefined : parseJson(metaBytes, metaFile, report);
+  const meta =
+    metaJson === undefined
+      ? undefined
+      : parseWith(() => parseWorkflowMeta(metaJson, slug), metaFile, report);
+  const subFiles = (meta?.subWorkflows ?? []).flatMap((sub) => {
+    const names = subWorkflowFiles(sub.name);
+    return [names.workflow, names.screenshot];
+  });
+  const published = [...PUBLISHED_WORKFLOW_FILES, ...subFiles];
+  unexpectedEntries(report, root, folder, [...published, 'meta.json']);
+  for (const name of published) {
     const relative = `${folder}/${name}`;
     const bytes = readFile(root, relative, report, {
       optional: true,
-      maxBytes: name === 'screenshot.png' ? MAX_IMAGE_BYTES : MAX_DOCUMENT_BYTES,
+      maxBytes: name.endsWith('.png') ? MAX_IMAGE_BYTES : MAX_DOCUMENT_BYTES,
     });
     if (bytes !== undefined) {
       files.set(relative, bytes);
@@ -206,19 +220,9 @@ function loadWorkflowFolder(
       missingFile(report, relative);
     }
   }
-  const metaFile = `${folder}/meta.json`;
-  const metaBytes = readFile(root, metaFile, report, { optional: true });
-  if (metaBytes === undefined) {
-    if (!reportMentions(report, metaFile)) {
-      missingFile(report, metaFile);
-    }
-    return;
+  if (metaBytes === undefined && !reportMentions(report, metaFile)) {
+    missingFile(report, metaFile);
   }
-  const metaJson = parseJson(metaBytes, metaFile, report);
-  const meta =
-    metaJson === undefined
-      ? undefined
-      : parseWith(() => parseWorkflowMeta(metaJson, slug), metaFile, report);
   if (meta !== undefined) {
     addFindings(report, metaFile, checkJsonTexts(meta, allowedValuePaths(meta)));
     metas.set(slug, meta);

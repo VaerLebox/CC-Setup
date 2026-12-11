@@ -17,6 +17,7 @@ import {
   safePathKey,
 } from './sanitize.js';
 import { scrubGoogleIds } from './google-ids.js';
+import { checkWorkflowReferences } from './subworkflow.js';
 import { UUID_ONLY, mask, scanText, type Hit } from './scan.js';
 import type { Finding, FindingKind, WorkflowMeta } from './types.js';
 
@@ -40,6 +41,8 @@ export const ALLOWABLE_KINDS: ReadonlySet<FindingKind> = new Set([
 const MAX_EXCEPTION_LENGTH = 300;
 /** Ausnahmen für Zeilen der README des Prototyps (`README.md:<zeile>`); prüft `checkMarkdown`. */
 export const README_EXCEPTION_PATH = /^README\.md:([1-9]\d{0,5})$/;
+/** Ausnahmen für einen Unter-Workflow: `sub-<name>.json:<JSON-Pfad>` (ADR 0006). */
+const SUB_EXCEPTION_PATH = /^(sub-[a-z0-9]+(?:-[a-z0-9]+)*\.json):(.+)$/;
 const WEBHOOK_PATH = /^nodes\[\d+\]\.parameters\.path$/;
 
 interface TextEntry {
@@ -197,21 +200,41 @@ function exceptionId(path: string, value: string): string {
   return `${path}\u0000${value}`;
 }
 
-/** Prüft jede Ausnahme: Pfad und Wert müssen existieren, und es darf kein Geheimnis sein. */
+/** Zu welcher Datei gehört eine Ausnahme, und welcher JSON-Pfad gilt darin? (U7) */
+function exceptionScope(path: string): { file: string; jsonPath: string } {
+  const sub = SUB_EXCEPTION_PATH.exec(path);
+  return sub === null
+    ? { file: 'workflow.json', jsonPath: path }
+    : { file: sub[1] ?? '', jsonPath: sub[2] ?? '' };
+}
+
+/**
+ * Prüft jede Ausnahme dieser Datei: Pfad und Wert müssen existieren, und es darf kein Geheimnis
+ * sein. Ausnahmen für andere Dateien prüft deren Aufruf; ein Unter-Workflow ohne Eintrag in
+ * `meta.subWorkflows` ist beim Haupt-Workflow ein Befund.
+ */
 function checkExceptions(
   meta: WorkflowMeta,
+  file: string,
   texts: ReadonlyMap<string, string>,
   hitsByPath: ReadonlyMap<string, Hit[]>,
 ): Finding[] {
   const out: Finding[] = [];
+  const subFiles = new Set((meta.subWorkflows ?? []).map((sub) => `sub-${sub.name}.json`));
   meta.allowedValues.forEach((entry, index) => {
     if (README_EXCEPTION_PATH.test(entry.path)) {
       return;
     }
+    const scope = exceptionScope(entry.path);
+    const unknownSub = file === 'workflow.json' && scope.file !== file && !subFiles.has(scope.file);
+    if (scope.file !== file && !unknownSub) {
+      return;
+    }
     const path = `allowedValues[${String(index)}]`;
     if (
-      texts.get(entry.path) !== entry.value ||
-      !isValidException(entry.value, hitsByPath.get(entry.path) ?? [])
+      unknownSub ||
+      texts.get(scope.jsonPath) !== entry.value ||
+      !isValidException(entry.value, hitsByPath.get(scope.jsonPath) ?? [])
     ) {
       out.push(finding('invalid-exception', path, entry.value));
     }
@@ -222,11 +245,16 @@ function checkExceptions(
 /**
  * Prüft einen bereinigten Workflow fail-closed (ADR 0004, Abschnitt 5). Reine Funktion.
  *
+ * `file` ist `workflow.json` oder `sub-<name>.json`; Ausnahmen gelten nur für ihre eigene Datei.
  * Liefert maskierte Befunde mit JSON-Pfad. Ausnahmen aus `meta.allowedValues` gelten nur für
  * ungefährliche Arten, mit exaktem Pfad und exaktem Wert; veraltete oder unzulässige
  * Ausnahmen sind selbst ein Befund.
  */
-export function checkWorkflow(workflow: unknown, meta: WorkflowMeta): Finding[] {
+export function checkWorkflow(
+  workflow: unknown,
+  meta: WorkflowMeta,
+  file = 'workflow.json',
+): Finding[] {
   if (exceedsDepth(workflow, MAX_DEPTH)) {
     return [finding('unknown-field', '', 'too deeply nested')];
   }
@@ -236,9 +264,18 @@ export function checkWorkflow(workflow: unknown, meta: WorkflowMeta): Finding[] 
     return [finding('too-large', '', 'document')];
   }
   const { entries, forbidden } = collectTexts(workflow);
-  const findings = [...checkStructure(workflow), ...forbidden, ...checkGoogleIds(workflow)];
+  const findings = [
+    ...checkStructure(workflow),
+    ...forbidden,
+    ...checkGoogleIds(workflow),
+    ...checkWorkflowReferences(workflow),
+  ];
 
-  const allowed = new Set(meta.allowedValues.map((item) => exceptionId(item.path, item.value)));
+  const allowed = new Set(
+    meta.allowedValues
+      .filter((item) => exceptionScope(item.path).file === file)
+      .map((item) => exceptionId(exceptionScope(item.path).jsonPath, item.value)),
+  );
   const texts = new Map<string, string>();
   const hitsByPath = new Map<string, Hit[]>();
   for (const entry of entries) {
@@ -258,7 +295,7 @@ export function checkWorkflow(workflow: unknown, meta: WorkflowMeta): Finding[] 
       findings.push(finding('high-entropy', entry.path, entry.text));
     }
   }
-  findings.push(...checkExceptions(meta, texts, hitsByPath));
+  findings.push(...checkExceptions(meta, file, texts, hitsByPath));
   return findings.slice(0, MAX_FINDINGS);
 }
 
@@ -270,6 +307,7 @@ export const COMPANION_KINDS: ReadonlySet<FindingKind> = new Set([
   'private-url',
   'local-path',
   'ip-address',
+  'workflow-reference',
 ]);
 
 function companionFindings(path: string, text: string): Finding[] {
@@ -290,9 +328,12 @@ export function checkJsonTexts(
   if (exceedsDepth(root, MAX_DEPTH)) {
     return [finding('unknown-field', '', 'too deeply nested')];
   }
-  const findings = collectTexts(root)
-    .entries.filter((entry) => !ignorePaths.has(entry.path))
-    .flatMap((entry) => companionFindings(entry.path, entry.text));
+  // Ausgenommene Pfade (freigegebene Werte) werden nur auf `workflow-reference` geprüft: nie freigebbar.
+  const findings = collectTexts(root).entries.flatMap((entry) =>
+    companionFindings(entry.path, entry.text).filter(
+      (item) => !ignorePaths.has(entry.path) || item.kind === 'workflow-reference',
+    ),
+  );
   return findings.slice(0, MAX_FINDINGS);
 }
 
