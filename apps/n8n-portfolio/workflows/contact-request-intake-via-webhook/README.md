@@ -1,6 +1,6 @@
-# Contact request intake via webhook
+# Contact request intake via signed webhook
 
-A webhook accepts contact requests as JSON, validates them, quietly sorts out spam and duplicates, and always answers with a fixed status code and a fixed text.
+A webhook accepts contact requests as JSON, verifies an HMAC signature, answers at once with a fixed status code, and only then sorts out spam and duplicates and lets Claude triage the message.
 
 <p align="center">
   <img src="screenshot.png" width="900" alt="The contact request intake workflow in the n8n canvas">
@@ -8,48 +8,65 @@ A webhook accepts contact requests as JSON, validates them, quietly sorts out sp
 
 ## Problem
 
-A public form endpoint receives broken input, bots and repeated submissions. Without checks, bad data travels into the next system, and error messages can reveal internals or echo the input back.
+A public endpoint receives forged and replayed calls, broken input, bots and messages that try to steer an AI. Without checks, bad data travels into the next system, error messages can reveal internals, and personal data piles up.
 
 ## Technique shown
 
-The workflow shows the pieces that make a webhook safe to build on: header authentication, strict input validation, a honeypot field, a bounded duplicate check, a **Respond to Webhook** node with fixed answers, and an error branch.
-
-- **Validation:** the body must be a JSON object with exactly the fields `name` (up to 100 characters), `email` (up to 254 characters, simple pattern without nested repetition) and `message` (up to 5000 characters). The optional field `website` is the hidden honeypot. Wrong types, empty or whitespace-only values and unknown or too many fields give `400`.
-- **Spam and duplicates:** a filled honeypot or an address that was already seen (case-insensitive) gets exactly the same answer as a new request, so a bot learns nothing. The duplicate check remembers at most 1000 addresses and uses no `require`.
-- **Fixed answers:** `202` with `{"status":"accepted"}`, `400` with `{"status":"error","message":"Invalid request."}` and `500` with `{"status":"error","message":"Internal error."}`. They never contain parts of the input, an n8n error text or a stack trace.
-- **Input is only data:** values are never placed into code strings, expressions, HTML or shell commands. Text such as `{{ $env }}`, `${...}` or `=cmd|` stays plain text.
-- **Error branch:** an unexpected error in a code node leads to the fixed `500` answer instead of the default n8n error message.
+- **Signature:** every call carries `X-Signature: t=UNIX_SECONDS,v1=HEX`. The value is the HMAC-SHA256 (hex) of `UNIX_SECONDS.RAW_BODY`, computed from the unchanged request bytes (webhook option **Raw Body**). The secret lives only in a Crypto credential.
+- **Replay window:** a timestamp more than 300 seconds away from the server time is rejected.
+- **Constant-time compare:** a Code node XORs all 64 characters and never exits early. No `require` is used anywhere.
+- **One 401:** a missing or malformed header (length and format are checked first), a wrong signature and a timestamp outside the window all give the same `401` with a fixed body.
+- **Reply first, process later:** after the signature and the form checks the sender gets `202` at once. Spam, duplicates and Claude come afterwards and can never change the answer. Honeypot, duplicate and new requests all get the same `202`.
+- **Claude triage:** only the message text goes to Claude, wrapped as untrusted data, without tools. The result must be exactly `topic` (`sales`, `support`, `billing`, `partnership`, `other`) and `urgency` (`low`, `normal`, `high`). A separate step checks this again and falls back to `other` / `normal` on anything else, including errors and timeouts.
+- **Duplicates without addresses:** only an HMAC-SHA256 of the normalized address (`trim`, Unicode NFC, lower case) is kept in the workflow data, at most 1000 entries. It uses a second Crypto credential, so the signature secret is never reused.
+- **Fixed answers:** `202` `{"status":"accepted"}`, `400` `{"status":"error","message":"Invalid request."}`, `401` `{"status":"error","message":"Unauthorized."}` and `500` `{"status":"error","message":"Internal error."}`. They never contain parts of the input or an n8n error text.
 
 ## How it works
 
-1. **Contact request webhook** takes a `POST` request with Header Auth and answers through a Respond to Webhook node.
-2. **Validate request** checks type, length, allowed fields and the e-mail pattern.
-3. **Is valid?** sends invalid requests to **Respond invalid request** (`400`).
-4. **Honeypot filled?** sends spam straight to **Respond accepted** (`202`).
-5. **Check duplicate** compares the lower-cased address with the stored list (at most 1000 entries, oldest dropped first).
-6. **Is duplicate?** ends in **Ignore duplicate** or **Hand off request**; both then answer with **Respond accepted**.
-7. Errors in the code nodes lead to **Respond internal error** (`500`).
+1. **Contact request webhook** takes a `POST` request with the raw body and answers through Respond to Webhook nodes.
+2. **Check signature header** checks length, format and the 300 second window, without reading the body. **Header valid?** sends failures to **Respond unauthorized**.
+3. **Raw body to text** and **Compute HMAC** build the expected signature. **Compare signature** compares in constant time, **Signature valid?** decides.
+4. **Validate request** checks type, length, allowed fields (`name` up to 100, `email` up to 254, `message` up to 5000, optional hidden field `website`) and a simple e-mail pattern. **Is valid?** answers `400` or `202`.
+5. **Honeypot filled?** ends in **Discard spam**. Otherwise **Hash email**, **Check duplicate** and **Is duplicate?** continue.
+6. **Triage with Claude** returns topic and urgency, **Validate triage** enforces the fixed lists, **Hand off request** is an empty placeholder for your own step.
+7. Errors before the reply lead to **Respond internal error** (`500`). Errors after the reply only end the run.
 
-**Hand off request** is an empty placeholder. Replace it with your own step, for example a mail or a CRM entry.
+## Signature example (test values only)
+
+Secret: `test-secret-do-not-use`. Body, byte for byte:
+
+```
+{"name":"Ada Example","email":"ada@example.com","message":"Hello"}
+```
+
+Timestamp `1700000000` gives the signed text `1700000000.{"name":"Ada Example",...}` and this header:
+
+```
+X-Signature: t=1700000000,v1=c5d5657bc7958b2e1ab4cfc7896934c46bd33fe834eb34e5413b84e9981ea7a5
+```
+
+Use a current timestamp for a real test, because old ones are rejected. In a shell: `printf '%s' "$t.$body" | openssl dgst -sha256 -hmac "$secret"`. Send the body exactly as signed (for example `curl --data-binary`).
 
 ## Setup
 
 1. Import `workflow.json` into n8n.
-2. Create a Header Auth credential with your own secret header value and select it in the webhook node.
-3. Test with test data only, for example with the test URL of the webhook and a body such as `{"name": "Ada Example", "email": "ada@example.com", "message": "Hello"}`.
+2. Create two **Crypto** credentials with your own random secrets of at least 32 bytes each: one as HMAC secret for the signature check (**Compute HMAC**), a different one for **Hash email**. Select your Anthropic credential on **Claude model**.
+3. Test with test data only, through the test URL of the webhook.
 
 ## Before you activate it
 
 The workflow is **inactive** when you import it. Before you activate it:
 
-- **Set your own credential.** Header Auth is selected but no secret ships with the file.
-- **Put throttling in front of it.** n8n has no built-in rate limit, and it accepts request bodies up to the configured payload size limit. Use a reverse proxy or gateway that limits request rate and body size.
-- **Limit how long execution data is kept.** Executions store the submitted names, addresses and messages. Reduce what is saved and how long, in the n8n execution settings.
-- The duplicate list is kept in the workflow data and contains e-mail addresses. Treat it as personal data.
+- **Set your own credentials.** No secret ships with the file. Never reuse the example secret.
+- **Put throttling or an IP allowlist in front of it.** n8n has no built-in rate limit and accepts bodies up to the configured payload size limit.
+- **Limit how long execution data is kept.** Executions contain the plain request, including name, address and message. Set `saveDataSuccessExecution` to `none` in the workflow settings (the export does not carry it) and set `EXECUTIONS_DATA_MAX_AGE` / pruning. Also set a workflow timeout, for example 60 seconds, so a stuck Claude call ends.
+- **Do not test in public.** When the test webhook is not listening, n8n answers `404` with an error text that can contain internals.
+- The duplicate list holds only keyed hashes, but changing the second secret empties it in practice.
 
 ## Required credentials
 
-- `httpHeaderAuth`
+- `anthropicApi`
+- `crypto`
 
 ## Import
 
