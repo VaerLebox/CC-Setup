@@ -575,7 +575,7 @@
         336
       ],
       "parameters": {
-        "jsCode": "const drafts = $input.all().map((i) => i.json);\nif (drafts.length === 0) return [];\nconst lines = drafts.map((d) => d.invoiceNumber + ' (' + d.company + '): ' + d.draftSubject);\nreturn [{ json: { draftCount: drafts.length, overview: lines.join('<br>'), drafts } }];"
+        "jsCode": "const drafts = $input.all().map((i) => i.json);\nif (drafts.length === 0) return [];\nconst esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\nconst lines = drafts.map((d) => esc(d.invoiceNumber) + ' (' + esc(d.company) + '): ' + esc(d.draftSubject));\nreturn [{ json: { draftCount: drafts.length, overview: lines.join('<br>'), drafts } }];"
       },
       "notes": "Bundles all drafts into one approval request. No drafts: nothing to approve, the run ends here for this branch."
     },
