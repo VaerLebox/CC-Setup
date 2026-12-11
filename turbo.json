@@ -17,6 +17,23 @@
     "test:coverage": {
       "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
+    },
+    "@cc-setup/shared#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.claude/agents/**",
+        "$TURBO_ROOT$/.github/ISSUE_TEMPLATE/**"
+      ]
+    },
+    "@cc-setup/shared#test:coverage": {
+      "dependsOn": ["^build"],
+      "outputs": ["coverage/**"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.claude/agents/**",
+        "$TURBO_ROOT$/.github/ISSUE_TEMPLATE/**"
+      ]
     }
   }
 }
