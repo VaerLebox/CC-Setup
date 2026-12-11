@@ -15,7 +15,8 @@ beforeEach(async () => {
   await mkdir(dir, { recursive: true });
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  // Windows (antivirus/indexer) can briefly lock files, so retry the cleanup.
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('readAgents', () => {
@@ -52,11 +53,14 @@ describe('readAgents', () => {
     expect((await readAgents(root)).agents.map((a) => a.name)).toEqual(['ok']);
   });
 
-  it('(T-7) reads at most 50 agent files', async () => {
-    for (let i = 0; i < MAX_AGENT_FILES + 5; i++) {
-      const name = `a${String(i).padStart(2, '0')}`;
-      await writeFile(path.join(dir, `${name}.md`), agentFile(name));
-    }
+  // 55 files: slow on Windows CI (file creation ~100 ms each worst case), hence the longer timeout.
+  it('(T-7) reads at most 50 agent files', { timeout: 30_000 }, async () => {
+    await Promise.all(
+      Array.from({ length: MAX_AGENT_FILES + 5 }, (_, i) => {
+        const name = `a${String(i).padStart(2, '0')}`;
+        return writeFile(path.join(dir, `${name}.md`), agentFile(name));
+      }),
+    );
     expect((await readAgents(root)).agents).toHaveLength(MAX_AGENT_FILES);
   });
 
