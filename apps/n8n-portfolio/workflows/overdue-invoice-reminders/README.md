@@ -2,6 +2,10 @@
 
 A weekly run checks a list of invoices, assigns each open one to a dunning level and writes a text draft per level plus a summary.
 
+<p align="center">
+  <img src="screenshot.png" width="900" alt="The dunning workflow in the n8n canvas">
+</p>
+
 ## Problem
 
 Chasing late payments is easy to forget and easy to get wrong: the wrong tone, a reminder for an invoice that was already paid, or a dunning letter that goes out one day too early.

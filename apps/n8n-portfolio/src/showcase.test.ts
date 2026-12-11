@@ -434,6 +434,11 @@ describe('build', () => {
       'workflows/invoice-extraction-from-emails/README.md',
       'workflows/invoice-extraction-from-emails/screenshot.png',
       'workflows/invoice-extraction-from-emails/workflow.json',
+      'workflows/overdue-invoice-reminders/README.md',
+      'workflows/overdue-invoice-reminders/screenshot-sub-dunning-level.png',
+      'workflows/overdue-invoice-reminders/screenshot.png',
+      'workflows/overdue-invoice-reminders/sub-dunning-level.json',
+      'workflows/overdue-invoice-reminders/workflow.json',
     ]);
   });
 
