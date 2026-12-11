@@ -780,6 +780,40 @@ test_verify_rejects_bad_version() {
   teardown
 }
 
+# Sub-Workflow-Dateien (ADR 0006, U9): die neue Regel lässt sie zu, die alte Regel bricht sicher ab.
+sub_files() {
+  good_files
+  echo '{}' >"$WORK/workflows/a-b/sub-x.json"
+  echo png >"$WORK/workflows/a-b/screenshot-sub-x.png"
+  g "$WORK" add --all
+}
+
+test_verify_accepts_sub_workflow_files() {
+  setup; publish_setup; sub_files; bot_commit "release: v1.0.0"; make_bundle
+  run_verify 1.0.0
+  check "verify: sub-x.json und screenshot-sub-x.png werden akzeptiert" exit_is 0
+  teardown
+}
+
+test_verify_old_rule_aborts_on_sub_workflow() {
+  local old_rule main_before
+  setup; publish_setup; sub_files; bot_commit "release: v1.0.0"; make_bundle
+  old_rule='path_pattern='"'"'^(README\.md|LICENSE|CHANGELOG\.md|workflows/[a-z0-9-]+/(workflow\.json|README\.md|screenshot\.png))$'"'"
+  while IFS= read -r line; do
+    case "$line" in path_pattern=*) printf '%s\n' "$old_rule" ;; *) printf '%s\n' "$line" ;; esac
+  done <"$VERIFY" >"$VERIFY.old"
+  mv "$VERIFY.old" "$VERIFY"
+  grep -qF "$old_rule" "$VERIFY" || { echo "FEHLER: alte Regel nicht eingesetzt" >&2; exit 1; }
+  main_before=$("$REAL_GIT" -C "$REMOTE" rev-parse main)
+  run_verify 1.0.0
+  check "verify: alte Regel bricht bei Sub-Workflow-Dateien ab" exit_is 1
+  check "verify: alte Regel nennt den Pfad" contains "path not in the showcase file set: workflows/a-b/"
+  check "verify: alte Regel setzt keinen Tag" test ! -d "$TMP/job/verify.git/refs/tags/v1.0.0"
+  check "verify: alte Regel ändert das Ziel-Repo nicht" test "$("$REAL_GIT" -C "$REMOTE" rev-parse main)" = "$main_before"
+  check "verify: alte Regel legt keinen Tag im Ziel-Repo an" test -z "$("$REAL_GIT" -C "$REMOTE" tag --list)"
+  teardown
+}
+
 # --- cleanup-worktrees.sh ---
 
 CLEANUP="cleanup-worktrees.sh"
