@@ -53,7 +53,7 @@ CI. Die Schritte 3, 6 (mit `security`), 7 und 8 gelten immer, wenn sie zutreffen
 8. **CI beobachten**: `gh pr checks <nr> --watch`. Bei Fehlschlag die Logs lesen
    (`gh run view --log-failed`) und den zuständigen Agenten mit dem Fehler beauftragen.
    Ein einziges `gh run rerun --failed` ist nur erlaubt, wenn der fehlschlagende Test zu einem
-   dokumentierten Flaky-Test-Issue passt zu einem offenen Flaky-Test-Issue; alles andere geht an einen Agenten.
+   offenen Flaky-Test-Issue passt; alles andere geht an einen Agenten.
    Tests werden nie deaktiviert.
    Nach drei erfolglosen Runden: anhalten und Marc in einfachen Worten berichten.
 9. **Effizienz**: nach jedem abgeschlossenen Epic/Feature (nicht nach jedem PR) `efficiency` beauftragen;
