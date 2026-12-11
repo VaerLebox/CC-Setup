@@ -272,6 +272,17 @@ describe('sanitizeDisplayText (T-2)', () => {
     expect(sanitizeDisplayText('\u200B\u202E \u2028', 300)).toBe('');
     expect(parseGhIssues([issue({ title: '\u200B\u200D' })], REPO)).toEqual([]);
   });
+  it('removes private use characters and lone surrogates', () => {
+    expect(sanitizeDisplayText('a\uE000b\u{F0000}c\uD800d\uDC00e', 300)).toBe('abcde');
+    expect(sanitizeDisplayText('😀', 300)).toBe('😀');
+  });
+  it('removes Hangul fillers and braille blank', () => {
+    expect(sanitizeDisplayText('a\u115F\u3164\uFFA0\u2800b', 300)).toBe('ab');
+  });
+  it('drops titles that are visually empty after cleanup', () => {
+    expect(sanitizeDisplayText('\u3164\u2800\uE000', 300)).toBe('');
+    expect(parseGhIssues([issue({ title: '\u3164\u2800' })], REPO)).toEqual([]);
+  });
   it('keeps ordinary text, umlauts and emoji', () => {
     expect(sanitizeDisplayText('Größe 😀 – ok', 300)).toBe('Größe 😀 – ok');
   });

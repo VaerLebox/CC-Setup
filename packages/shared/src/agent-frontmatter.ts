@@ -22,6 +22,8 @@ const MODEL = /^[a-z0-9.-]{1,40}$/;
 // YAML-Blockskalare (`>`, `|` mit Modifikatoren) werden nicht unterstützt; die Datei gilt dann als ungültig.
 const BLOCK_SCALAR = /^[>|][+-]?[0-9]*$/;
 const TOP_LEVEL_KEY = /^([A-Za-z][A-Za-z0-9_-]*):(.*)$/;
+// Schreibweisen, die ein YAML-Parser als bekannten Schlüssel läse (`name : x`, `"name": x`).
+const LOOSE_KNOWN_KEY = /^(["']?)(?:name|description|model|color)\1[ \t]*:/;
 
 function unquote(raw: string): string {
   const value = raw.trim();
@@ -46,6 +48,9 @@ function readTopLevelFields(markdown: string): Map<string, string> | null {
     }
     const match = TOP_LEVEL_KEY.exec(line);
     if (match?.[1] === undefined) {
+      if (LOOSE_KNOWN_KEY.test(line)) {
+        return null;
+      }
       continue;
     }
     const raw = (match[2] ?? '').trim();

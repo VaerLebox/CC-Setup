@@ -126,6 +126,19 @@ describe('parseAgentFrontmatter', () => {
     expect(agent).toEqual({ name: 'a', description: 'd' });
   });
 
+  it.each(['name : evil', 'name\t: evil', '"name": evil', "'name': evil", '"description" : evil'])(
+    'rejects key variant %s',
+    (variant) => {
+      expect(parseAgentFrontmatter(doc(`name: backend\ndescription: d\n${variant}`))).toBeNull();
+    },
+  );
+
+  it('rejects the duplicate-name example from the issue', () => {
+    expect(
+      parseAgentFrontmatter('---\nname: backend\ndescription: d\nname : evil\n---'),
+    ).toBeNull();
+  });
+
   it('supports quotes and CRLF', () => {
     expect(parseAgentFrontmatter('---\r\nname: "a"\r\ndescription: \'hi\'\r\n---\r\n')).toEqual({
       name: 'a',
