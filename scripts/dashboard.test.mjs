@@ -23,9 +23,11 @@ import {
   EXIT_NOT_RUNNING,
   EXIT_RUNNING,
   main,
+  parseListenerPid,
   parsePort,
   probeDashboard,
   readSnapshotVersion,
+  stopDashboard,
 } from './dashboard.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -206,6 +208,57 @@ describe('main', () => {
   });
 });
 
+describe('--stop', () => {
+  const ssLine = 'LISTEN 0 511 127.0.0.1:4317 0.0.0.0:* users:(("MainThread",pid=4242,fd=21))';
+
+  it('liest die PID aus der ss-Ausgabe', () => {
+    assert.equal(parseListenerPid(ssLine), 4242);
+    assert.equal(parseListenerPid(''), null);
+  });
+
+  /** Probe, die nach dem Beenden "down" meldet. */
+  function stopHarness({ states, pid = 4242, ours = true }) {
+    const killed = [];
+    const { out, deps } = harness({
+      probe: () => Promise.resolve(states.length > 1 ? states.shift() : states[0]),
+      findPid: () => pid,
+      isOurs: () => ours,
+      kill: (p) => killed.push(p),
+      sleep: () => Promise.resolve(),
+    });
+    return { out, deps, killed };
+  }
+
+  it('beendet den eigenen Dienst und wartet, bis der Port frei ist', async () => {
+    const { out, deps, killed } = stopHarness({ states: ['ours', 'ours', 'down'] });
+    assert.equal(await main(['--stop'], deps), EXIT_RUNNING);
+    assert.deepEqual(killed, [4242]);
+    assert.match(out.log.join(), /beendet/);
+  });
+
+  it('meldet Exit-Code 2, wenn nichts läuft, und beendet nichts', async () => {
+    const { out, deps, killed } = stopHarness({ states: ['down'] });
+    assert.equal(await main(['--stop'], deps), EXIT_NOT_RUNNING);
+    assert.deepEqual(killed, []);
+    assert.match(out.log.join(), /läuft nicht/);
+  });
+
+  it('beendet kein fremdes Programm auf dem Port', async () => {
+    for (const states of [['foreign'], ['ours']]) {
+      const { out, deps, killed } = stopHarness({ states, ours: false });
+      assert.equal(await main(['--stop'], deps), EXIT_ERROR);
+      assert.deepEqual(killed, []);
+      assert.match(out.fail.join(), /nichts beendet/);
+    }
+  });
+
+  it('meldet einen Fehler, wenn der Dienst nicht reagiert', async () => {
+    const { out, deps } = stopHarness({ states: ['ours'] });
+    assert.equal(await stopDashboard(repoRoot, 4317, 1, deps), EXIT_ERROR);
+    assert.match(out.fail.join(), /reagiert nicht/);
+  });
+});
+
 describe('scripts/agent-dashboard.cmd', () => {
   const cmd = read('scripts', 'agent-dashboard.cmd');
 
@@ -260,6 +313,70 @@ describe('scripts/agent-dashboard.cmd', () => {
 
   it('nutzt CRLF-Zeilenenden über .gitattributes', () => {
     assert.match(read('.gitattributes'), /^\*\.cmd text eol=crlf$/m);
+  });
+
+  it('S6: quotet den wslpath-Aufruf so, dass & und ) im Pfad nicht stören', () => {
+    assert.match(cmd, /`\^""%WSL%" -d %DISTRO% -e wslpath -u "%~dp0\."\^"`/);
+  });
+
+  it('S7: prüft den Distributionsnamen ohne Shell-Auswertung und ohne set DISTRO', () => {
+    assert.doesNotMatch(cmd, /set DISTRO\b/);
+    assert.match(cmd, /for \/f "delims=[^"]*" %%X in \("x%DISTRO%"\) do goto nowsl/);
+  });
+
+  it('versteckter Modus: kein VBScript, kein Dienst-Fenster, Fehler als Dialog mit Logdatei', () => {
+    assert.doesNotMatch(cmd, /wscript\.exe|cscript|\.vbs/i);
+    const hidden = cmd.slice(cmd.indexOf(':hidden'), cmd.indexOf(':open'));
+    assert.doesNotMatch(hidden, /\bpause\b|timeout/i);
+    assert.match(hidden, /start "" \/b "%WSL%"/);
+    assert.match(hidden, /DASHBOARD-SERVICE-ENDED/);
+    assert.match(hidden, /MessageBox/);
+    assert.match(cmd, /set "LOG=%LOGDIR%\\dashboard\.log"/);
+  });
+
+  it('--stop ruft nur dashboard-wsl.sh --stop auf', () => {
+    assert.match(cmd, /dashboard-wsl\.sh" --stop/);
+    assert.doesNotMatch(cmd, /taskkill|pkill|wsl(\.exe)?"? --shutdown/i);
+  });
+});
+
+describe('scripts/install-dashboard-shortcuts.ps1', () => {
+  const ps1 = read('scripts', 'install-dashboard-shortcuts.ps1');
+
+  it('leitet den Repo-Pfad aus dem eigenen Ort ab und enthält keinen persönlichen Pfad', () => {
+    assert.match(ps1, /\$PSScriptRoot/);
+    assert.doesNotMatch(ps1, /C:\\Users|\/home\/|\/mnt\/|schlu/i);
+  });
+
+  it('legt genau zwei eigene Verknüpfungen ohne Konsolenfenster an', () => {
+    assert.match(ps1, /--headless/);
+    assert.match(ps1, /New-DashboardShortcut 'Claude Agents' '--hidden'/);
+    assert.match(ps1, /New-DashboardShortcut 'Claude Agents beenden' '--hidden --stop'/);
+    assert.equal(ps1.match(/New-DashboardShortcut '/g)?.length, 2);
+  });
+
+  it('braucht weder Admin-Rechte noch Autostart, Firewall oder VBScript', () => {
+    const forbidden = [
+      /RunAs|-Verb/i,
+      /schtasks|\\Startup\b|CurrentVersion\\Run/i,
+      /netsh|firewall/i,
+    ];
+    for (const pattern of forbidden) assert.doesNotMatch(ps1, pattern);
+    assert.doesNotMatch(ps1, /wscript\.exe|cscript|\.vbs/i);
+  });
+
+  it('bricht ab, wenn die Datei nicht im WSL-Repo liegt', () => {
+    assert.match(ps1, /wsl\\\$\|wsl\\\.localhost/);
+    assert.match(ps1, /throw "Diese Datei muss im WSL-Repo liegen/);
+  });
+
+  it('Icon: gültige .ico-Datei mit mehreren Größen', () => {
+    const ico = readFileSync(path.join(repoRoot, 'scripts', 'assets', 'claude-agents.ico'));
+    assert.equal(ico.readUInt16LE(0), 0);
+    assert.equal(ico.readUInt16LE(2), 1);
+    assert.ok(ico.readUInt16LE(4) >= 3);
+    const offset = ico.readUInt32LE(6 + 12);
+    assert.deepEqual([...ico.subarray(offset, offset + 4)], [0x89, 0x50, 0x4e, 0x47]);
   });
 });
 
@@ -324,6 +441,18 @@ describe('scripts/dashboard-wsl.sh Verhalten', { skip: skipReason }, () => {
       const r = run({ HOME: home, PATH: bin }, ['--probe']);
       assert.equal(r.status, 0, r.stderr);
       assert.match(r.stdout, /NODE-STUB scripts\/dashboard\.mjs --probe/);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('markiert das Ende des Dienstes nur beim Dienst-Start, nicht bei --probe', () => {
+    const { home, bin } = setup({ nvmNode: true, nvmPnpm: true });
+    try {
+      const service = run({ HOME: home, PATH: bin });
+      assert.match(service.stdout, /DASHBOARD-SERVICE-ENDED \(Exit-Code 0\)/);
+      const probe = run({ HOME: home, PATH: bin }, ['--probe']);
+      assert.doesNotMatch(probe.stdout, /DASHBOARD-SERVICE-ENDED/);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

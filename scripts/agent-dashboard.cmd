@@ -1,6 +1,9 @@
 @echo off
 rem Startet das Agenten-Dashboard (Dienst in WSL) und oeffnet es in einem Edge-App-Fenster.
-rem Als VERKNUEPFUNG auf den Desktop legen (nicht kopieren), siehe apps/agent-dashboard/README.md.
+rem Aufrufe:  (ohne)    sichtbar mit Konsolenfenstern (Notfall-/Entwickler-Weg)
+rem           --hidden  ohne Konsolenfenster, Meldungen als Dialog + Logdatei (Desktop-Verknuepfung)
+rem           --stop    beendet den Dienst (nur zusammen mit --hidden als Desktop-Verknuepfung)
+rem Die Verknuepfungen legt scripts/install-dashboard-shortcuts.ps1 an, siehe apps/agent-dashboard/README.md.
 rem Der Repo-Pfad und die WSL-Distribution werden aus dem Ort dieser Datei abgeleitet (%~dp0).
 rem Der Port muss zu DEFAULT_PORT in apps/agent-dashboard/src/server/config.ts passen.
 rem Pfade immer als "%~dp0." quoten: ein Backslash direkt vor dem Anfuehrungszeichen wuerde es maskieren.
@@ -10,6 +13,17 @@ pushd "%SystemRoot%"
 set "PORT=4317"
 set "WSL=%SystemRoot%\System32\wsl.exe"
 set "TIMEOUT=%SystemRoot%\System32\timeout.exe"
+set "POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+
+set "HIDDEN="
+set "STOP="
+for %%A in (%*) do (
+  if /i "%%~A"=="--hidden" set "HIDDEN=1"
+  if /i "%%~A"=="--stop" set "STOP=1"
+)
+set "LOGDIR=%LOCALAPPDATA%\ClaudeAgents"
+set "LOG=%LOGDIR%\dashboard.log"
+if defined HIDDEN if not exist "%LOGDIR%" mkdir "%LOGDIR%"
 
 rem (Doppelte Anfuehrungszeichen um den ganzen Befehl in for /f: sonst entfernt cmd die inneren.)
 rem Distribution aus \\wsl$\<distro>\... oder \\wsl.localhost\<distro>\... lesen.
@@ -25,14 +39,18 @@ if /i "%HOST%"=="wsl.localhost" set "OK=1"
 if not defined OK goto nowsl
 if not defined DISTRO goto nowsl
 rem wsl.exe verarbeitet -d "name" in Anfuehrungszeichen nicht; deshalb ohne, aber nur mit sicheren Zeichen.
-set DISTRO | "%SystemRoot%\System32\findstr.exe" /r /x "DISTRO=[A-Za-z0-9._-]*" >nul || goto nowsl
+rem Pruefung ohne Shell-Auswertung: Die erlaubten Zeichen sind Trenner; bleibt ein Rest uebrig, ist der Name unsicher.
+rem Das vorangestellte x verhindert, dass ein Name mit ; (Kommentarzeichen) uebersprungen wird.
+for /f "delims=xabcdefghijklmnopqrstuvwyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" %%X in ("x%DISTRO%") do goto nowsl
 
 rem Windows-Netzwerkpfad dieser Datei in einen WSL-Pfad umwandeln.
 set "WSLDIR="
-for /f "usebackq delims=" %%P in (`""%WSL%" -d %DISTRO% -e wslpath -u "%~dp0.""`) do set "WSLDIR=%%P"
+for /f "usebackq delims=" %%P in (`^""%WSL%" -d %DISTRO% -e wslpath -u "%~dp0."^"`) do set "WSLDIR=%%P"
 if not defined WSLDIR goto nowsl
 
 if /i "%~1"=="--service" goto service
+if defined STOP goto stop
+if defined HIDDEN goto hidden
 
 rem Gehoert diese Datei zu einem CC-Setup-Repo? (Pruefung und Fehlermeldung macht dashboard.mjs.)
 "%WSL%" -d %DISTRO% -e bash "%WSLDIR%/dashboard-wsl.sh" --probe
@@ -61,12 +79,63 @@ if errorlevel 1 (
 )
 exit /b %ERRORLEVEL%
 
+:hidden
+rem Ohne Konsolenfenster: Ausgaben in die Logdatei, Fehler als Dialog. Zum Warten dient ping (die Warte-Hilfe von Windows braucht eine Konsole).
+rem Die Logdatei gehoert dem laufenden Dienst; die Pruefung schreibt deshalb zuerst in eine eigene Datei.
+"%WSL%" -d %DISTRO% -e bash "%WSLDIR%/dashboard-wsl.sh" --probe > "%LOGDIR%\probe.log" 2>&1
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="0" goto open
+if "%RC%"=="2" goto hstart
+copy /y "%LOGDIR%\probe.log" "%LOG%" >nul
+goto hfailed
+
+:hstart
+type nul > "%LOG%"
+rem Der Dienst laeuft ohne Fenster weiter; seine Ausgabe landet in der Logdatei. Endet er, steht dort DASHBOARD-SERVICE-ENDED.
+rem (start mit der .cmd selbst scheitert bei Pfaden mit & oder ); deshalb wird wsl.exe direkt gestartet.)
+start "" /b "%WSL%" -d %DISTRO% -e bash "%WSLDIR%/dashboard-wsl.sh" >> "%LOG%" 2>&1
+for /l %%I in (1,1,60) do (
+  "%SystemRoot%\System32\findstr.exe" /c:"DASHBOARD-SERVICE-ENDED" "%LOG%" >nul 2>&1 && goto hfailed
+  "%SystemRoot%\System32\ping.exe" -n 2 127.0.0.1 >nul
+  "%WSL%" -d %DISTRO% -e bash "%WSLDIR%/dashboard-wsl.sh" --probe >nul 2>&1 && goto open
+)
+echo Das Dashboard ist nach 2 Minuten nicht bereit. >> "%LOG%"
+goto hfailed
+
+:hfailed
+set "CCTITLE=Claude Agents"
+set "CCHEAD=Das Dashboard konnte nicht gestartet werden."
+goto dialog
+
+:stop
+set "LOG=%LOGDIR%\stop.log"
+"%WSL%" -d %DISTRO% -e bash "%WSLDIR%/dashboard-wsl.sh" --stop > "%LOG%" 2>&1
+set "RC=%ERRORLEVEL%"
+set "CCTITLE=Claude Agents beenden"
+set "CCHEAD=Das Beenden hat nicht geklappt."
+if "%RC%"=="0" set "CCHEAD=Claude Agents wurde beendet."
+if "%RC%"=="2" set "CCHEAD=Claude Agents lief gar nicht."
+goto dialog
+
+:dialog
+rem Zeigt Titel, Kopfzeile, die letzten Zeilen der Logdatei und deren Ort. Texte laufen ueber Umgebungsvariablen.
+"%POWERSHELL%" -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $t = (Get-Content -Tail 8 -Encoding UTF8 -LiteralPath $env:LOG -ErrorAction SilentlyContinue) -join [Environment]::NewLine; [void][System.Windows.Forms.MessageBox]::Show($env:CCHEAD + [Environment]::NewLine + [Environment]::NewLine + $t + [Environment]::NewLine + [Environment]::NewLine + 'Logdatei: ' + $env:LOG, $env:CCTITLE)"
+exit /b 1
+
 :open
 start "" msedge --app=http://127.0.0.1:%PORT%/
 exit /b 0
 
 :nowsl
-echo Der Pfad dieser Datei liegt nicht in WSL (erwartet: \\wsl$\^<Distribution^>\... oder \\wsl.localhost\^<Distribution^>\...).
+set "MSG=Der Pfad dieser Datei liegt nicht in WSL. Erwartet wird \\wsl$\^<Distribution^>\... oder \\wsl.localhost\^<Distribution^>\..."
+if defined HIDDEN (
+  echo %MSG% > "%LOG%"
+  echo Die Verknuepfungen bitte neu anlegen (install-dashboard-shortcuts.ps1^). >> "%LOG%"
+  set "CCTITLE=Claude Agents"
+  set "CCHEAD=Das Dashboard konnte nicht gestartet werden."
+  goto dialog
+)
+echo %MSG%
 echo Diese Datei muss im WSL-Repo liegen; auf dem Desktop nur eine Verknuepfung anlegen.
 
 :failed

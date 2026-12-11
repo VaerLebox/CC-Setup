@@ -1,10 +1,11 @@
 // Startlogik für das Agenten-Dashboard (`pnpm dashboard`, scripts/agent-dashboard.cmd).
 // Modi:  (ohne)  = prüfen, bauen, Dienst starten
 //        --probe = nur prüfen, ob der Dienst dieses Dashboards schon läuft
-// Exit-Codes von --probe: 0 = läuft, 2 = läuft nicht, 1 = Fehler (z. B. Port belegt).
+//        --stop  = den laufenden Dienst dieses Repos beenden
+// Exit-Codes von --probe und --stop: 0 = läuft bzw. beendet, 2 = läuft nicht, 1 = Fehler.
 // Es wird nie `pnpm install` ausgeführt und nichts außerhalb des Repos verändert.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -78,6 +79,67 @@ export function branchWarning(branch) {
   return `WARNUNG: Ausgecheckt ist ${shown}, nicht "main". Das Dashboard führt den Code dieser Arbeitskopie aus.`;
 }
 
+/** Liest die PID des Prozesses, der auf dem Port lauscht, aus der Ausgabe von `ss -ltnpH`. */
+export function parseListenerPid(ssOutput) {
+  const match = /pid=(\d+)/.exec(ssOutput);
+  return match ? Number(match[1]) : null;
+}
+
+function listenerPid(port) {
+  const result = spawnSync('ss', ['-ltnpH', `sport = :${String(port)}`], { encoding: 'utf8' });
+  return result.status === 0 ? parseListenerPid(result.stdout) : null;
+}
+
+/** Gehört der Prozess zu diesem Repo? Gleiche Startdatei und gleiches Arbeitsverzeichnis. */
+function isOurService(pid, appDir) {
+  try {
+    const args = readFileSync(`/proc/${String(pid)}/cmdline`, 'utf8').split('\0');
+    return (
+      args.includes('dist/server/main.js') && readlinkSync(`/proc/${String(pid)}/cwd`) === appDir
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Beendet den Dienst dieses Repos (nur wenn Port UND Prozess zu ihm passen).
+ * @returns {Promise<number>} Exit-Code
+ */
+export async function stopDashboard(repoRoot, port, version, deps = {}) {
+  const {
+    probe = probeDashboard,
+    findPid = listenerPid,
+    isOurs = isOurService,
+    kill = (pid) => process.kill(pid, 'SIGTERM'),
+    log = (m) => process.stdout.write(`${m}\n`),
+    fail = (m) => process.stderr.write(`${m}\n`),
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  } = deps;
+  const state = await probe(port, version);
+  if (state === 'down') {
+    log('Das Dashboard läuft nicht.');
+    return EXIT_NOT_RUNNING;
+  }
+  const pid = state === 'ours' ? findPid(port) : null;
+  if (pid === null || !isOurs(pid, path.join(repoRoot, 'apps', 'agent-dashboard'))) {
+    fail(
+      `Auf Port ${String(port)} lauscht kein Dashboard-Dienst dieses Repos. Es wird nichts beendet.`,
+    );
+    return EXIT_ERROR;
+  }
+  kill(pid);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if ((await probe(port, version)) === 'down') {
+      log('Das Dashboard wurde beendet.');
+      return EXIT_RUNNING;
+    }
+    await sleep(250);
+  }
+  fail('Das Dashboard reagiert nicht auf das Beenden.');
+  return EXIT_ERROR;
+}
+
 function currentBranch(repoRoot) {
   const result = spawnSync('git', ['-C', repoRoot, 'branch', '--show-current'], {
     encoding: 'utf8',
@@ -110,6 +172,7 @@ export async function main(argv, deps = {}) {
     runCommand = run,
   } = deps;
   const probeOnly = argv.includes('--probe');
+  const stopOnly = argv.includes('--stop');
 
   const problem = checkRepo(repoRoot) ?? checkDeps(repoRoot);
   if (problem) {
@@ -125,6 +188,8 @@ export async function main(argv, deps = {}) {
     fail(error.message);
     return EXIT_ERROR;
   }
+
+  if (stopOnly) return stopDashboard(repoRoot, port, version, { ...deps, probe });
 
   const state = await probe(port, version);
   if (state === 'foreign') {

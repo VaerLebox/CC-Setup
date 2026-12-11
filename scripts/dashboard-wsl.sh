@@ -27,4 +27,9 @@ if ! command -v pnpm >/dev/null 2>&1; then
 fi
 
 cd "$REPO_ROOT" || exit 1
-exec node scripts/dashboard.mjs "$@"
+# Kein exec: Beim Dienst-Start (ohne Argument) wird das Ende fuer die Logdatei markiert, damit
+# der versteckte Start (agent-dashboard.cmd --hidden) einen abgestuerzten Dienst sofort erkennt.
+node scripts/dashboard.mjs "$@"
+rc=$?
+if [ "$#" -eq 0 ]; then echo "DASHBOARD-SERVICE-ENDED (Exit-Code $rc)"; fi
+exit "$rc"
