@@ -30,7 +30,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Pure data checks, no network, no file access, no require. Reads only the header, never the body.\n// The reason is an internal code from a closed list; it never goes into the response.\nconst reject = (reason) => ({ json: { headerOk: false, reason } });\nconst headers = $input.item.json.headers;\nconst header = headers ? headers['x-signature'] : undefined;\nif (typeof header !== 'string' || header.length === 0) {\n  return reject('missing_header');\n}\nif (header.length > 100 || !/^t=\\d{10},v1=[0-9a-f]{64}$/.test(header)) {\n  return reject('bad_format');\n}\nconst t = header.slice(2, 12);\nconst sig = header.slice(16);\nif (Math.abs(Date.now() / 1000 - Number(t)) > 300) {\n  return reject('stale_timestamp');\n}\nreturn { json: { headerOk: true, t, sig } };"
+        "jsCode": "// Pure data checks, no network, no file access, no require. Reads only the header, never the body.\n// The reason is an internal code from a closed list; it never goes into the response.\nconst reject = (reason) => ({ json: { headerOk: false, reason } });\nconst headers = $input.item.json.headers;\nconst header = headers ? headers['x-signature'] : undefined;\nif (typeof header !== 'string' || header.length === 0) {\n  return reject('missing_header');\n}\nif (header.length > 100 || !/^t=\\d{10},v1=[0-9a-f]{64}$/.test(header)) {\n  return reject('bad_format');\n}\nconst t = header.slice(2, 12);\nconst sig = header.slice(16);\nif (Math.abs(Date.now() / 1000 - Number(t)) > 300) {\n  return reject('stale_timestamp');\n}\nreturn { json: { headerOk: true, t, sig }, binary: $input.item.binary };"
       },
       "onError": "continueErrorOutput"
     },
@@ -94,11 +94,8 @@
       ],
       "parameters": {
         "action": "hmac",
-        "binaryData": false,
         "value": "={{ $('Check signature header').first().json.t + '.' + $json.rawText }}",
-        "type": "SHA256",
-        "dataPropertyName": "hmac",
-        "encoding": "hex"
+        "dataPropertyName": "hmac"
       },
       "onError": "continueErrorOutput"
     },
@@ -282,11 +279,8 @@
       ],
       "parameters": {
         "action": "hmac",
-        "binaryData": false,
         "value": "={{ $json.email }}",
-        "type": "SHA256",
-        "dataPropertyName": "emailHmac",
-        "encoding": "hex"
+        "dataPropertyName": "emailHmac"
       }
     },
     {

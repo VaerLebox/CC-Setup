@@ -25,7 +25,7 @@ A public endpoint receives forged and replayed calls, broken input, bots and mes
 ## How it works
 
 1. **Contact request webhook** takes a `POST` request with the raw body and answers through Respond to Webhook nodes.
-2. **Check signature header** checks length, format and the 300 second window, without reading the body. **Header valid?** sends failures to **Respond unauthorized**.
+2. **Check signature header** checks length, format and the 300 second window, without reading the body, and passes the raw body on unchanged. **Header valid?** sends failures to **Respond unauthorized**.
 3. **Raw body to text** and **Compute HMAC** build the expected signature. **Compare signature** compares in constant time, **Signature valid?** decides. If any node of this stage fails, **Reject: signature stage error** sets the code `signature_error` and the sender gets the same `401`.
 4. **Validate request** checks type, length, allowed fields (`name` up to 100, `email` up to 254, `message` up to 5000, optional hidden field `website`) and a simple e-mail pattern. **Is valid?** answers `400` or `202`.
 5. **Honeypot filled?** ends in **Discard spam**. Otherwise **Hash email**, **Check duplicate** and **Is duplicate?** continue.
