@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DASHBOARD_SNAPSHOT_VERSION, type DashboardSnapshot } from '@cc-setup/shared';
+import type { DashboardSnapshot } from '@cc-setup/shared';
 import { parsePort } from './config.js';
+import { createSnapshotSource } from './snapshot-source.js';
 import { startDashboard, type RunningDashboard } from './server.js';
 
 // Oberflächen-Build (#11) liegt fest im Paket, nicht in einer Umgebungsvariable.
@@ -10,28 +11,17 @@ export const STATIC_DIR = path.resolve(
   '../../ui/dist',
 );
 
-// Platzhalter, bis die echte Datenquelle (#16) angebunden ist.
-export function placeholderSnapshot(): Promise<DashboardSnapshot> {
-  return Promise.resolve({
-    version: DASHBOARD_SNAPSHOT_VERSION,
-    generatedAt: new Date().toISOString(),
-    repo: 'unknown/unknown',
-    agents: [],
-    unassigned: [],
-    errors: [{ source: 'agents', message: 'Data source not connected yet' }],
-  });
-}
-
 /** Startet den Dienst aus der Umgebung; bei Fehlern Exit-Code 1 und keine Details. */
 export async function launch(
   env: Record<string, string | undefined>,
   log: (message: string) => void,
   error: (message: string) => void,
   staticDir: string = STATIC_DIR,
+  getSnapshot: () => Promise<DashboardSnapshot> = createSnapshotSource({ log: error }),
 ): Promise<{ exitCode: 0 | 1; dashboard?: RunningDashboard }> {
   try {
     const dashboard = await startDashboard({
-      getSnapshot: placeholderSnapshot,
+      getSnapshot,
       staticDir,
       port: parsePort(env['DASHBOARD_PORT']),
       log,
