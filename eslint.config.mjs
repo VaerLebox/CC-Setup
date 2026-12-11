@@ -33,6 +33,7 @@ export default tseslint.config(
         'error',
         { name: 'localStorage', message: 'Keine Speicherung im Browser (I-5).' },
         { name: 'sessionStorage', message: 'Keine Speicherung im Browser (I-5).' },
+        { name: 'indexedDB', message: 'Keine Speicherung im Browser (I-5).' },
       ],
       'no-restricted-properties': [
         'error',
@@ -40,6 +41,8 @@ export default tseslint.config(
         { object: 'document', property: 'cookie', message: 'Keine Cookies (I-5).' },
         { property: 'localStorage', message: 'Keine Speicherung im Browser (I-5).' },
         { property: 'sessionStorage', message: 'Keine Speicherung im Browser (I-5).' },
+        { property: 'indexedDB', message: 'Keine Speicherung im Browser (I-5).' },
+        { property: 'cookie', message: 'Keine Cookies (I-5).' },
       ],
       'no-restricted-syntax': [
         'error',
@@ -50,6 +53,14 @@ export default tseslint.config(
         {
           selector: 'Identifier[name=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]',
           message: 'HTML-Einschleusen ist verboten (T-1).',
+        },
+        {
+          selector: 'MemberExpression[property.value=/^(innerHTML|outerHTML|insertAdjacentHTML)$/]',
+          message: 'HTML-Einschleusen ist verboten (T-1).',
+        },
+        {
+          selector: "JSXAttribute[name.name='style']",
+          message: 'Kein style-Attribut (CSP); Farben nur über CSS-Klassen.',
         },
       ],
     },

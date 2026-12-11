@@ -2,6 +2,7 @@ import { DASHBOARD_SNAPSHOT_VERSION, type DashboardSnapshot } from '@cc-setup/sh
 
 export const SNAPSHOT_URL = '/api/snapshot';
 export const POLL_INTERVAL_MS = 30_000;
+export const REQUEST_TIMEOUT_MS = 10_000;
 
 const CHECK_STATES: readonly unknown[] = ['success', 'failure', 'pending', 'none'];
 
@@ -70,7 +71,11 @@ export const MESSAGE_INVALID =
 export async function fetchSnapshot(fetchImpl: typeof fetch = fetch): Promise<FetchResult> {
   let body: unknown;
   try {
-    const response = await fetchImpl(SNAPSHOT_URL, { method: 'GET', cache: 'no-store' });
+    const response = await fetchImpl(SNAPSHOT_URL, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
     if (!response.ok) return { ok: false, message: MESSAGE_UNREACHABLE };
     body = await response.json();
   } catch {
@@ -81,17 +86,31 @@ export async function fetchSnapshot(fetchImpl: typeof fetch = fetch): Promise<Fe
     : { ok: false, message: MESSAGE_INVALID };
 }
 
-/** Ruft sofort und danach alle `intervalMs` ab; gibt eine Funktion zum Stoppen zurück. */
+/**
+ * Ruft sofort und danach alle `intervalMs` ab; gibt eine Funktion zum Stoppen zurück.
+ * Solange eine Anfrage läuft, wird ein Takt übersprungen: So überlappen Anfragen nicht und
+ * eine veraltete Antwort kann keine neuere überschreiben.
+ */
 export function startPolling(
   load: () => Promise<FetchResult>,
   onResult: (result: FetchResult) => void,
   intervalMs: number = POLL_INTERVAL_MS,
 ): () => void {
   let stopped = false;
+  let inFlight = false;
   const tick = (): void => {
-    void load().then((result) => {
-      if (!stopped) onResult(result);
-    });
+    if (inFlight) return;
+    inFlight = true;
+    load()
+      .then((result) => {
+        if (!stopped) onResult(result);
+      })
+      .catch(() => {
+        if (!stopped) onResult({ ok: false, message: MESSAGE_UNREACHABLE });
+      })
+      .finally(() => {
+        inFlight = false;
+      });
   };
   tick();
   const timer = setInterval(tick, intervalMs);

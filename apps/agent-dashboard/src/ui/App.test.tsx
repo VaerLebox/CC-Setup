@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CheckBadge, Dashboard, StatusView, colorClass } from './App.js';
 import { item, snapshot } from './fixtures.test-helper.js';
 
-const agentOf = (overrides: { color?: string } = {}) => ({
+const agentOf = (overrides: { color?: string; name?: string } = {}) => ({
   agent: { name: 'frontend', description: 'Baut die Oberfläche', ...overrides },
   issues: [item(1, { title: 'Ein Issue' })],
   pullRequests: [
@@ -20,7 +20,7 @@ describe('agent cards', () => {
   const html = view(snapshot({ agents: [agentOf({ color: 'blue' })] }));
 
   it('shows name, role, counts, items with links and draft marker', () => {
-    expect(html).toContain('<h3 id="agent-frontend">frontend</h3>');
+    expect(html).toContain('<h3 id="agent-0">frontend</h3>');
     expect(html).toContain('Baut die Oberfläche');
     expect(html).toContain('Offen: 3 (Issues: 1, PRs: 2)');
     expect(html).toContain('href="https://github.com/marc/cc-setup/issues/1"');
@@ -228,7 +228,7 @@ describe('look-alike URLs and odd data', () => {
 
   it('labels each card by its heading for screen readers', () => {
     const html = view(snapshot({ agents: [agentOf()] }));
-    expect(html).toContain('aria-labelledby="agent-frontend"');
+    expect(html).toContain('aria-labelledby="agent-0"');
     expect(html).toContain('aria-labelledby="unassigned"');
     expect(html).toContain('<h1>');
   });
@@ -238,11 +238,24 @@ describe('look-alike URLs and odd data', () => {
     expect(html).toContain('<span aria-hidden="true">…</span> Prüfungen laufen');
   });
 
-  it('shows the source error alert and the loading state exclusively', () => {
+  it('shows the source error block as a polite status and the loading state exclusively', () => {
     expect(view(null)).not.toContain('role="alert"');
-    expect(view(snapshot({ errors: [{ source: 'agents', message: 'm' }] }))).toContain(
-      'Nicht alle Daten konnten geladen werden',
-    );
+    const html = view(snapshot({ errors: [{ source: 'agents', message: 'm' }] }));
+    expect(html).toContain('Nicht alle Daten konnten geladen werden');
+    expect(html).toContain('<div role="status"');
+    expect(html).not.toContain('role="alert"');
+  });
+
+  it('builds ids from the index so duplicate or spaced names stay valid and unique', () => {
+    const html = view(snapshot({ agents: [agentOf({ name: 'a b' }), agentOf({ name: 'a b' })] }));
+    expect(html).toContain('id="agent-0"');
+    expect(html).toContain('id="agent-1"');
+    expect(html).not.toContain('a b"');
+  });
+
+  it('shows a hint when there are no agents at all', () => {
+    expect(view(snapshot({ agents: [] }))).toContain('Keine Agenten gefunden.');
+    expect(view(snapshot({ agents: [agentOf()] }))).not.toContain('Keine Agenten gefunden.');
   });
 
   it('uses no storage, inline handlers or raw HTML injection in the rendered output', () => {

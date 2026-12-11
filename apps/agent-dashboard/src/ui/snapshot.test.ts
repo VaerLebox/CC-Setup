@@ -91,7 +91,11 @@ describe('fetchSnapshot', () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(full));
     const result = await fetchSnapshot(fetchMock);
     expect(result).toEqual({ ok: true, snapshot: full });
-    expect(fetchMock).toHaveBeenCalledWith('/api/snapshot', { method: 'GET', cache: 'no-store' });
+    expect(fetchMock).toHaveBeenCalledWith('/api/snapshot', {
+      method: 'GET',
+      cache: 'no-store',
+      signal: expect.any(AbortSignal) as AbortSignal,
+    });
   });
 
   it('reports an unreachable service on network error and HTTP error', async () => {
@@ -104,6 +108,25 @@ describe('fetchSnapshot', () => {
   it('reports an unreachable service on a timeout or abort error', async () => {
     const aborted = vi.fn().mockRejectedValue(new DOMException('timeout', 'AbortError'));
     expect(await fetchSnapshot(aborted)).toEqual({ ok: false, message: MESSAGE_UNREACHABLE });
+  });
+
+  it('gives up on a hung server after the timeout and reports it unreachable', async () => {
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    const hung = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('timeout', 'TimeoutError'));
+          });
+          if (init?.signal?.aborted === true) reject(new DOMException('timeout', 'TimeoutError'));
+        }),
+    );
+    expect(await fetchSnapshot(hung as typeof fetch)).toEqual({
+      ok: false,
+      message: MESSAGE_UNREACHABLE,
+    });
+    expect(spy).toHaveBeenCalledWith(10_000);
+    spy.mockRestore();
   });
 
   it('reports an unreachable service for non-200 answers without reading the body', async () => {
@@ -196,5 +219,35 @@ describe('startPolling', () => {
     resolveLoad({ ok: false, message: 'x' });
     await Promise.resolve();
     expect(onResult).not.toHaveBeenCalled();
+  });
+
+  it('skips ticks while a request is in flight and never delivers out of order', async () => {
+    vi.useFakeTimers();
+    const resolvers: ((r: FetchResult) => void)[] = [];
+    const load = vi.fn(() => new Promise<FetchResult>((r) => resolvers.push(r)));
+    const onResult = vi.fn();
+    const stop = startPolling(load, onResult, 1000);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(load).toHaveBeenCalledTimes(1);
+    resolvers[0]?.({ ok: false, message: 'first' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(load).toHaveBeenCalledTimes(2);
+    resolvers[1]?.({ ok: false, message: 'second' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onResult.mock.calls.map((c) => (c[0] as { message: string }).message)).toEqual([
+      'first',
+      'second',
+    ]);
+    stop();
+  });
+
+  it('turns a rejected load into an unreachable result without unhandled rejection', async () => {
+    vi.useFakeTimers();
+    const onResult = vi.fn();
+    const stop = startPolling(vi.fn().mockRejectedValue(new Error('boom')), onResult, 1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onResult).toHaveBeenCalledWith({ ok: false, message: MESSAGE_UNREACHABLE });
+    expect(onResult.mock.calls.length).toBeGreaterThanOrEqual(2);
+    stop();
   });
 });

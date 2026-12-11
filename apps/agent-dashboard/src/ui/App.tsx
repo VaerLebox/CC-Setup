@@ -63,8 +63,8 @@ function ItemList({ title, items, repo }: { title: string; items: WorkItem[]; re
         <p className="empty">Keine</p>
       ) : (
         <ul>
-          {items.map((item) => (
-            <ItemRow key={`${item.kind}-${String(item.number)}`} item={item} repo={repo} />
+          {items.map((item, index) => (
+            <ItemRow key={index} item={item} repo={repo} />
           ))}
         </ul>
       )}
@@ -76,13 +76,14 @@ export function Dashboard({ snapshot }: { snapshot: DashboardSnapshot }) {
   const unassigned = snapshot.unassigned;
   return (
     <>
-      {snapshot.agents.map(({ agent, issues, pullRequests }) => (
+      {snapshot.agents.length === 0 && <p className="empty">Keine Agenten gefunden.</p>}
+      {snapshot.agents.map(({ agent, issues, pullRequests }, index) => (
         <section
-          key={agent.name}
+          key={index}
           className={`card ${colorClass(agent.color)}`}
-          aria-labelledby={`agent-${agent.name}`}
+          aria-labelledby={`agent-${String(index)}`}
         >
-          <h3 id={`agent-${agent.name}`}>{agent.name}</h3>
+          <h3 id={`agent-${String(index)}`}>{agent.name}</h3>
           <p className="role">{agent.description}</p>
           <p>
             Offen: {issues.length + pullRequests.length} (Issues: {issues.length}, PRs:{' '}
@@ -98,12 +99,8 @@ export function Dashboard({ snapshot }: { snapshot: DashboardSnapshot }) {
           <p className="empty">Keine nicht zuordenbaren Einträge.</p>
         ) : (
           <ul>
-            {unassigned.map((item) => (
-              <ItemRow
-                key={`${item.kind}-${String(item.number)}`}
-                item={item}
-                repo={snapshot.repo}
-              />
+            {unassigned.map((item, index) => (
+              <ItemRow key={index} item={item} repo={snapshot.repo} />
             ))}
           </ul>
         )}
@@ -138,11 +135,11 @@ export function StatusView({
             </time>
           </p>
           {snapshot.errors.length > 0 && (
-            <div role="alert" className="problem">
+            <div role="status" className="problem">
               <p>Nicht alle Daten konnten geladen werden:</p>
               <ul>
-                {snapshot.errors.map((error) => (
-                  <li key={`${error.source}-${error.message}`}>
+                {snapshot.errors.map((error, index) => (
+                  <li key={index}>
                     {error.source === 'github' ? 'GitHub' : 'Agenten'}: {error.message}
                   </li>
                 ))}
