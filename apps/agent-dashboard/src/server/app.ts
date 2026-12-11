@@ -46,7 +46,7 @@ export async function launch(
 type Signals = Pick<NodeJS.Process, 'once' | 'exit'>;
 
 /** Beendet den Dienst sauber bei SIGINT/SIGTERM. */
-export function stopOnSignals(dashboard: RunningDashboard, proc: Signals): void {
+export function stopOnSignals(dashboard: Pick<RunningDashboard, 'close'>, proc: Signals): void {
   const stop = () => void dashboard.close().then(() => proc.exit(0));
   proc.once('SIGINT', stop);
   proc.once('SIGTERM', stop);
