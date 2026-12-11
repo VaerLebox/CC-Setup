@@ -14,10 +14,22 @@ export interface WorkflowMeta {
   requiredCredentials: string[];
   origin: 'thesis' | 'new';
   allowedValues: AllowedValue[];
+  /** Optional (fehlt = keine); höchstens 2, eindeutig, nach `name` sortiert (ADR 0006) */
+  subWorkflows?: SubWorkflowMeta[];
+}
+
+export interface SubWorkflowMeta {
+  /** Slug-Format, höchstens 40 Zeichen; Dateien `sub-<name>.json`, `screenshot-sub-<name>.png` */
+  name: string;
+  /** Von `pull --sub` gesetzt */
+  requiredCredentials: string[];
 }
 
 export interface AllowedValue {
-  /** JSON-Pfad, z. B. "nodes[3].parameters.url", oder "README.md:<zeile>" für die README des Prototyps */
+  /**
+   * JSON-Pfad in workflow.json, z. B. "nodes[3].parameters.url", "sub-<name>.json:<JSON-Pfad>" für
+   * einen Unter-Workflow oder "README.md:<zeile>" für die README des Prototyps
+   */
   path: string;
   value: string;
   reason: string;
@@ -71,7 +83,8 @@ export type FindingKind =
   | 'image-format'
   | 'image-metadata'
   | 'image-size'
-  | 'google-id';
+  | 'google-id'
+  | 'workflow-reference';
 
 export interface Finding {
   kind: FindingKind;

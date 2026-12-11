@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { sanitizeFileName } from '@cc-setup/shared';
 import { fail } from './guards.js';
-import { isValidSlug } from './parse.js';
+import { isValidSlug, isValidSubName } from './parse.js';
 
 /**
  * Berechnet den Zielpfad einer Datei unterhalb von `<packageRoot>/workflows/<slug>/`.
@@ -20,4 +20,12 @@ export function workflowFilePath(packageRoot: string, slug: string, fileName: st
     return fail('Target path is outside the workflows folder.');
   }
   return target;
+}
+
+/** Dateinamen eines Unter-Workflows im Slug-Ordner; der Name muss vorher geprüft sein. */
+export function subWorkflowFiles(name: string): { workflow: string; screenshot: string } {
+  if (!isValidSubName(name)) {
+    return fail('Invalid sub-workflow name.');
+  }
+  return { workflow: `sub-${name}.json`, screenshot: `screenshot-sub-${name}.png` };
 }

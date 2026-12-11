@@ -3,5 +3,6 @@ dist
 coverage
 .turbo
 pnpm-lock.yaml
-# workflow.json must stay byte-identical to the output of `pull` (canonical JSON.stringify form, checked by n8n-portfolio)
+# workflow.json and sub-*.json must stay byte-identical to the output of `pull` (canonical JSON.stringify form, checked by n8n-portfolio)
 apps/n8n-portfolio/**/workflow.json
+apps/n8n-portfolio/**/sub-*.json

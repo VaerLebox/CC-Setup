@@ -6,7 +6,8 @@ import {
   isAbsoluteTarget,
   resolveRelativeTarget,
 } from './markdown.js';
-import { mask } from './scan.js';
+import { mask, scanText } from './scan.js';
+import { checkSubWorkflows } from './subworkflow-files.js';
 import { checkPng } from './png.js';
 import type { FileFinding } from './check-files.js';
 import type { Finding, PortfolioManifest, WorkflowMeta } from './types.js';
@@ -16,7 +17,14 @@ export const PUBLISHED_WORKFLOW_FILES = ['workflow.json', 'README.md', 'screensh
 /** Dateien auf oberster Ebene des Schaufensters. */
 export const PUBLISHED_ROOT_FILES = ['README.md', 'LICENSE', 'CHANGELOG.md'] as const;
 
-const WORKFLOW_FILE = /^workflows\/([^/]+)\/(workflow\.json|README\.md|screenshot\.png)$/;
+const SUB_NAME = '[a-z0-9]+(?:-[a-z0-9]+)*';
+/** Dateien eines Prototyps, auch die seiner Unter-Workflows (ADR 0006); Gruppen: Slug, Datei, Name. */
+const WORKFLOW_FILE = new RegExp(
+  `^workflows/([^/]+)/(workflow\\.json|README\\.md|screenshot\\.png|sub-(${SUB_NAME})\\.json|screenshot-sub-(${SUB_NAME})\\.png)$`,
+);
+/** Verweis der Wurzel-README auf eine Datei eines Unter-Workflows (nicht erlaubt). */
+const NAME_RUN = /[a-z0-9-]+/gi;
+const FILE_SUFFIX = /^\.(?:json|png)/i;
 const HEADING = /^(#{1,6})[ \t]+\S/;
 const CREDENTIALS_TITLE = 'required credentials';
 /** Größte Verschachtelung in `workflow.json` beim Durchsuchen der Texte. */
@@ -71,7 +79,7 @@ function checkWorkflowFile(
   out: FileFinding[],
   errors: string[],
 ): void {
-  const rawFindings = findWorkshopReferences(text);
+  const rawFindings = [...findWorkshopReferences(text), ...workflowReferences(text)];
   add(out, name, rawFindings);
   let parsed: unknown;
   try {
@@ -95,8 +103,15 @@ function checkWorkflowFile(
     out.push(...hidden.map((found) => ({ ...found, file: name, path: item.path })));
   }
   if (meta !== undefined) {
-    add(out, name, checkWorkflow(parsed, meta));
+    add(out, name, checkWorkflow(parsed, meta, name.slice(name.lastIndexOf('/') + 1)));
   }
+}
+
+/** Verweise auf interne n8n-Kennungen im Rohtext (U3), maskiert. */
+function workflowReferences(text: string): Finding[] {
+  return scanText(text)
+    .filter((hit) => hit.kind === 'workflow-reference')
+    .map((hit) => ({ kind: hit.kind, path: '', excerpt: mask(hit.value) }));
 }
 
 /** Ebene der Überschrift `Required credentials`, sonst `undefined` (Vergleich ohne Regex). */
@@ -146,7 +161,14 @@ function checkPrototypeReadme(
   meta: WorkflowMeta,
   out: FileFinding[],
 ): void {
-  if (meta.requiredCredentials.length === 0) {
+  // Haupt- und Unter-Workflows zusammen (ADR 0006)
+  const credentials = [
+    ...new Set([
+      ...meta.requiredCredentials,
+      ...(meta.subWorkflows ?? []).flatMap((sub) => sub.requiredCredentials),
+    ]),
+  ];
+  if (credentials.length === 0) {
     return;
   }
   const section = credentialsSection(text);
@@ -154,7 +176,7 @@ function checkPrototypeReadme(
     inconsistent(out, file, 'Required credentials');
     return;
   }
-  for (const credential of meta.requiredCredentials) {
+  for (const credential of credentials) {
     if (!containsWord(section, credential)) {
       inconsistent(out, file, credential);
     }
@@ -179,12 +201,30 @@ function checkRootReadme(text: string, manifest: PortfolioManifest, out: FileFin
       }
     }
   }
+  if (mentionsSubFile(text)) {
+    inconsistent(out, file, 'sub-…');
+  }
   const mentioned = new Set([...text.matchAll(WORKFLOW_MENTION)].map((match) => match[1] ?? ''));
   for (const slug of mentioned) {
     if (!manifest.workflows.includes(slug)) {
       inconsistent(out, file, slug);
     }
   }
+}
+
+/**
+ * Nennt der Text eine Datei `…sub-<name>.json|png`? Linear: die Namensläufe sind disjunkt (kein
+ * Backtracking über überlappende Quantoren), danach prüfen nur `indexOf` und ein verankerter Test.
+ */
+function mentionsSubFile(text: string): boolean {
+  for (const run of text.matchAll(NAME_RUN)) {
+    const at = run[0].toLowerCase().indexOf('sub-');
+    const end = run.index + run[0].length;
+    if (at >= 0 && at + 4 < run[0].length && FILE_SUFFIX.test(text.slice(end, end + 6))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -205,12 +245,15 @@ export function checkShowcaseFiles(
     const slug = workflowMatch?.[1];
     const kind = workflowMatch?.[2];
     const meta = slug === undefined ? undefined : metas.get(slug);
+    const subNames = new Set((meta?.subWorkflows ?? []).map((sub) => sub.name));
+    const subJson = workflowMatch?.[3];
+    const subImage = workflowMatch?.[4];
     if (name === 'LICENSE') {
       const text = toText(bytes);
       add(out, name, [...checkPlainText(text), ...findWorkshopReferences(text)]);
-    } else if (kind === 'workflow.json') {
+    } else if (kind === 'workflow.json' || (subJson !== undefined && subNames.has(subJson))) {
       checkWorkflowFile(name, toText(bytes), meta, out, errors);
-    } else if (kind === 'screenshot.png') {
+    } else if (kind === 'screenshot.png' || (subImage !== undefined && subNames.has(subImage))) {
       add(out, name, checkPng(bytes, ''));
     } else if (name.endsWith('.md') && (kind === 'README.md' || isRootFile(name))) {
       const text = toText(bytes);
@@ -229,7 +272,43 @@ export function checkShowcaseFiles(
       out.push({ file: name, kind: 'unexpected-file', path: '', excerpt: mask(name) });
     }
   }
+  for (const [slug, meta] of metas) {
+    checkSubWorkflowsOf(slug, meta, files, out);
+  }
   return out;
+}
+
+function parseOrUndefined(bytes: Uint8Array | undefined): unknown {
+  try {
+    return bytes === undefined ? undefined : (JSON.parse(toText(bytes)) as unknown);
+  } catch {
+    return undefined; // Der Fehler "kein gültiges JSON" kommt schon aus `checkWorkflowFile`.
+  }
+}
+
+/** Haupt- und Unter-Workflows eines Prototyps gegeneinander (Aufrufe, Auslöser, README). */
+function checkSubWorkflowsOf(
+  slug: string,
+  meta: WorkflowMeta,
+  files: ShowcaseFiles,
+  out: FileFinding[],
+): void {
+  const folder = `workflows/${slug}`;
+  const subs = new Map<string, unknown>();
+  for (const sub of meta.subWorkflows ?? []) {
+    const parsed = parseOrUndefined(files.get(`${folder}/sub-${sub.name}.json`));
+    if (parsed !== undefined) {
+      subs.set(sub.name, parsed);
+    }
+  }
+  const readme = files.get(`${folder}/README.md`);
+  checkSubWorkflows(
+    folder,
+    parseOrUndefined(files.get(`${folder}/workflow.json`)),
+    subs,
+    readme === undefined ? undefined : toText(readme),
+    out,
+  );
 }
 
 function isRootFile(name: string): boolean {
