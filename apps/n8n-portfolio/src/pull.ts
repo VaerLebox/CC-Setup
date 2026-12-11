@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkWorkflow } from './check.js';
-import { PortfolioInputError, fail } from './guards.js';
+import { PortfolioInputError, fail, readSmallRegularFile } from './guards.js';
 import { fetchWorkflowRaw, loadConfig } from './n8n-api.js';
 import { MAX_SUB_WORKFLOWS, isValidSubName, parseWorkflowMeta } from './parse.js';
 import { subWorkflowFiles, workflowFilePath } from './paths.js';
@@ -49,6 +49,8 @@ export function pruneRawFiles(dir: string, now: Date): void {
   }
 }
 
+const MAX_META_BYTES = 64 * 1024;
+
 /** Rohdatei nach `~/.local/share/cc-setup/n8n-raw/` (Ordner `0700`, Datei `0600`). */
 function storeRaw(home: string, slug: string, text: string, now: Date): string {
   const dir = path.join(home, '.local', 'share', 'cc-setup', 'n8n-raw');
@@ -63,15 +65,13 @@ function storeRaw(home: string, slug: string, text: string, now: Date): string {
 
 /** Liest und prüft eine vorhandene `meta.json` (kein Link); `undefined`, wenn sie fehlt. */
 function readExistingMeta(metaFile: string, slug: string): WorkflowMeta | undefined {
-  if (!fs.existsSync(metaFile)) {
+  const text = readSmallRegularFile(metaFile, MAX_META_BYTES, 'meta.json');
+  if (text === undefined) {
     return undefined;
-  }
-  if (fs.lstatSync(metaFile).isSymbolicLink()) {
-    return fail('meta.json is not a regular file.');
   }
   let existing: unknown;
   try {
-    existing = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as unknown;
+    existing = JSON.parse(text) as unknown;
   } catch {
     return fail('Existing meta.json is not valid JSON.');
   }

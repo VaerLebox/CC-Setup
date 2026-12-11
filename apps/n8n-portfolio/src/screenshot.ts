@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { PortfolioInputError, fail } from './guards.js';
+import { PortfolioInputError, fail, readSmallRegularFile } from './guards.js';
 import { isValidSubName, parseWorkflowMeta } from './parse.js';
 import { subWorkflowFiles, workflowFilePath } from './paths.js';
 import { splitSubArgument } from './subworkflow.js';
+import type { WorkflowMeta } from './types.js';
 import { MAX_IMAGE_BYTES, checkPng, readPngInfo, safeType, stripPngMetadata } from './png.js';
 
 /** `meta.json` ist klein; größere Dateien werden nicht gelesen. */
@@ -84,19 +85,21 @@ function requireSlugFolder(folder: string): void {
 /** Das Ziel eines Unter-Workflow-Bilds darf kein Link sein; `name` muss in `meta.subWorkflows` stehen (U6). */
 function requireSubEntry(folder: string, slug: string, name: string, target: string): void {
   const metaFile = path.join(folder, 'meta.json');
+  const text = readSmallRegularFile(metaFile, MAX_META_BYTES, 'meta.json');
+  if (text === undefined) {
+    return fail('meta.json could not be read.');
+  }
+  let meta: WorkflowMeta;
   try {
-    if (fs.lstatSync(metaFile).isSymbolicLink() || fs.lstatSync(metaFile).size > MAX_META_BYTES) {
-      return fail('meta.json is not a regular file.');
-    }
-    const meta = parseWorkflowMeta(JSON.parse(fs.readFileSync(metaFile, 'utf8')), slug);
-    if (!(meta.subWorkflows ?? []).some((sub) => sub.name === name)) {
-      return fail('Sub-workflow is not listed in meta.json; run pull --sub first.');
-    }
+    meta = parseWorkflowMeta(JSON.parse(text), slug);
   } catch (error) {
     if (error instanceof PortfolioInputError) {
       throw error;
     }
     return fail('meta.json could not be read.');
+  }
+  if (!(meta.subWorkflows ?? []).some((sub) => sub.name === name)) {
+    return fail('Sub-workflow is not listed in meta.json; run pull --sub first.');
   }
   try {
     if (fs.lstatSync(target).isSymbolicLink()) {

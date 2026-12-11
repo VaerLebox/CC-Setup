@@ -334,6 +334,13 @@ describe('sub-workflow consistency (inconsistent)', () => {
     editText('showcase/README.md', change);
     expect(found()).toContain('showcase/README.md inconsistent');
   });
+
+  it('handles a long adversarial run of "sub-" without a file ending (no ReDoS)', () => {
+    editText('showcase/README.md', (text) => `${text}\n${'sub-'.repeat(50_000)}\n`);
+    expect(found()).not.toContain('showcase/README.md inconsistent');
+    editText('showcase/README.md', (text) => `${text}\n${'sub-'.repeat(50_000)}x.png\n`);
+    expect(found()).toContain('showcase/README.md inconsistent');
+  });
 });
 
 describe('import steps in the README (in order)', () => {

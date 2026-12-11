@@ -23,7 +23,8 @@ const WORKFLOW_FILE = new RegExp(
   `^workflows/([^/]+)/(workflow\\.json|README\\.md|screenshot\\.png|sub-(${SUB_NAME})\\.json|screenshot-sub-(${SUB_NAME})\\.png)$`,
 );
 /** Verweis der Wurzel-README auf eine Datei eines Unter-Workflows (nicht erlaubt). */
-const SUB_FILE_MENTION = /sub-[a-z0-9-]+\.(?:json|png)/i;
+const NAME_RUN = /[a-z0-9-]+/gi;
+const FILE_SUFFIX = /^\.(?:json|png)/i;
 const HEADING = /^(#{1,6})[ \t]+\S/;
 const CREDENTIALS_TITLE = 'required credentials';
 /** Größte Verschachtelung in `workflow.json` beim Durchsuchen der Texte. */
@@ -200,7 +201,7 @@ function checkRootReadme(text: string, manifest: PortfolioManifest, out: FileFin
       }
     }
   }
-  if (SUB_FILE_MENTION.test(text)) {
+  if (mentionsSubFile(text)) {
     inconsistent(out, file, 'sub-…');
   }
   const mentioned = new Set([...text.matchAll(WORKFLOW_MENTION)].map((match) => match[1] ?? ''));
@@ -209,6 +210,21 @@ function checkRootReadme(text: string, manifest: PortfolioManifest, out: FileFin
       inconsistent(out, file, slug);
     }
   }
+}
+
+/**
+ * Nennt der Text eine Datei `…sub-<name>.json|png`? Linear: die Namensläufe sind disjunkt (kein
+ * Backtracking über überlappende Quantoren), danach prüfen nur `indexOf` und ein verankerter Test.
+ */
+function mentionsSubFile(text: string): boolean {
+  for (const run of text.matchAll(NAME_RUN)) {
+    const at = run[0].toLowerCase().indexOf('sub-');
+    const end = run.index + run[0].length;
+    if (at >= 0 && at + 4 < run[0].length && FILE_SUFFIX.test(text.slice(end, end + 6))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
