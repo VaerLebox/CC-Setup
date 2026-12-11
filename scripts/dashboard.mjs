@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_PORT = 4317;
 export const EXIT_RUNNING = 0;
+// --stop: Exit-Code 0 heisst "Dienst wurde beendet" (gleicher Wert wie EXIT_RUNNING, andere Bedeutung).
+export const EXIT_STOPPED = 0;
 export const EXIT_ERROR = 1;
 export const EXIT_NOT_RUNNING = 2;
 const PROBE_TIMEOUT_MS = 2000;
@@ -132,7 +134,7 @@ export async function stopDashboard(repoRoot, port, version, deps = {}) {
   for (let attempt = 0; attempt < 20; attempt += 1) {
     if ((await probe(port, version)) === 'down') {
       log('Das Dashboard wurde beendet.');
-      return EXIT_RUNNING;
+      return EXIT_STOPPED;
     }
     await sleep(250);
   }

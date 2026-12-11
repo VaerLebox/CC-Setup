@@ -21,7 +21,10 @@ Einmal einrichten, ein Schritt:
    `\\wsl$\Ubuntu\` oder `\\wsl.localhost\Ubuntu\` („Ubuntu“ ist der Name deiner
    WSL-Distribution) und gehe in den Ordner `CC-Setup\scripts`.
 2. Doppelklick auf `install-dashboard-shortcuts.cmd`. Es erscheint kurz ein Fenster mit
-   „Verknüpfung angelegt“ (zweimal); Taste drücken zum Schließen.
+   „Verknüpfung angelegt“ (zweimal); Taste drücken zum Schließen. Eine Zeile „UNC-Pfade werden
+   nicht unterstützt“ davor ist nur eine Warnung von Windows und harmlos. Die Datei startet
+   PowerShell mit `-ExecutionPolicy Bypass`, damit das mitgelieferte Skript trotz Windows-
+   Standardeinstellung läuft; das gilt nur für diesen einen Aufruf, nichts wird dauerhaft geändert.
 
 Danach liegen zwei Symbole mit eigenem Icon (drei Ampel-Punkte) auf deinem Desktop:
 

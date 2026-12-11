@@ -23,6 +23,8 @@ for %%A in (%*) do (
 )
 set "LOGDIR=%LOCALAPPDATA%\ClaudeAgents"
 set "LOG=%LOGDIR%\dashboard.log"
+set "LOCK=%LOGDIR%\start.lock"
+set "CCFILTER="
 if defined HIDDEN if not exist "%LOGDIR%" mkdir "%LOGDIR%"
 
 rem (Doppelte Anfuehrungszeichen um den ganzen Befehl in for /f: sonst entfernt cmd die inneren.)
@@ -39,6 +41,8 @@ if /i "%HOST%"=="wsl.localhost" set "OK=1"
 if not defined OK goto nowsl
 if not defined DISTRO goto nowsl
 rem wsl.exe verarbeitet -d "name" in Anfuehrungszeichen nicht; deshalb ohne, aber nur mit sicheren Zeichen.
+rem Ein Semikolon (Kommentarzeichen von for /f) wuerde die Pruefung unten umgehen und ist nie Teil eines Namens.
+if not "%DISTRO:;=%"=="%DISTRO%" goto nowsl
 rem Pruefung ohne Shell-Auswertung: Die erlaubten Zeichen sind Trenner; bleibt ein Rest uebrig, ist der Name unsicher.
 rem Das vorangestellte x verhindert, dass ein Name mit ; (Kommentarzeichen) uebersprungen wird.
 for /f "delims=xabcdefghijklmnopqrstuvwyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" %%X in ("x%DISTRO%") do goto nowsl
@@ -90,6 +94,9 @@ copy /y "%LOGDIR%\probe.log" "%LOG%" >nul
 goto hfailed
 
 :hstart
+rem Sperre gegen einen zweiten Dienst bei erneutem Doppelklick waehrend des Starts (mkdir ist atomar).
+rem Wer die Sperre nicht bekommt, wartet nur auf den laufenden Start und fasst die Logdatei nicht an.
+mkdir "%LOCK%" 2>nul || goto hwait
 type nul > "%LOG%"
 rem Der Dienst laeuft ohne Fenster weiter; seine Ausgabe landet in der Logdatei. Endet er, steht dort DASHBOARD-SERVICE-ENDED.
 rem (start mit der .cmd selbst scheitert bei Pfaden mit & oder ); deshalb wird wsl.exe direkt gestartet.)
@@ -97,12 +104,31 @@ start "" /b "%WSL%" -d %DISTRO% -e bash "%WSLDIR%/dashboard-wsl.sh" >> "%LOG%" 2
 for /l %%I in (1,1,60) do (
   "%SystemRoot%\System32\findstr.exe" /c:"DASHBOARD-SERVICE-ENDED" "%LOG%" >nul 2>&1 && goto hfailed
   "%SystemRoot%\System32\ping.exe" -n 2 127.0.0.1 >nul
-  "%WSL%" -d %DISTRO% -e bash "%WSLDIR%/dashboard-wsl.sh" --probe >nul 2>&1 && goto open
+  "%WSL%" -d %DISTRO% -e bash "%WSLDIR%/dashboard-wsl.sh" --probe >nul 2>&1 && goto hready
 )
 echo Das Dashboard ist nach 2 Minuten nicht bereit. >> "%LOG%"
 goto hfailed
 
+:hwait
+rem Ein anderer Start laeuft. Nach 2 Minuten gilt die Sperre als verwaist: entfernen und selbst starten.
+for /l %%I in (1,1,60) do (
+  "%SystemRoot%\System32\ping.exe" -n 2 127.0.0.1 >nul
+  "%WSL%" -d %DISTRO% -e bash "%WSLDIR%/dashboard-wsl.sh" --probe >nul 2>&1 && goto open
+)
+rmdir "%LOCK%" 2>nul
+goto hstart
+
+:hready
+rem Der Dienst ist bereit. Steht die Branch-Warnung im Log, zuerst anzeigen (Edge oeffnet danach trotzdem).
+"%SystemRoot%\System32\findstr.exe" /c:"WARNUNG:" "%LOG%" >nul 2>&1 || goto open
+set "CCTITLE=Claude Agents"
+set "CCHEAD=Hinweis zum Start:"
+set "CCFILTER=WARNUNG:"
+call :showdialog
+goto open
+
 :hfailed
+rmdir "%LOCK%" 2>nul
 set "CCTITLE=Claude Agents"
 set "CCHEAD=Das Dashboard konnte nicht gestartet werden."
 goto dialog
@@ -118,11 +144,17 @@ if "%RC%"=="2" set "CCHEAD=Claude Agents lief gar nicht."
 goto dialog
 
 :dialog
-rem Zeigt Titel, Kopfzeile, die letzten Zeilen der Logdatei und deren Ort. Texte laufen ueber Umgebungsvariablen.
-"%POWERSHELL%" -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $t = (Get-Content -Tail 8 -Encoding UTF8 -LiteralPath $env:LOG -ErrorAction SilentlyContinue) -join [Environment]::NewLine; [void][System.Windows.Forms.MessageBox]::Show($env:CCHEAD + [Environment]::NewLine + [Environment]::NewLine + $t + [Environment]::NewLine + [Environment]::NewLine + 'Logdatei: ' + $env:LOG, $env:CCTITLE)"
+call :showdialog
 exit /b 1
 
+:showdialog
+rem Zeigt Titel, Kopfzeile, die letzten Zeilen der Logdatei (mit CCFILTER nur die passenden Zeilen) und deren Ort.
+rem Texte laufen ueber Umgebungsvariablen.
+"%POWERSHELL%" -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $l = @(Get-Content -Encoding UTF8 -LiteralPath $env:LOG -ErrorAction SilentlyContinue); if ($env:CCFILTER) { $l = @($l | Where-Object { $_ -like ('*' + $env:CCFILTER + '*') }) }; $t = ($l | Select-Object -Last 8) -join [Environment]::NewLine; [void][System.Windows.Forms.MessageBox]::Show($env:CCHEAD + [Environment]::NewLine + [Environment]::NewLine + $t + [Environment]::NewLine + [Environment]::NewLine + 'Logdatei: ' + $env:LOG, $env:CCTITLE)"
+exit /b 0
+
 :open
+rmdir "%LOCK%" 2>nul
 start "" msedge --app=http://127.0.0.1:%PORT%/
 exit /b 0
 

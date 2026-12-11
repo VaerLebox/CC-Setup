@@ -28,6 +28,10 @@ Copy-Item -LiteralPath $iconSource -Destination $icon -Force
 # Kleine lokale Startdatei mit dem Repo-Pfad (erst hier erzeugt, nie eingecheckt). Sie ruft die Datei im
 # Repo auf; so kommt conhost auch mit Pfaden zurecht, die & oder ) enthalten.
 $starter = Join-Path $StateDir 'start.cmd'
+# % und " wuerden in start.cmd bzw. in der Verknuepfung anders ausgewertet und sind nicht unterstuetzt.
+foreach ($value in @($launcher, $starter)) {
+    if ($value -match '[%"]') { throw "Der Pfad enthaelt ein Prozentzeichen oder Anfuehrungszeichen und wird nicht unterstuetzt: $value" }
+}
 Set-Content -LiteralPath $starter -Encoding OEM -Value "@echo off`r`ncall `"$launcher`" %*"
 
 # conhost --headless startet die Batch-Datei ganz ohne Konsolenfenster (auch kein kurzes Aufblitzen).
