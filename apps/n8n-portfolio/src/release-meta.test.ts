@@ -11,6 +11,8 @@ const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, 'portfolio.jso
   workflows: string[];
 };
 const slugs = manifest.workflows;
+// Workflows built for the showcase itself (not taken from the thesis) have origin "new".
+const newOrigins = new Set(['contact-request-intake-via-webhook']);
 const folders = fs
   .readdirSync(workflowsDir, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
@@ -27,7 +29,7 @@ describe('release meta files', () => {
       fs.readFileSync(path.join(workflowsDir, slug, 'meta.json'), 'utf8'),
     );
     const meta = parseWorkflowMeta(json, slug);
-    expect(meta.origin).toBe('thesis');
+    expect(meta.origin).toBe(newOrigins.has(slug) ? 'new' : 'thesis');
     expect(checkJsonTexts(meta, new Set())).toEqual([]);
   });
 });
