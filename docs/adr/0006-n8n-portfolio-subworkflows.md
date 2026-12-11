@@ -1,7 +1,6 @@
 # 0006 – n8n-Portfolio: Unter-Workflows im Schaufenster
 
-- Status: vorgeschlagen (2026-12-11); Punkt „Import mit einem Verknüpfungsschritt“ (Abschnitt 1)
-  braucht Marcs Bestätigung
+- Status: angenommen (2026-12-11)
 - Datum: 2026-12-11
 - Issue: #119 (Anlass: #109, Kommentar „Erweiterung“; PR #111)
 - Ergänzt ADR 0005 (Aufbau, Prüfungen, Veröffentlichung). Alles andere aus ADR 0004/0005 gilt
@@ -16,8 +15,8 @@
   Haupt-Workflow, und wählt im Knoten „Execute Workflow“ den Unter-Workflow aus der Liste aus (ein
   Klick, steht in der README). Ein Import in einer einzigen Datei wäre möglich, kostet aber
   deutlich mehr Prüf-Code und birgt das Risiko, dass Bild und Datei auseinanderlaufen (Abschnitt
-  „Alternativen“). **Bitte bestätigen**, dass dieser eine Verknüpfungsschritt für dich in Ordnung
-  ist.
+  „Alternativen“). Marc hat diesen Verknüpfungsschritt am 2026-12-11 angenommen, unter der
+  Bedingung, dass jeder Import-Schritt in der README klar und nummeriert beschrieben ist.
 - **Keine internen IDs im Schaufenster:** `pull` entfernt die n8n-ID des Unter-Workflows aus dem
   Haupt-Workflow; `check` blockiert jede übrig gebliebene ID und jede eingebettete Workflow-Kopie.
 - **Fehlerbehandlung im Workflow selbst** (Fehlerausgang am Knoten), kein separater
