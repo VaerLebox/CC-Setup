@@ -1,0 +1,21 @@
+{
+  "name": "@cc-setup/agent-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lokaler Dashboard-Server (nur 127.0.0.1) für den Agentenstatus",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "tsc -p tsconfig.build.json && node dist/server/main.js",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@cc-setup/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11"
+  }
+}
