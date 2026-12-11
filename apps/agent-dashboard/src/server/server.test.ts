@@ -245,9 +245,23 @@ describe('methods and URL limits', () => {
   });
 
   it('(D-4) configures header and request timeouts', () => {
-    const source = fs.readFileSync(new URL('./server.ts', import.meta.url), 'utf8');
-    expect(source).toMatch(/headersTimeout: REQUEST_TIMEOUT_MS/);
-    expect(source).toMatch(/requestTimeout: REQUEST_TIMEOUT_MS/);
+    expect(running.server.headersTimeout).toBe(10_000);
+    expect(running.server.requestTimeout).toBe(10_000);
+  });
+
+  it('(D-4) sends no-store on every /api response including errors', async () => {
+    const cases = [
+      { path: '/api' },
+      { path: '/api/unknown' },
+      { path: '/api/snapshot', method: 'POST' },
+      { path: '/api/snapshot', headers: { 'Sec-Fetch-Site': 'cross-site' } },
+      { path: `/api/${'a'.repeat(2048)}` },
+    ];
+    for (const c of cases) {
+      const reply = await request(running.port, c);
+      expect(reply.status).not.toBe(200);
+      expect(reply.headers['cache-control']).toBe('no-store');
+    }
   });
 });
 
@@ -288,6 +302,31 @@ describe('static files (T-4)', () => {
     for (const p of ['/index.html%00.png', '/a%5Cb.html', '/%E0%A4%A']) {
       expect((await request(running.port, { path: p })).status).toBe(400);
     }
+  });
+
+  it.each([
+    '/index.html::$DATA',
+    '/a.html:x.js',
+    '/a*.html',
+    '/a%3F.html',
+    '/a%22b.html',
+    '/a%3Cb.js',
+  ])('rejects Windows-special characters with 400: %s', async (p) => {
+    expect((await request(running.port, { path: p })).status).toBe(400);
+  });
+
+  it.each([
+    '/con.html',
+    '/assets/NUL.js',
+    '/aux',
+    '/com1.txt.js',
+    '/LPT9.html',
+    '/a./b.html',
+    '/a%20/b.html',
+    '/x.html.',
+    '/x.html%20',
+  ])('rejects reserved device names and trailing dot/space with 400: %s', async (p) => {
+    expect((await request(running.port, { path: p })).status).toBe(400);
   });
 
   it('does not decode twice', async () => {

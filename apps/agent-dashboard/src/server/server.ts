@@ -21,6 +21,7 @@ export interface DashboardOptions {
 }
 
 export interface RunningDashboard {
+  server: http.Server;
   port: number;
   close: () => Promise<void>;
 }
@@ -42,11 +43,9 @@ function sendText(res: http.ServerResponse, status: number) {
 async function handleSnapshot(res: http.ServerResponse, options: DashboardOptions) {
   try {
     const body = JSON.stringify(await options.getSnapshot());
-    res.setHeader('Cache-Control', 'no-store');
     send(res, 200, 'application/json; charset=utf-8', body);
   } catch {
     // Absichtlich ohne Details: weder Antwort noch Log nennen die Ursache (I-2, R-1).
-    res.setHeader('Cache-Control', 'no-store');
     send(res, 500, 'application/json; charset=utf-8', '{"error":"internal error"}');
   }
 }
@@ -61,6 +60,11 @@ async function handle(
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
 
+  const url = req.url ?? '';
+  const pathname = url.split('?')[0] ?? '';
+  const isApi = pathname === '/api' || pathname.startsWith('/api/');
+  if (isApi) res.setHeader('Cache-Control', 'no-store');
+
   if (req.headers.host !== `${BIND_ADDRESS}:${String(port)}`) {
     sendText(res, 403);
     return;
@@ -70,20 +74,17 @@ async function handle(
     sendText(res, 405);
     return;
   }
-  const url = req.url ?? '';
   if (url.length > MAX_URL_LENGTH) {
     sendText(res, 414);
     return;
   }
 
-  const pathname = url.split('?')[0] ?? '';
-  if (pathname.startsWith('/api/')) {
+  if (isApi) {
     const site = req.headers['sec-fetch-site'];
     if (site !== undefined && site !== 'same-origin' && site !== 'none') {
       sendText(res, 403);
       return;
     }
-    res.setHeader('Cache-Control', 'no-store');
     if (pathname === '/api/snapshot') await handleSnapshot(res, options);
     else sendText(res, 404);
     return;
@@ -121,6 +122,7 @@ export function startDashboard(options: DashboardOptions): Promise<RunningDashbo
       const address = server.address() as AddressInfo;
       options.log(`Dashboard listening on http://${address.address}:${String(address.port)}`);
       resolve({
+        server,
         port: address.port,
         close: () =>
           new Promise<void>((done) => {
