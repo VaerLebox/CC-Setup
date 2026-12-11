@@ -104,6 +104,18 @@ function withSubWorkflow(meta: WorkflowMeta, name: string, credentials: string[]
   return parseWorkflowMeta({ ...meta, subWorkflows }, meta.slug);
 }
 
+/** Schreibt über eine Temp-Datei und `rename`: ein Link am Ziel wird ersetzt, nie verfolgt (S1). */
+function writeReplacing(file: string, content: string): void {
+  const temp = `${file}.${String(process.pid)}.tmp`;
+  try {
+    fs.writeFileSync(temp, content, { flag: 'wx' });
+    fs.renameSync(temp, file);
+  } catch {
+    fs.rmSync(temp, { force: true });
+    fail('Could not write the workflow files.');
+  }
+}
+
 /** Ein vorhandenes Ziel darf kein Link sein: ein Schreiben würde ihm folgen (U6). */
 function refuseLink(file: string): void {
   try {
@@ -184,11 +196,8 @@ export async function pullWorkflow(
     return { findings, rawFile, written: false };
   }
   fs.mkdirSync(path.dirname(workflowFile), { recursive: true });
-  fs.writeFileSync(workflowFile, `${JSON.stringify(sanitized.workflow, null, 2)}\n`);
-  if (sub !== undefined) {
-    refuseLink(metaFile);
-  }
-  fs.writeFileSync(metaFile, `${JSON.stringify(meta, null, 2)}\n`);
+  writeReplacing(workflowFile, `${JSON.stringify(sanitized.workflow, null, 2)}\n`);
+  writeReplacing(metaFile, `${JSON.stringify(meta, null, 2)}\n`);
   return { findings, rawFile, written: true };
 }
 

@@ -64,9 +64,17 @@ function isClearedWorkflowId(value: unknown): boolean {
   );
 }
 
-/** Findet verbotene Schlüssel (`workflowJson` usw.) an beliebiger Stelle der Parameter. */
-function embeddedKeyPaths(parameters: JsonObject, base: string): string[] {
-  const found: string[] = [];
+interface KeyHit {
+  path: string;
+  kind: 'embedded' | 'workflowId';
+}
+
+/**
+ * Findet verbotene Schlüssel (`workflowJson` usw.) und nicht geleerte `workflowId` an beliebiger
+ * Stelle der Parameter (auch verschachtelt).
+ */
+function referenceKeyHits(parameters: JsonObject, base: string): KeyHit[] {
+  const found: KeyHit[] = [];
   const stack: { value: unknown; path: string }[] = [{ value: parameters, path: base }];
   for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
     if (Array.isArray(item.value)) {
@@ -76,9 +84,12 @@ function embeddedKeyPaths(parameters: JsonObject, base: string): string[] {
     } else if (isPlainObject(item.value)) {
       for (const [index, [key, child]] of Object.entries(item.value).entries()) {
         // Schlüssel aus der Eingabe erscheinen nie im Pfad, nur die bekannten Namen.
-        const path = `${item.path}.${EMBEDDED_KEYS.has(key) ? key : `[key#${String(index)}]`}`;
+        const known = EMBEDDED_KEYS.has(key) || key === 'workflowId';
+        const path = `${item.path}.${known ? key : `[key#${String(index)}]`}`;
         if (EMBEDDED_KEYS.has(key)) {
-          found.push(path);
+          found.push({ path, kind: 'embedded' });
+        } else if (key === 'workflowId' && !isClearedWorkflowId(child)) {
+          found.push({ path, kind: 'workflowId' });
         }
         stack.push({ value: child, path });
       }
@@ -100,13 +111,9 @@ export function checkWorkflowReferences(workflow: unknown): Finding[] {
     if (source !== undefined && source !== 'database') {
       out.push(reference(`${base}.source`, typeof source === 'string' ? source : typeof source));
     }
-    out.push(...embeddedKeyPaths(node.parameters, base).map((path) => reference(path, 'embedded')));
-    if (
-      Object.hasOwn(node.parameters, 'workflowId') &&
-      !isClearedWorkflowId(ownValue(node.parameters, 'workflowId'))
-    ) {
-      out.push(reference(`${base}.workflowId`, 'workflowId'));
-    }
+    out.push(
+      ...referenceKeyHits(node.parameters, base).map((hit) => reference(hit.path, hit.kind)),
+    );
   }
   return out;
 }

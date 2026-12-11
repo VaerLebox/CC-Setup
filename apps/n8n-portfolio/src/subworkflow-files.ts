@@ -38,6 +38,26 @@ function findLine(
   return lines.findIndex((line, index) => index >= from && matches(line));
 }
 
+/** Zeilen der README ohne HTML-Kommentare und Codeblöcke (``` oder ~~~). */
+function visibleLines(readme: string): string[] {
+  const text = readme.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  let fence: string | undefined;
+  return text.split(/\r\n|\r|\n/).filter((line) => {
+    const marker = /^ {0,3}(```|~~~)/.exec(line)?.[1];
+    if (fence === undefined && marker !== undefined) {
+      fence = marker;
+      return false;
+    }
+    if (fence !== undefined) {
+      if (marker === fence) {
+        fence = undefined;
+      }
+      return false;
+    }
+    return true;
+  });
+}
+
 /**
  * Die README nennt der Reihe nach: `sub-<name>.json` importieren, `workflow.json` importieren,
  * den Unter-Workflow im aufrufenden Knoten auswählen (Marcs Bedingung aus PR #124).
@@ -50,8 +70,8 @@ function checkImportSteps(
   out: FileFinding[],
 ): void {
   const subFile = subWorkflowFiles(name).workflow;
-  const lines = readme.split(/\r\n|\r|\n/);
-  const isImport = (line: string): boolean => /import/i.test(line);
+  const lines = visibleLines(readme);
+  const isImport = (line: string): boolean => /\bimport\b/i.test(line);
   const steps: ((line: string) => boolean)[] = [
     (line) => isImport(line) && line.includes(subFile),
     (line) => isImport(line) && /(?<![\w-])workflow\.json/.test(line),
@@ -106,7 +126,11 @@ export function checkSubWorkflows(
   out: FileFinding[],
 ): void {
   const callers = nodesOf(parent).filter((node) => CALLER_TYPES.has(node.type));
-  const known = new Set([...subs.values()].map(workflowName));
+  const names = [...subs.values()].map(workflowName);
+  const known = new Set(names);
+  if (known.size < names.length) {
+    inconsistent(out, `${folder}/workflow.json`, 'sub-workflows', 'duplicate name');
+  }
   for (const node of callers) {
     const called = calledName(node);
     if (called === undefined || !known.has(called)) {

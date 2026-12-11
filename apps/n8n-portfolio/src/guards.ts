@@ -30,7 +30,20 @@ export function readSmallRegularFile(
     if (!stat.isFile() || stat.size > maxBytes) {
       return fail(`${label} is not a regular file.`);
     }
-    return fs.readFileSync(fd, 'utf8');
+    // Begrenzt lesen: die Datei kann nach fstat noch wachsen.
+    const buffer = Buffer.alloc(maxBytes + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const count = fs.readSync(fd, buffer, length, buffer.length - length, null);
+      if (count === 0) {
+        break;
+      }
+      length += count;
+    }
+    if (length > maxBytes) {
+      return fail(`${label} is not a regular file.`);
+    }
+    return buffer.toString('utf8', 0, length);
   } catch (error) {
     if (error instanceof PortfolioInputError) {
       throw error;

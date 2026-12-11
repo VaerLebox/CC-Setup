@@ -187,6 +187,36 @@ describe.skipIf(SKIP_ON_WINDOWS)('pull --sub', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it.each(['sub-level.json', 'meta.json'])(
+    'replaces %s instead of following a link created after the check (S1)',
+    async (name) => {
+      writeMeta();
+      const outside = path.join(root, 'outside.json');
+      fs.writeFileSync(outside, 'keep');
+      fetchImpl = vi.fn<typeof fetch>(() => {
+        fs.rmSync(path.join(slugDir(), name), { force: true });
+        fs.symlinkSync(outside, path.join(slugDir(), name));
+        return Promise.resolve(new Response(SUB_RAW));
+      });
+      await pull('level');
+      expect(fs.readFileSync(outside, 'utf8')).toBe('keep');
+      expect(fs.lstatSync(path.join(slugDir(), name)).isFile()).toBe(true);
+    },
+  );
+
+  it('replaces workflow.json instead of following a link created after the check (S1)', async () => {
+    const outside = path.join(root, 'outside.json');
+    fs.writeFileSync(outside, 'keep');
+    fetchImpl = vi.fn<typeof fetch>(() => {
+      fs.mkdirSync(slugDir(), { recursive: true });
+      fs.symlinkSync(outside, path.join(slugDir(), 'workflow.json'));
+      return Promise.resolve(new Response(SUB_RAW));
+    });
+    await pullWorkflow('abc', SLUG, { packageRoot: root, home, fetchImpl });
+    expect(fs.readFileSync(outside, 'utf8')).toBe('keep');
+    expect(fs.lstatSync(path.join(slugDir(), 'workflow.json')).isFile()).toBe(true);
+  });
+
   it('refuses meta.json as a symbolic link', async () => {
     fs.mkdirSync(slugDir(), { recursive: true });
     fs.writeFileSync(path.join(root, 'real.json'), JSON.stringify(BASE_META));

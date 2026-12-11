@@ -122,6 +122,14 @@ describe('U2: workflowId by key, scrubbing only in call nodes', () => {
     ).toEqual([]);
   });
 
+  it('reports a workflowId nested at any depth under parameters (S3)', () => {
+    const nested = { options: { list: [{ workflowId: ID }] } };
+    const found = checkWorkflowReferences(workflow(nested));
+    expect(kinds(found)).toContain('workflow-reference');
+    expect(found[0]?.path).toBe('nodes[0].parameters.[key#0].[key#0][0].workflowId');
+    expect(checkWorkflowReferences(workflow({ options: { workflowId: '' } }))).toEqual([]);
+  });
+
   it.each([
     ['text id', ID],
     ['expression', '={{ $json.id }}'],

@@ -141,15 +141,11 @@ describe('files (missing-file, unexpected-file)', () => {
     expect(found()).toContain(`${FOLDER} unexpected-file`);
   });
 
-  it('refuses a sub file as a symbolic link', () => {
+  it.skipIf(process.platform === 'win32')('refuses a sub file as a symbolic link', () => {
     const real = path.join(root, 'real.json');
     fs.copyFileSync(file(SUB), real);
     fs.rmSync(file(SUB));
-    try {
-      fs.symlinkSync(real, file(SUB));
-    } catch {
-      return; // Symlinks sind auf diesem System nicht erlaubt.
-    }
+    fs.symlinkSync(real, file(SUB));
     expect(checkPortfolio(root).errors).toContain(`${SUB}: is not a regular file.`);
     fs.rmSync(file(SUB));
     fs.symlinkSync(file(SUB_PNG), file(SUB));
@@ -307,6 +303,41 @@ describe('sub-workflow consistency (inconsistent)', () => {
     expect(
       found().filter((item) => item === `${README} inconsistent`).length,
     ).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([
+    [
+      'an HTML comment',
+      (text: string) =>
+        `<!--\n1. Import sub-demo-level.json\n-->\n${text.replace(/import/gi, 'load')}`,
+    ],
+    [
+      'a code block',
+      (text: string) =>
+        `\`\`\`\nImport sub-demo-level.json\n\`\`\`\n${text.replace(/import/gi, 'load')}`,
+    ],
+    [
+      'the word important',
+      (text: string) =>
+        `${text.replace(/import/gi, 'load')}\nImportant: sub-demo-level.json workflow.json\n`,
+    ],
+  ])('does not count import steps inside %s', (_label, change) => {
+    editText(README, change);
+    expect(found()).toContain(`${README} inconsistent`);
+  });
+
+  it('reports two sub-workflows with the same name', () => {
+    editMeta((meta) => {
+      meta.subWorkflows = [
+        { name: 'demo-level', requiredCredentials: [] },
+        { name: 'demo-twin', requiredCredentials: [] },
+      ];
+    });
+    write(`${FOLDER}/sub-demo-twin.json`, read(SUB));
+    write(`${FOLDER}/screenshot-sub-demo-twin.png`, fs.readFileSync(file(SUB_PNG)));
+    expect(found().filter((item) => item === `${FOLDER}/workflow.json inconsistent`).length).toBe(
+      1,
+    );
   });
 
   it('requires the union of main and sub credentials under Required credentials', () => {
