@@ -7,7 +7,7 @@ import {
   type DashboardSnapshot,
   type SourceError,
 } from '@cc-setup/shared';
-import { readAgents } from './agents.js';
+import { readAgents, type AgentsResult } from './agents.js';
 import {
   GhError,
   GH_ISSUE_LIST,
@@ -18,6 +18,7 @@ import {
 } from './gh-runner.js';
 
 export const GITHUB_CACHE_MS = 60_000;
+export const GITHUB_FAILURE_CACHE_MS = 10_000;
 
 // Repo-Wurzel aus dem Pfad des Pakets (src/server bzw. dist/server), nie aus Anfrage oder cwd.
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -29,9 +30,11 @@ const GITHUB_MESSAGES: Record<GhFailure, string> = {
   overflow: 'GitHub-Antwort ist zu groß',
   failed: 'GitHub ist nicht erreichbar oder gh ist nicht angemeldet',
   invalid: 'GitHub-Antwort ist ungültig',
+  'not-found': 'gh (GitHub CLI) wurde nicht gefunden',
 };
 const REPO_INVALID_MESSAGE = 'Repository-Name von GitHub ist ungültig';
 const AGENTS_MESSAGE = 'Agentenliste konnte nicht gelesen werden';
+const AGENT_FILE_MESSAGE = 'Eine Agentendatei konnte nicht gelesen werden';
 
 interface GithubData {
   repo: string;
@@ -43,8 +46,11 @@ interface GithubData {
 export interface SnapshotSourceOptions {
   repoRoot?: string;
   runGh?: (args: readonly string[]) => Promise<unknown>;
-  readAgentList?: (repoRoot: string) => Promise<AgentInfo[]>;
+  readAgentList?: (repoRoot: string) => Promise<AgentsResult>;
+  /** Wanduhr, nur für generatedAt. */
   now?: () => number;
+  /** Monotone Uhr (ms) für das Cache-Alter. */
+  monotonic?: () => number;
   /** Nur Fehlerkategorien, nie Details. */
   log?: (message: string) => void;
 }
@@ -57,6 +63,7 @@ export function createSnapshotSource(
   const runGh = options.runGh ?? createGhRunner({ cwd: repoRoot });
   const readAgentList = options.readAgentList ?? readAgents;
   const now = options.now ?? Date.now;
+  const monotonic = options.monotonic ?? (() => performance.now());
   const log = options.log ?? (() => undefined);
 
   const category = (failure: unknown): GhFailure =>
@@ -100,19 +107,40 @@ export function createSnapshotSource(
     return { repo, issues, pullRequests, errors };
   }
 
-  let cached: { at: number; data: Promise<GithubData> } | undefined;
-  const github = (): Promise<GithubData> => {
-    if (cached === undefined || now() - cached.at >= GITHUB_CACHE_MS) {
-      cached = { at: now(), data: collect() };
+  let cached: { at: number; ttl: number; data: GithubData } | undefined;
+  let inFlight: Promise<GithubData> | undefined;
+
+  async function refresh(): Promise<GithubData> {
+    try {
+      const data = await collect();
+      const ttl = data.errors.length > 0 ? GITHUB_FAILURE_CACHE_MS : GITHUB_CACHE_MS;
+      cached = { at: monotonic(), ttl, data };
+      return data;
+    } finally {
+      inFlight = undefined;
     }
-    return cached.data;
+  }
+
+  const github = (): Promise<GithubData> => {
+    if (cached !== undefined) {
+      const age = monotonic() - cached.at;
+      // Negatives Alter (Uhrsprung) gilt als abgelaufen.
+      if (age >= 0 && age < cached.ttl) return Promise.resolve(cached.data);
+    }
+    inFlight ??= refresh();
+    return inFlight;
   };
 
   return async () => {
     const errors: SourceError[] = [];
     let agents: AgentInfo[] = [];
     try {
-      agents = await readAgentList(repoRoot);
+      const result = await readAgentList(repoRoot);
+      agents = result.agents;
+      if (result.unreadable > 0) {
+        log('source error: agents/file');
+        errors.push({ source: 'agents', message: AGENT_FILE_MESSAGE });
+      }
     } catch {
       log('source error: agents/read');
       errors.push({ source: 'agents', message: AGENTS_MESSAGE });

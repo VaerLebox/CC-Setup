@@ -2,7 +2,12 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AgentInfo } from '@cc-setup/shared';
 import { GH_ISSUE_LIST, GH_PR_LIST, GH_REPO_VIEW, GhError } from './gh-runner.js';
-import { GITHUB_CACHE_MS, REPO_ROOT, createSnapshotSource } from './snapshot-source.js';
+import {
+  GITHUB_CACHE_MS,
+  GITHUB_FAILURE_CACHE_MS,
+  REPO_ROOT,
+  createSnapshotSource,
+} from './snapshot-source.js';
 
 const agents: AgentInfo[] = [{ name: 'backend', description: 'Backend' }];
 const issue = {
@@ -36,8 +41,9 @@ function setup(replies: Partial<Record<'repo' | 'issues' | 'prs', Reply>> = {}) 
   const getSnapshot = createSnapshotSource({
     repoRoot: path.resolve('root'),
     runGh,
-    readAgentList: () => Promise.resolve(agents),
+    readAgentList: () => Promise.resolve({ agents, unreadable: 0 }),
     now: () => time,
+    monotonic: () => time,
     log: (m) => logs.push(m),
   });
   return {
@@ -137,14 +143,15 @@ describe('createSnapshotSource', () => {
     expect(JSON.stringify(snapshot) + logs.join()).not.toContain('/secret');
   });
 
-  it('caches a failure for 60 s, then retries and recovers', async () => {
+  it('caches a failure for 10 s, then retries and recovers', async () => {
     let failing = true;
     let time = 5_000;
     const calls: (readonly string[])[] = [];
     const getSnapshot = createSnapshotSource({
       repoRoot: path.resolve('root'),
       now: () => time,
-      readAgentList: () => Promise.resolve(agents),
+      monotonic: () => time,
+      readAgentList: () => Promise.resolve({ agents, unreadable: 0 }),
       runGh: (args) => {
         calls.push(args);
         if (failing) return Promise.reject(new GhError('failed'));
@@ -153,13 +160,73 @@ describe('createSnapshotSource', () => {
     });
     expect((await getSnapshot()).errors).toHaveLength(1);
     failing = false;
-    time += GITHUB_CACHE_MS - 1;
+    time += GITHUB_FAILURE_CACHE_MS - 1;
     expect((await getSnapshot()).errors).toHaveLength(1);
     expect(calls).toEqual([GH_REPO_VIEW]);
     time += 1;
     const recovered = await getSnapshot();
     expect(recovered.errors).toEqual([]);
     expect(recovered.repo).toBe('o/r');
+  });
+
+  it('(T1) one unreadable agent file gives one agents SourceError and keeps the agents', async () => {
+    const getSnapshot = createSnapshotSource({
+      runGh: (args) => Promise.resolve(args === GH_REPO_VIEW ? { nameWithOwner: 'o/r' } : []),
+      readAgentList: () => Promise.resolve({ agents, unreadable: 3 }),
+    });
+    const snapshot = await getSnapshot();
+    expect(snapshot.agents.map((a) => a.agent.name)).toEqual(['backend']);
+    expect(snapshot.errors).toEqual([
+      { source: 'agents', message: 'Eine Agentendatei konnte nicht gelesen werden' },
+    ]);
+  });
+
+  it('(S4) a clock jump back expires the cache; the wall clock only feeds generatedAt', async () => {
+    const { getSnapshot, calls, advance } = setup();
+    await getSnapshot();
+    advance(-5_000);
+    await getSnapshot();
+    expect(calls).toHaveLength(6);
+  });
+
+  it('(S4) never starts a second collect while one is in flight, even past the TTL', async () => {
+    let time = 0;
+    let started = 0;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const getSnapshot = createSnapshotSource({
+      repoRoot: path.resolve('root'),
+      now: () => time,
+      monotonic: () => time,
+      readAgentList: () => Promise.resolve({ agents, unreadable: 0 }),
+      runGh: async (args) => {
+        if (args === GH_REPO_VIEW) {
+          started++;
+          await gate;
+          return { nameWithOwner: 'o/r' };
+        }
+        return [];
+      },
+    });
+    const first = getSnapshot();
+    time += GITHUB_CACHE_MS * 10;
+    const second = getSnapshot();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(started).toBe(1);
+    release();
+    await Promise.all([first, second]);
+    expect(started).toBe(1);
+  });
+
+  it('(R3) success is cached for 60 s while a partial failure is retried after 10 s', async () => {
+    const { getSnapshot, calls, advance } = setup({ prs: new GhError('failed') });
+    await getSnapshot();
+    advance(GITHUB_FAILURE_CACHE_MS - 1);
+    await getSnapshot();
+    expect(calls).toHaveLength(3);
+    advance(1);
+    await getSnapshot();
+    expect(calls).toHaveLength(6);
   });
 
   it('reports distinct errors when issues and PRs fail differently, with repo kept', async () => {
