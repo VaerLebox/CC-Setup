@@ -149,3 +149,105 @@ describe('status messages', () => {
     expect(html).not.toMatch(/<(button|form|input|select|textarea)/);
   });
 });
+
+describe('look-alike URLs and odd data', () => {
+  const urls = [
+    'https://github.com.evil.tld/marc/cc-setup/issues/1',
+    'https://github.com@evil.tld/marc/cc-setup/issues/1',
+    'https://evil.tld/https://github.com/marc/cc-setup/issues/1',
+    'http://github.com/marc/cc-setup/issues/1',
+    'https://github.com/marc/cc-setup/issues/1?x=1',
+    'https://github.com/marc/cc-setup/issues/1#frag',
+    'https://github.com/marc/cc-setup/issues/2',
+    'https://github.com/marc/cc-setup/pull/1',
+    'data:text/html,<script>alert(1)</script>',
+    '//evil.tld/marc/cc-setup/issues/1',
+    '',
+  ];
+
+  it.each(urls)('renders no link for %j', (url) => {
+    const html = renderToStaticMarkup(
+      <Dashboard snapshot={snapshot({ unassigned: [item(1, { url })] })} />,
+    );
+    expect(html).not.toContain('<a');
+    expect(html).not.toContain('href=');
+    expect(html).toContain('Issue #1');
+  });
+
+  it('keeps the link for a PR with the correct pull URL', () => {
+    const html = renderToStaticMarkup(
+      <Dashboard snapshot={snapshot({ unassigned: [item(3, { kind: 'pr' })] })} />,
+    );
+    expect(html).toContain('href="https://github.com/marc/cc-setup/pull/3"');
+  });
+
+  it('escapes bidi characters as plain text and does not drop the label', () => {
+    const title = '\u202Egpj.exe\u2066 <b>fett</b>';
+    const html = renderToStaticMarkup(
+      <Dashboard snapshot={snapshot({ unassigned: [item(1, { title })] })} />,
+    );
+    expect(html).toContain('Issue #1: ');
+    expect(html).toContain('&lt;b&gt;fett&lt;/b&gt;');
+    expect(html).not.toContain('<b>');
+  });
+
+  it('escapes hostile agent names, roles and error messages', () => {
+    const html = view(
+      snapshot({
+        agents: [
+          {
+            agent: { name: '"><script>x</script>', description: '<i>rolle</i>' },
+            issues: [],
+            pullRequests: [],
+          },
+        ],
+        errors: [{ source: 'github', message: '<script>boom</script>' }],
+      }),
+    );
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('<i>');
+  });
+
+  it('renders very long titles and thousands of entries', () => {
+    const long = 'x'.repeat(100_000);
+    const many = Array.from({ length: 2000 }, (_v, i) => item(i + 1, { title: long.slice(0, 50) }));
+    const html = view(snapshot({ unassigned: [item(1, { title: long }), ...many.slice(1)] }));
+    expect(html).toContain('Issue #2000');
+    expect(html).toContain(long);
+  });
+
+  it('shows empty lists per agent with "Keine" and a zero count', () => {
+    const html = view(
+      snapshot({
+        agents: [{ agent: { name: 'leer', description: 'nichts' }, issues: [], pullRequests: [] }],
+      }),
+    );
+    expect(html).toContain('Offen: 0 (Issues: 0, PRs: 0)');
+    expect(html.match(/<p class="empty">Keine<\/p>/g)).toHaveLength(2);
+  });
+
+  it('labels each card by its heading for screen readers', () => {
+    const html = view(snapshot({ agents: [agentOf()] }));
+    expect(html).toContain('aria-labelledby="agent-frontend"');
+    expect(html).toContain('aria-labelledby="unassigned"');
+    expect(html).toContain('<h1>');
+  });
+
+  it('hides the check symbol from screen readers but keeps the text', () => {
+    const html = renderToStaticMarkup(<CheckBadge state="pending" />);
+    expect(html).toContain('<span aria-hidden="true">…</span> Prüfungen laufen');
+  });
+
+  it('shows the source error alert and the loading state exclusively', () => {
+    expect(view(null)).not.toContain('role="alert"');
+    expect(view(snapshot({ errors: [{ source: 'agents', message: 'm' }] }))).toContain(
+      'Nicht alle Daten konnten geladen werden',
+    );
+  });
+
+  it('uses no storage, inline handlers or raw HTML injection in the rendered output', () => {
+    const html = view(snapshot({ agents: [agentOf()], unassigned: [item(9)] }));
+    expect(html).not.toMatch(/\son[a-z]+=/);
+    expect(html).not.toContain('dangerouslySetInnerHTML');
+  });
+});

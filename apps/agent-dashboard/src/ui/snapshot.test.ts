@@ -46,12 +46,43 @@ describe('isDashboardSnapshot', () => {
     ['bad draft', { ...full, unassigned: [{ ...item(1), isDraft: 'ja' }] }],
     ['fractional number', { ...full, unassigned: [item(1.5)] }],
     ['errors not objects', { ...full, errors: ['x'] }],
+    ['errors not array', { ...full, errors: 'x' }],
+    ['version missing', { ...full, version: undefined }],
+    ['version as string', { ...full, version: '1' }],
+    ['generatedAt missing', { ...full, generatedAt: undefined }],
+    ['unassigned missing', { ...full, unassigned: undefined }],
+    ['item without title', { ...full, unassigned: [{ ...item(1), title: undefined }] }],
+    ['item without url', { ...full, unassigned: [{ ...item(1), url: undefined }] }],
+    ['item number as string', { ...full, unassigned: [{ ...item(1), number: '1' }] }],
+    ['item checks missing', { ...full, unassigned: [{ ...item(1), checks: undefined }] }],
+    ['item checks unknown status', { ...full, unassigned: [{ ...item(1), checks: 'queued' }] }],
+    ['item is null', { ...full, unassigned: [null] }],
+    ['issues not array', { ...full, agents: [{ agent, issues: 'x', pullRequests: [] }] }],
+    ['pullRequests missing', { ...full, agents: [{ agent, issues: [] }] }],
+    ['one bad item among many', { ...full, unassigned: [item(1), item(2), { kind: 'issue' }] }],
+    [
+      'agent description missing',
+      { ...full, agents: [{ agent: { name: 'a' }, issues: [], pullRequests: [] }] },
+    ],
     [
       'bad color',
       { ...full, agents: [{ agent: { ...agent, color: 1 }, issues: [], pullRequests: [] }] },
     ],
   ])('rejects %s', (_name, value) => {
     expect(isDashboardSnapshot(value)).toBe(false);
+  });
+});
+
+describe('isDashboardSnapshot with odd but valid data', () => {
+  it('accepts very long titles, bidi characters and large lists', () => {
+    const many = Array.from({ length: 5000 }, (_v, i) =>
+      item(i + 1, { title: `\u202Etitel${'x'.repeat(10_000)}\u2066` }),
+    );
+    expect(isDashboardSnapshot(snapshot({ unassigned: many }))).toBe(true);
+  });
+
+  it('ignores unknown extra fields such as activity', () => {
+    expect(isDashboardSnapshot({ ...full, activity: [{ x: 1 }] })).toBe(true);
   });
 });
 
@@ -68,6 +99,36 @@ describe('fetchSnapshot', () => {
     expect(await fetchSnapshot(failing)).toEqual({ ok: false, message: MESSAGE_UNREACHABLE });
     const http500 = vi.fn().mockResolvedValue(jsonResponse({}, false));
     expect(await fetchSnapshot(http500)).toEqual({ ok: false, message: MESSAGE_UNREACHABLE });
+  });
+
+  it('reports an unreachable service on a timeout or abort error', async () => {
+    const aborted = vi.fn().mockRejectedValue(new DOMException('timeout', 'AbortError'));
+    expect(await fetchSnapshot(aborted)).toEqual({ ok: false, message: MESSAGE_UNREACHABLE });
+  });
+
+  it('reports an unreachable service for non-200 answers without reading the body', async () => {
+    const json = vi.fn();
+    const notFound = vi.fn().mockResolvedValue({ ok: false, status: 404, json });
+    expect(await fetchSnapshot(notFound)).toEqual({ ok: false, message: MESSAGE_UNREACHABLE });
+    expect(json).not.toHaveBeenCalled();
+  });
+
+  it('reports an unreachable service when the body is not valid JSON', async () => {
+    const broken = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () => Promise.reject(new SyntaxError('Unexpected token')),
+    });
+    expect(await fetchSnapshot(broken)).toEqual({ ok: false, message: MESSAGE_UNREACHABLE });
+  });
+
+  it.each([null, 'text', 42, []])('reports an invalid format for JSON body %j', async (body) => {
+    const odd = vi.fn().mockResolvedValue(jsonResponse(body));
+    expect(await fetchSnapshot(odd)).toEqual({ ok: false, message: MESSAGE_INVALID });
+  });
+
+  it('reports an invalid format for a wrong version', async () => {
+    const wrong = vi.fn().mockResolvedValue(jsonResponse({ ...full, version: 2 }));
+    expect(await fetchSnapshot(wrong)).toEqual({ ok: false, message: MESSAGE_INVALID });
   });
 
   it('reports an invalid format', async () => {
@@ -105,6 +166,25 @@ describe('startPolling', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(load).toHaveBeenCalledTimes(2);
     stop();
+  });
+
+  it('keeps polling after a failed result and reports it', async () => {
+    vi.useFakeTimers();
+    const failure: FetchResult = { ok: false, message: 'offline' };
+    const load = vi.fn().mockResolvedValue(failure);
+    const onResult = vi.fn();
+    const stop = startPolling(load, onResult, 1000);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(onResult).toHaveBeenLastCalledWith(failure);
+    stop();
+  });
+
+  it('does not leave timers behind after stopping', () => {
+    vi.useFakeTimers();
+    const stop = startPolling(vi.fn().mockResolvedValue({ ok: false, message: 'x' }), vi.fn());
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('ignores a response that arrives after stopping', async () => {
