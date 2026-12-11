@@ -5,10 +5,12 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { chunk, makePng, metadataChunks } from './png.test-helper.js';
+import { checkShowcaseFiles } from './showcase.js';
 
 // Release allowlist with sub-workflow files (issue #122, ADR 0006 section 5).
 // U8: the pattern in assemble-release.mjs equals the one in the workflow template.
-// The third copy (src/showcase.ts) is added by #121; whoever merges last adds that comparison.
+// The third copy (src/showcase.ts) is compared through the same path table, not through .source:
+// WORKFLOW_FILE there is not exported and stricter (sub--x.json is rejected there, not by SHOWCASE_PATH).
 const scriptPath = path.resolve(import.meta.dirname, '..', 'publish', 'assemble-release.mjs');
 const templatePath = path.resolve(
   import.meta.dirname,
@@ -97,6 +99,20 @@ describe('release allowlist with sub-workflow files', () => {
     const template = new RegExp(match?.[1] ?? '');
     expect(script.SHOWCASE_PATH.test(name)).toBe(ok);
     expect(template.test(name)).toBe(ok);
+    const meta = {
+      slug: 'a-b',
+      requiredCredentials: [],
+      origin: 'new' as const,
+      allowedValues: [],
+      subWorkflows: [{ name: 'x', requiredCredentials: [] }],
+    };
+    const rejected = checkShowcaseFiles(
+      new Map([[name, Buffer.from('{}')]]),
+      undefined,
+      new Map([['a-b', meta]]),
+      [],
+    ).some((item) => item.kind === 'unexpected-file');
+    expect(rejected).toBe(!ok);
   });
 
   it('accepts sub-x.json and screenshot-sub-x.png', () => {
