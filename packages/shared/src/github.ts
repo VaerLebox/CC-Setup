@@ -13,8 +13,13 @@ const REPO = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/
 const BRANCH = /^(?:feat|fix|docs|chore|test)\/([1-9][0-9]{0,8})-[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 // Steuerzeichen (Cc: C0, DEL, C1), Formatzeichen (Cf: Bidi, Zero-Width, U+00AD, U+FEFF …)
-// sowie Zeilen-/Absatztrenner (Zl, Zp: U+2028/U+2029).
-const UNSAFE_TEXT_CHARS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+// Zeilen-/Absatztrenner (Zl, Zp: U+2028/U+2029), Private Use (Co), einzelne Surrogate (Cs)
+// sowie unsichtbar darstellbare Füller: Hangul-Füller (U+115F, U+3164, U+FFA0) und Braille-Leerzeichen (U+2800).
+// Default_Ignorable_Code_Point deckt weitere unsichtbare Zeichen ab (U+034F, U+1160, Variation Selectors
+// U+FE00-FE0F und U+E0100-E01EF, U+180B-180D, U+2065). Hinweis: Das entfernt auch U+FE0F und ZWJ, einzelne
+// Emoji bleiben lesbar, Emoji-Sequenzen werden für die Anzeige in ihre Bestandteile zerlegt.
+const UNSAFE_TEXT_CHARS =
+  /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}\u115F\u3164\uFFA0\u2800]/gu;
 
 type Kind = WorkItem['kind'];
 

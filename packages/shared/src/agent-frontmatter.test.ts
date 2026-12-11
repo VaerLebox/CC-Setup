@@ -126,6 +126,19 @@ describe('parseAgentFrontmatter', () => {
     expect(agent).toEqual({ name: 'a', description: 'd' });
   });
 
+  it.each(['name : evil', 'name\t: evil', '"name": evil', "'name': evil", '"description" : evil'])(
+    'rejects key variant %s',
+    (variant) => {
+      expect(parseAgentFrontmatter(doc(`name: backend\ndescription: d\n${variant}`))).toBeNull();
+    },
+  );
+
+  it('rejects the duplicate-name example from the issue', () => {
+    expect(
+      parseAgentFrontmatter('---\nname: backend\ndescription: d\nname : evil\n---'),
+    ).toBeNull();
+  });
+
   it('supports quotes and CRLF', () => {
     expect(parseAgentFrontmatter('---\r\nname: "a"\r\ndescription: \'hi\'\r\n---\r\n')).toEqual({
       name: 'a',
@@ -177,7 +190,7 @@ describe('parseAgentFrontmatter', () => {
 
   it('strips control, bidi and invisible characters from the description', () => {
     const agent = parseAgentFrontmatter(
-      doc('name: a\ndescription: he\u0007l\u0085l\u202Eo\u200B\u00AD\uFEFF'),
+      doc('name: a\ndescription: he\u0007ll\u202Eo\u200B\u00AD\uFEFF'),
     );
     expect(agent?.description).toBe('hello');
   });
@@ -219,5 +232,24 @@ describe('parseAgentFrontmatter', () => {
     const input = `---\nname: a\ndescription: d\n${'x: y\n'.repeat(12_000)}---\n`;
     expect(input.length).toBeLessThan(65_536);
     expect(parseAgentFrontmatter(input)).toBeNull();
+  });
+});
+
+describe('parseAgentFrontmatter obfuscated keys and line breaks', () => {
+  it.each([
+    ['escaped quoted key', '"n\\x61me": evil\nname: a\ndescription: d'],
+    ['single-quoted key', "'name': evil\nname: a\ndescription: d"],
+    ['explicit key', '? name\n: evil\nname: a\ndescription: d'],
+  ])('returns null for %s', (_label, fields) => {
+    expect(parseAgentFrontmatter(doc(fields))).toBeNull();
+  });
+
+  it.each([
+    ['lone CR', '\r'],
+    ['NEL', '\u0085'],
+    ['LS', '\u2028'],
+    ['PS', '\u2029'],
+  ])('returns null for %s inside a line', (_label, br) => {
+    expect(parseAgentFrontmatter(doc(`name: a\ndescription: d${br}name: evil`))).toBeNull();
   });
 });

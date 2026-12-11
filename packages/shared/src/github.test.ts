@@ -255,6 +255,19 @@ describe('parseGhIssues / parseGhPullRequests', () => {
   });
 });
 
+describe('sanitizeDisplayText default-ignorable characters', () => {
+  it.each([
+    ['U+034F', '\u034F'],
+    ['U+1160', '\u1160'],
+    ['U+FE0F', '\uFE0F'],
+    ['U+E0100', '\u{E0100}'],
+    ['U+180B', '\u180B'],
+    ['U+2065', '\u2065'],
+  ])('removes %s', (_name, char) => {
+    expect(sanitizeDisplayText(`a${char}b`, 300)).toBe('ab');
+  });
+});
+
 describe('sanitizeDisplayText (T-2)', () => {
   it('removes C0, C1 and bidi control characters', () => {
     const dirty = 'a\u0000b\u001fc\u007fd\u0085e\u009ff\u200Eg\u200Fh\u202Ai\u202Ej\u2066k\u2069l';
@@ -271,6 +284,17 @@ describe('sanitizeDisplayText (T-2)', () => {
   it('returns an empty string if nothing visible is left (callers drop the entry)', () => {
     expect(sanitizeDisplayText('\u200B\u202E \u2028', 300)).toBe('');
     expect(parseGhIssues([issue({ title: '\u200B\u200D' })], REPO)).toEqual([]);
+  });
+  it('removes private use characters and lone surrogates', () => {
+    expect(sanitizeDisplayText('a\uE000b\u{F0000}c\uD800d\uDC00e', 300)).toBe('abcde');
+    expect(sanitizeDisplayText('😀', 300)).toBe('😀');
+  });
+  it('removes Hangul fillers and braille blank', () => {
+    expect(sanitizeDisplayText('a\u115F\u3164\uFFA0\u2800b', 300)).toBe('ab');
+  });
+  it('drops titles that are visually empty after cleanup', () => {
+    expect(sanitizeDisplayText('\u3164\u2800\uE000', 300)).toBe('');
+    expect(parseGhIssues([issue({ title: '\u3164\u2800' })], REPO)).toEqual([]);
   });
   it('keeps ordinary text, umlauts and emoji', () => {
     expect(sanitizeDisplayText('Größe 😀 – ok', 300)).toBe('Größe 😀 – ok');
