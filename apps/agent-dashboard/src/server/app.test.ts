@@ -1,7 +1,7 @@
 import net from 'node:net';
 import os from 'node:os';
 import { describe, expect, it } from 'vitest';
-import { launch, placeholderSnapshot, stopOnSignals } from './app.js';
+import { launch, stopOnSignals } from './app.js';
 
 // Freien Port vom Betriebssystem holen statt eines festen Ports (parsePort erlaubt kein 0).
 function freePort(): Promise<number> {
@@ -45,8 +45,29 @@ describe('launch', () => {
     expect(out.errors[0]).toMatch(/DASHBOARD_PORT/);
   });
 
-  it('serves a placeholder snapshot until the real source exists', async () => {
-    expect((await placeholderSnapshot()).version).toBe(1);
+  it('serves the snapshot from the injected data source on GET /api/snapshot', async () => {
+    const out = io();
+    const snapshot = {
+      version: 1 as const,
+      generatedAt: '2026-01-01T00:00:00.000Z',
+      repo: 'o/r',
+      agents: [],
+      unassigned: [],
+      errors: [],
+    };
+    const result = await launch(
+      { DASHBOARD_PORT: String(await freePort()) },
+      out.log,
+      out.error,
+      os.tmpdir(),
+      () => Promise.resolve(snapshot),
+    );
+    const port = result.dashboard?.port ?? 0;
+    const body: unknown = await (
+      await fetch(`http://127.0.0.1:${String(port)}/api/snapshot`)
+    ).json();
+    await result.dashboard?.close();
+    expect(body).toEqual(snapshot);
   });
 
   it('stops the dashboard on SIGINT and SIGTERM', async () => {
