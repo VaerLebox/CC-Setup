@@ -23,6 +23,7 @@ const MODEL = /^[a-z0-9.-]{1,40}$/;
 const BLOCK_SCALAR = /^[>|][+-]?[0-9]*$/;
 const TOP_LEVEL_KEY = /^([A-Za-z][A-Za-z0-9_-]*):(.*)$/;
 // Schreibweisen, die ein YAML-Parser als bekannten Schlüssel läse (`name : x`, `"name": x`).
+const ODD_LINE_BREAK = /[\r\u0085\u2028\u2029]/;
 const LOOSE_KNOWN_KEY = /^(["']?)(?:name|description|model|color)\1[ \t]*:/;
 
 function unquote(raw: string): string {
@@ -40,11 +41,19 @@ function readTopLevelFields(markdown: string): Map<string, string> | null {
   if (lines[0] !== '---') {
     return null;
   }
+  // Übrig gebliebene Zeilenumbrüche (einzelnes CR, NEL, LS, PS) werden von YAML-Parsern anders gelesen.
+  if (lines.some((line) => ODD_LINE_BREAK.test(line))) {
+    return null;
+  }
   const fields = new Map<string, string>();
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i] ?? '';
     if (line === '---') {
       return fields;
+    }
+    // Maskierte/gequotete Schlüssel (`"n\x61me"`) und explizite Schlüssel (`? name`) sind nicht prüfbar.
+    if (/^["'?]/.test(line)) {
+      return null;
     }
     const match = TOP_LEVEL_KEY.exec(line);
     if (match?.[1] === undefined) {

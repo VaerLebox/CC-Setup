@@ -255,6 +255,19 @@ describe('parseGhIssues / parseGhPullRequests', () => {
   });
 });
 
+describe('sanitizeDisplayText default-ignorable characters', () => {
+  it.each([
+    ['U+034F', '\u034F'],
+    ['U+1160', '\u1160'],
+    ['U+FE0F', '\uFE0F'],
+    ['U+E0100', '\u{E0100}'],
+    ['U+180B', '\u180B'],
+    ['U+2065', '\u2065'],
+  ])('removes %s', (_name, char) => {
+    expect(sanitizeDisplayText(`a${char}b`, 300)).toBe('ab');
+  });
+});
+
 describe('sanitizeDisplayText (T-2)', () => {
   it('removes C0, C1 and bidi control characters', () => {
     const dirty = 'a\u0000b\u001fc\u007fd\u0085e\u009ff\u200Eg\u200Fh\u202Ai\u202Ej\u2066k\u2069l';
