@@ -1,0 +1,1205 @@
+{
+  "name": "Overdue invoice reminders (dunning run)",
+  "nodes": [
+    {
+      "id": "8c74d5d8-376b-4eb9-9c64-d21a63a89419",
+      "name": "Weekly Monday 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        160
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c5ffda43-730f-4eca-95a8-d37d793fd947",
+      "name": "Configuration",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        400,
+        160
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-ref",
+              "name": "referenceDate",
+              "value": "={{ $json.referenceDate || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-anchor",
+              "name": "sampleAnchorDate",
+              "value": "={{ $json.sampleAnchorDate || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-rem",
+              "name": "reminderUntilDay",
+              "value": 14,
+              "type": "number"
+            },
+            {
+              "id": "cfg-d1",
+              "name": "firstDunningUntilDay",
+              "value": 30,
+              "type": "number"
+            },
+            {
+              "id": "cfg-tol",
+              "name": "amountTolerance",
+              "value": 0.5,
+              "type": "number"
+            },
+            {
+              "id": "cfg-prior",
+              "name": "priorStateJson",
+              "value": "={{ $json.priorState !== undefined ? JSON.stringify($json.priorState) : '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "notes": "Single place for the reference date and the thresholds. Leave referenceDate empty to use today, or enter YYYY-MM-DD to fix it for tests."
+    },
+    {
+      "id": "d02108f7-beef-4905-91a6-750c4175606c",
+      "name": "Sample invoices",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        480
+      ],
+      "parameters": {
+        "jsCode": "// Invented sample data (fictional companies, example.com addresses).\n// Due dates are derived from the anchor date (default: the reference date), so every threshold is hit on any run day.\nconst cfg = $('Configuration').first().json;\nconst todayText = new Date().toISOString().slice(0, 10);\nconst refText = String(cfg.referenceDate || '').trim() || todayText;\nconst anchorText = String(cfg.sampleAnchorDate || '').trim() || refText;\nconst isDay = (t) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(t) && !Number.isNaN(Date.parse(t + 'T00:00:00Z'));\nconst base = Date.parse((isDay(anchorText) ? anchorText : todayText) + 'T00:00:00Z');\n\nfunction dueDaysAgo(days) {\n  return new Date(base - days * 86400000).toISOString().slice(0, 10);\n}\nfunction row(n, company, mail, total, paid, status, due) {\n  return { json: { invoiceNumber: 'INV-' + n, company, contactEmail: mail, amountTotal: total, amountPaid: paid, status, dueDate: due } };\n}\n\nreturn [\n  row(1001, 'Brightwater Studio', 'billing.brightwater@example.com', 480, 0, 'open', dueDaysAgo(-7)),\n  row(1002, 'Kestrel Logistics', 'billing.kestrel@example.com', 1250, 0, 'open', dueDaysAgo(0)),\n  row(1003, 'Larkspur Bakery', 'billing.larkspur@example.com', 96.5, 0, 'open', dueDaysAgo(1)),\n  row(1004, 'Mossgrove Print', 'billing.mossgrove@example.com', 310, 0, 'open', dueDaysAgo(14)),\n  row(1005, 'Quillfeather Books', 'billing.quillfeather@example.com', 720, 20, 'open', dueDaysAgo(15)),\n  row(1006, 'Ironbark Tools', 'billing.ironbark@example.com', 2100, 0, 'open', dueDaysAgo(30)),\n  row(1007, 'Tidewater Cafe', 'billing.tidewater@example.com', 185.25, 0, 'open', dueDaysAgo(31)),\n  row(1008, 'Underhill Gardens', 'billing.underhill@example.com', 940, 140, 'open', dueDaysAgo(75)),\n  row(1009, 'Wrenfield Cycles', 'billing.wrenfield@example.com', 530, 530, 'paid', dueDaysAgo(40)),\n  row(1010, 'Yarrow Textiles', 'billing.yarrow@example.com', 260, 260, 'open', dueDaysAgo(20)),\n  row(1011, 'Zephyr Signs', 'billing.zephyr@example.com', 150, 0, 'open', '2026-02-30'),\n  row(1012, 'Amberly Records', 'billing.amberly@example.com', -80, 0, 'open', dueDaysAgo(10)),\n  row(1013, 'Birchline Joinery', 'billing.birchline@example.com', 410, 0, 'open', ''),\n];"
+      },
+      "notes": "Invented sample data. Replace with a real invoice source. Due dates are derived from the reference date."
+    },
+    {
+      "id": "a68b2b35-d6ca-42ab-8b7b-ffe9ef3b1890",
+      "name": "Route by level",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1216,
+        240
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "reminder"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Reminder"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "dunning1"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "1st dunning"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "dunning2"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "2nd dunning"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "already-sent"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Already sent"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Skipped"
+        }
+      }
+    },
+    {
+      "id": "114850c4-b2bc-464e-873e-977ed5a7ea28",
+      "name": "Draft reminder",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1424,
+        192
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "r-subj",
+              "name": "draftSubject",
+              "value": "=Friendly reminder: invoice {{ $json.invoiceNumber }}",
+              "type": "string"
+            },
+            {
+              "id": "r-body",
+              "name": "draftBody",
+              "value": "=Dear {{ $json.company }} team,\n\nour invoice {{ $json.invoiceNumber }} is {{ $json.daysOverdue }} day(s) past its due date. The open amount is {{ $json.openAmount.toFixed(2) }} EUR. If you have already paid, please ignore this message.\n\nKind regards\nAccounts receivable",
+              "type": "string"
+            },
+            {
+              "id": "r-sent",
+              "name": "sent",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "4e502451-2e39-4f00-8445-e5206a8b85c6",
+      "name": "Draft 1st dunning",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1424,
+        336
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1-subj",
+              "name": "draftSubject",
+              "value": "=1st dunning: invoice {{ $json.invoiceNumber }}",
+              "type": "string"
+            },
+            {
+              "id": "d1-body",
+              "name": "draftBody",
+              "value": "=Dear {{ $json.company }} team,\n\ninvoice {{ $json.invoiceNumber }} is now {{ $json.daysOverdue }} days overdue and we have not received a payment yet. Please transfer the open amount of {{ $json.openAmount.toFixed(2) }} EUR within 7 days.\n\nKind regards\nAccounts receivable",
+              "type": "string"
+            },
+            {
+              "id": "d1-sent",
+              "name": "sent",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "f736e9f7-8e8a-437f-89f9-662eea17e106",
+      "name": "Draft 2nd dunning",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1424,
+        480
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d2-subj",
+              "name": "draftSubject",
+              "value": "=2nd dunning (final notice): invoice {{ $json.invoiceNumber }}",
+              "type": "string"
+            },
+            {
+              "id": "d2-body",
+              "name": "draftBody",
+              "value": "=Dear {{ $json.company }} team,\n\ninvoice {{ $json.invoiceNumber }} is {{ $json.daysOverdue }} days overdue despite our earlier messages. Please pay the open amount of {{ $json.openAmount.toFixed(2) }} EUR within 5 days. Otherwise we will have to take further steps.\n\nKind regards\nAccounts receivable",
+              "type": "string"
+            },
+            {
+              "id": "d2-sent",
+              "name": "sent",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "a24aacc6-6a15-4f18-b794-9ae44af75af9",
+      "name": "Flag data problem",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1136,
+        480
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e-level",
+              "name": "level",
+              "value": "error",
+              "type": "string"
+            },
+            {
+              "id": "e-hint",
+              "name": "hint",
+              "value": "={{ String($json.error || '').replace(/^[^:]*: /, '') }}",
+              "type": "string"
+            },
+            {
+              "id": "e-note",
+              "name": "action",
+              "value": "Check this invoice by hand. No draft was created.",
+              "type": "string"
+            },
+            {
+              "id": "e-sent",
+              "name": "sent",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "notes": "Invoices with bad data end up here with a hint instead of crashing the run."
+    },
+    {
+      "id": "639fd32e-dff4-43af-9475-12b3a2d7e9b6",
+      "name": "Skip (paid, nothing open or not due)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        608
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "585912de-bf48-4f31-978a-6be979de395b",
+      "name": "Sample payments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        480
+      ],
+      "parameters": {
+        "jsCode": "// Invented sample payments (no real accounts).\nconst pay = (paymentId, amount, reference) => ({ json: { paymentId, amount, reference } });\nreturn [\n  pay('PAY-9001', 96.5, 'Payment INV-1003'),\n  pay('PAY-9002', 300, 'INV-1005 first part'),\n  pay('PAY-9003', 2099.8, 'Payment for invoice inv-1006'),\n  pay('PAY-9004', 100, 'INV 1007 first half'),\n  pay('PAY-9005', 80, 'INV-1007 second part'),\n  pay('PAY-9006', 800, 'INV-1008'),\n  pay('PAY-9007', 1300, 'INV-1002 payment'),\n  pay('PAY-9008', 250, 'Consulting Q4, thanks'),\n  pay('PAY-9009', 75, 'INV-9999'),\n];"
+      },
+      "notes": "Invented incoming payments. Replace with a bank export."
+    },
+    {
+      "id": "90678b70-0643-4222-a71e-d2ae11ab310a",
+      "name": "Reconcile payments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        512,
+        480
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Configuration').first().json;\nconst todayText = new Date().toISOString().slice(0, 10);\nconst referenceDate = String(cfg.referenceDate || '').trim() || todayText;\nconst tolerance = typeof cfg.amountTolerance === 'number' ? cfg.amountTolerance : 0;\nconst invoices = $('Sample invoices').all().map((i) => i.json);\nconst payments = $('Sample payments').all().map((i) => i.json);\nconst known = new Set(invoices.map((i) => i.invoiceNumber));\nconst byInvoice = {};\nconst unmatched = [];\n\nfor (const p of payments) {\n  const m = /inv[- ]?([0-9]{4})/i.exec(String(p.reference || ''));\n  const num = m ? 'INV-' + m[1] : null;\n  if (num && known.has(num)) {\n    (byInvoice[num] = byInvoice[num] || []).push(p);\n  } else {\n    unmatched.push({ json: { kind: 'unmatchedPayment', paymentId: p.paymentId, amount: p.amount, reference: p.reference, hint: num ? 'Unknown invoice ' + num : 'No invoice number in reference', action: 'Review by hand. No invoice was changed.', sent: false } });\n  }\n}\n\nconst rows = invoices.map((inv) => {\n  const pays = byInvoice[inv.invoiceNumber] || [];\n  const paymentTotal = pays.reduce((s, p) => s + Math.round(p.amount * 100), 0) / 100;\n  const numeric = typeof inv.amountTotal === 'number' && typeof inv.amountPaid === 'number';\n  let openAmount = null;\n  let paymentStatus = 'none';\n  if (numeric) {\n    const raw = Math.round((inv.amountTotal - inv.amountPaid - paymentTotal) * 100) / 100;\n    openAmount = Math.abs(raw) <= tolerance ? 0 : raw;\n    if (pays.length > 0) paymentStatus = openAmount < 0 ? 'overpaid' : openAmount === 0 ? 'settled' : 'partial';\n  }\n  return { json: {\n    kind: 'invoice',\n    invoiceNumber: inv.invoiceNumber,\n    company: inv.company,\n    contactEmail: inv.contactEmail,\n    amountTotal: inv.amountTotal,\n    amountPaid: numeric ? Math.round((inv.amountPaid + paymentTotal) * 100) / 100 : inv.amountPaid,\n    status: inv.status,\n    dueDate: inv.dueDate,\n    referenceDate,\n    paymentsReceived: pays.length,\n    paymentTotal,\n    paymentStatus,\n    openAmount,\n  } };\n});\nreturn rows.concat(unmatched);"
+      },
+      "notes": "Matches payments to invoices by the number in the reference. Differences up to the tolerance count as settled. Unmatched payments become their own items."
+    },
+    {
+      "id": "ad6c0c84-49e4-4bb3-8485-ea7d9ff4324e",
+      "name": "Invoice or payment?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        656,
+        480
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "is-invoice",
+              "leftValue": "={{ $json.kind }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "invoice"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "bf369eb0-b17c-4350-b2dd-f303b551ccfe",
+      "name": "Calculate level (sub-workflow)",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        864,
+        464
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Dunning level (sub-workflow)"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "invoiceNumber": "={{ $json.invoiceNumber }}",
+            "status": "={{ $json.status }}",
+            "amountTotal": "={{ $json.amountTotal }}",
+            "openAmount": "={{ $json.openAmount }}",
+            "dueDate": "={{ $json.dueDate }}",
+            "referenceDate": "={{ $json.referenceDate }}",
+            "reminderUntilDay": "={{ $('Configuration').first().json.reminderUntilDay }}",
+            "firstDunningUntilDay": "={{ $('Configuration').first().json.firstDunningUntilDay }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "invoiceNumber",
+              "displayName": "invoiceNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "amountTotal",
+              "displayName": "amountTotal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "any"
+            },
+            {
+              "id": "openAmount",
+              "displayName": "openAmount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "any"
+            },
+            {
+              "id": "dueDate",
+              "displayName": "dueDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "any"
+            },
+            {
+              "id": "referenceDate",
+              "displayName": "referenceDate",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "reminderUntilDay",
+              "displayName": "reminderUntilDay",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            },
+            {
+              "id": "firstDunningUntilDay",
+              "displayName": "firstDunningUntilDay",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "mode": "each",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "6a3543c0-5080-4004-8a71-71ab18938541",
+      "name": "Apply stored level",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1056,
+        288
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Configuration').first().json;\nconst store = $getWorkflowStaticData('global');\nlet prior = store.levels || {};\nlet stateSource = 'workflow static data';\nif (cfg.priorStateJson) {\n  try {\n    prior = JSON.parse(cfg.priorStateJson);\n    stateSource = 'trigger input (test)';\n  } catch (err) {\n    prior = {};\n    stateSource = 'invalid trigger input ignored';\n  }\n}\nconst rank = { reminder: 1, dunning1: 2, dunning2: 3 };\nconst info = {};\nfor (const i of $('Reconcile payments').all()) info[i.json.invoiceNumber] = i.json;\n\nreturn $input.all().map((i) => {\n  const r = i.json;\n  const base = { ...(info[r.invoiceNumber] || {}), ...r, priorLevel: prior[r.invoiceNumber] || null, stateSource, sent: false };\n  if (r.level === 'skip') return { json: { ...base, action: 'skip', route: 'skip' } };\n  const already = (rank[base.priorLevel] || 0) >= rank[r.level];\n  return { json: { ...base, action: already ? 'already-sent' : 'draft', route: already ? 'already-sent' : r.level } };\n});"
+      },
+      "notes": "Compares the new level with the level stored for the invoice. Same or lower level: already sent, no new draft. Higher level: escalation."
+    },
+    {
+      "id": "da3ba78e-6b4e-4700-a841-90b2ad036ced",
+      "name": "Collect drafts",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1600,
+        320
+      ],
+      "parameters": {
+        "numberInputs": 3
+      }
+    },
+    {
+      "id": "992be0e9-d938-4c46-880e-d8f276178739",
+      "name": "Build approval request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1776,
+        336
+      ],
+      "parameters": {
+        "jsCode": "const drafts = $input.all().map((i) => i.json);\nif (drafts.length === 0) return [];\nconst esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;').replace(/'/g, '&#39;');\nconst lines = drafts.map((d) => esc(d.invoiceNumber) + ' (' + esc(d.company) + '): ' + esc(d.draftSubject));\nreturn [{ json: { draftCount: drafts.length, overview: lines.join('<br>'), drafts } }];"
+      },
+      "notes": "Bundles all drafts into one approval request. No drafts: nothing to approve, the run ends here for this branch."
+    },
+    {
+      "id": "82e24821-c5e8-4c90-9583-712a27e34b2c",
+      "name": "Wait for approval (form)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1936,
+        336
+      ],
+      "parameters": {
+        "resume": "form",
+        "formTitle": "Approve dunning drafts",
+        "formDescription": "={{ 'Drafts waiting for approval: ' + $json.draftCount + '<br>' + $json.overview + '<br>Nothing is sent. This only records the decision.' }}",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Decision",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve"
+                  },
+                  {
+                    "option": "Reject"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Comment",
+              "fieldType": "textarea"
+            }
+          ]
+        },
+        "limitWaitTime": true,
+        "resumeAmount": 24,
+        "options": {}
+      }
+    },
+    {
+      "id": "e6f43f37-44ed-4fd0-9fee-d0b89aa63bfd",
+      "name": "Route decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2096,
+        320
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.Decision ?? '' }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "Approve"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Approved"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.Decision ?? '' }}",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "rightValue": "Reject"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Rejected"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Timed out"
+        }
+      }
+    },
+    {
+      "id": "a5fce4ef-4ab8-47fb-9462-33e5943a0afe",
+      "name": "Mark approved and store levels",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2272,
+        208
+      ],
+      "parameters": {
+        "jsCode": "const drafts = $('Build approval request').first().json.drafts;\nconst form = ($input.first() || { json: {} }).json;\nconst store = $getWorkflowStaticData('global');\nstore.levels = store.levels || {};\nreturn drafts.map((d) => {\n  store.levels[d.invoiceNumber] = d.level;\n  return { json: { ...d, approval: 'approved', approvalComment: form.Comment || '', sent: false } };\n});"
+      },
+      "notes": "Only here the new levels are written to the workflow static data (stored state)."
+    },
+    {
+      "id": "cc9560ae-420e-46a6-ad4f-d34dd18e2bac",
+      "name": "Mark rejected",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2272,
+        336
+      ],
+      "parameters": {
+        "jsCode": "const drafts = $('Build approval request').first().json.drafts;\nconst form = ($input.first() || { json: {} }).json;\nreturn drafts.map((d) => ({ json: { ...d, approval: 'rejected', approvalComment: form.Comment || '', sent: false } }));"
+      },
+      "notes": "Stored levels stay unchanged, so the next run drafts again."
+    },
+    {
+      "id": "ef291d78-c149-41b7-9108-a9792faa0791",
+      "name": "Mark timed out",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2272,
+        464
+      ],
+      "parameters": {
+        "jsCode": "const drafts = $('Build approval request').first().json.drafts;\nreturn drafts.map((d) => ({ json: { ...d, approval: 'timeout', approvalComment: '', sent: false } }));"
+      },
+      "notes": "No answer within the limit: treated like a rejection. Stored levels stay unchanged."
+    },
+    {
+      "id": "ce38e337-738a-4cbd-a6a9-5a8e2fc12aac",
+      "name": "Collect results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2448,
+        272
+      ],
+      "parameters": {
+        "numberInputs": 7
+      }
+    },
+    {
+      "id": "0c11f867-3d6d-4356-9b76-23cd0b1234e3",
+      "name": "Summary per level",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2576,
+        352
+      ],
+      "parameters": {
+        "jsCode": "const items = $input.all().map((i) => i.json);\nconst invoices = items.filter((r) => r.kind === 'invoice');\nconst drafted = invoices.filter((r) => r.action === 'draft');\nconst names = { reminder: 'Reminder', dunning1: '1st dunning', dunning2: '2nd dunning' };\nconst levels = Object.keys(names).map((key) => {\n  const rows = drafted.filter((r) => r.level === key);\n  const total = rows.reduce((sum, r) => sum + (typeof r.openAmount === 'number' ? r.openAmount : 0), 0);\n  return { level: names[key], count: rows.length, totalOpen: Math.round(total * 100) / 100 };\n});\nconst count = (test) => invoices.filter(test).length;\nconst stateAfterRun = {};\nfor (const r of invoices) {\n  const level = r.approval === 'approved' ? r.level : r.priorLevel;\n  if (level) stateAfterRun[r.invoiceNumber] = level;\n}\nreturn [{\n  json: {\n    referenceDate: invoices.length > 0 ? invoices[0].referenceDate : null,\n    invoicesChecked: invoices.length,\n    levels,\n    approval: { approved: count((r) => r.approval === 'approved'), rejected: count((r) => r.approval === 'rejected'), timedOut: count((r) => r.approval === 'timeout') },\n    alreadySent: count((r) => r.action === 'already-sent'),\n    skipped: count((r) => r.action === 'skip'),\n    partialPayments: count((r) => r.paymentStatus === 'partial'),\n    settledByPayment: count((r) => r.paymentStatus === 'settled'),\n    unmatchedPayments: items.filter((r) => r.kind === 'unmatchedPayment').map((r) => ({ paymentId: r.paymentId, amount: r.amount, hint: r.hint })),\n    problems: invoices.filter((r) => r.level === 'error').map((r) => ({ invoiceNumber: r.invoiceNumber, hint: r.hint })),\n    stateAfterRun,\n    stateSource: invoices.length > 0 ? invoices.find((r) => r.stateSource)?.stateSource ?? null : null,\n    note: 'Drafts only. No e-mail was sent (sent: false).',\n  },\n}];"
+      },
+      "notes": "One item: count and open amount per level, approval result, payment cases, data problems and the level state after this run."
+    },
+    {
+      "id": "a1362043-d813-4cf2-a146-7879d1c22a37",
+      "name": "Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        544,
+        -32
+      ],
+      "parameters": {
+        "content": "# Weekly dunning run for overdue invoices\n## Matches payments, keeps the dunning level per invoice, asks a human, drafts texts. Nothing is sent.\n### Blue = rules · Purple = sub-workflow and approval · Grey = finding",
+        "height": 140,
+        "width": 800
+      }
+    },
+    {
+      "id": "d46496bf-f653-4832-932c-b851eeb21abf",
+      "name": "Note: Settings",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        208,
+        32
+      ],
+      "parameters": {
+        "content": "# 1 Trigger and settings\n### Weekly, Monday 08:00\n### One place for reference date, thresholds, tolerance\n### Tests pass referenceDate and priorState via the trigger input",
+        "height": 272,
+        "width": 312,
+        "color": 5
+      }
+    },
+    {
+      "id": "4ba6deaa-8f4c-452f-96e6-ef4a5e379321",
+      "name": "Note: Reconciliation",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        208,
+        336
+      ],
+      "parameters": {
+        "content": "# 2 Payment reconciliation\n### Invented invoices and payments\n### Match by invoice number in the reference\n### Partial payments add up, small differences count as settled\n### Unmatched payments become their own case",
+        "height": 284,
+        "width": 576,
+        "color": 5
+      }
+    },
+    {
+      "id": "95758e93-08eb-4433-afc4-2e4880ac61c4",
+      "name": "Note: Level",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        816,
+        192
+      ],
+      "parameters": {
+        "content": "# 3 Level in a sub-workflow\n### Execute Workflow calls the separate workflow Dunning level\n### Bad data stops only its own call (Stop and Error)\n### The error output flags the invoice",
+        "height": 420,
+        "width": 200,
+        "color": 6
+      }
+    },
+    {
+      "id": "b2dd8326-84d6-4c2b-b34a-3668fd7b8c77",
+      "name": "Note: State",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        128
+      ],
+      "parameters": {
+        "content": "# 4 State between runs\n### Stored level per invoice (workflow static data)\n### Same or lower level: already sent, no new draft\n### Higher level: escalation\n### Stored only after approval",
+        "height": 340,
+        "width": 304,
+        "color": 5
+      }
+    },
+    {
+      "id": "0cca1a5f-df33-4eb0-be24-b46e454ba241",
+      "name": "Note: Drafts",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1376,
+        96
+      ],
+      "parameters": {
+        "content": "# 5 Drafts\n### One text per level\n### **Never sent**, sent is always false",
+        "height": 528,
+        "width": 344,
+        "color": 5
+      }
+    },
+    {
+      "id": "573bb9ba-bb8a-45ed-92a4-e0f83895fcc1",
+      "name": "Note: Approval",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1744,
+        96
+      ],
+      "parameters": {
+        "content": "# 6 Human approval\n### Form with Approve or Reject, waits up to 24 hours\n### Approved: levels are stored\n### Rejected or timed out: nothing is stored, next run drafts again",
+        "height": 496,
+        "width": 648,
+        "color": 6
+      }
+    },
+    {
+      "id": "8d68f8fd-888f-4ab5-b142-0c152636e042",
+      "name": "Note: Result",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2416,
+        112
+      ],
+      "parameters": {
+        "content": "# 7 Result\n### Collects every path\n### Summary per level, approval, payment cases, problems and new state",
+        "height": 480,
+        "width": 292,
+        "color": 5
+      }
+    },
+    {
+      "id": "a384969e-2137-4088-906b-123a0f1146d3",
+      "name": "Note: Finding",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        208,
+        656
+      ],
+      "parameters": {
+        "content": "## Finding\n### Reconciliation first, then the level: an invoice settled by a payment is never dunned, and a stored level prevents the same dunning twice.",
+        "height": 90,
+        "width": 800,
+        "color": 7
+      }
+    }
+  ],
+  "connections": {
+    "Weekly Monday 08:00": {
+      "main": [
+        [
+          {
+            "node": "Configuration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuration": {
+      "main": [
+        [
+          {
+            "node": "Sample invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by level": {
+      "main": [
+        [
+          {
+            "node": "Draft reminder",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft 1st dunning",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft 2nd dunning",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "Skip (paid, nothing open or not due)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample invoices": {
+      "main": [
+        [
+          {
+            "node": "Sample payments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sample payments": {
+      "main": [
+        [
+          {
+            "node": "Reconcile payments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reconcile payments": {
+      "main": [
+        [
+          {
+            "node": "Invoice or payment?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invoice or payment?": {
+      "main": [
+        [
+          {
+            "node": "Calculate level (sub-workflow)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate level (sub-workflow)": {
+      "main": [
+        [
+          {
+            "node": "Apply stored level",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Flag data problem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply stored level": {
+      "main": [
+        [
+          {
+            "node": "Route by level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft reminder": {
+      "main": [
+        [
+          {
+            "node": "Collect drafts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft 1st dunning": {
+      "main": [
+        [
+          {
+            "node": "Collect drafts",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Draft 2nd dunning": {
+      "main": [
+        [
+          {
+            "node": "Collect drafts",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Collect drafts": {
+      "main": [
+        [
+          {
+            "node": "Build approval request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build approval request": {
+      "main": [
+        [
+          {
+            "node": "Wait for approval (form)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for approval (form)": {
+      "main": [
+        [
+          {
+            "node": "Route decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route decision": {
+      "main": [
+        [
+          {
+            "node": "Mark approved and store levels",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark rejected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark timed out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip (paid, nothing open or not due)": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Flag data problem": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Mark approved and store levels": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Mark rejected": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 5
+          }
+        ]
+      ]
+    },
+    "Mark timed out": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 6
+          }
+        ]
+      ]
+    },
+    "Collect results": {
+      "main": [
+        [
+          {
+            "node": "Summary per level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

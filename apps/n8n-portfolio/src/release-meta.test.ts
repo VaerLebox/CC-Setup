@@ -12,7 +12,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(packageDir, 'portfolio.jso
 };
 const slugs = manifest.workflows;
 // Workflows built for the showcase itself (not taken from the thesis) have origin "new".
-const newOrigins = new Set(['contact-request-intake-via-webhook']);
+const newOrigins = new Set(['contact-request-intake-via-webhook', 'overdue-invoice-reminders']);
 const folders = fs
   .readdirSync(workflowsDir, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())

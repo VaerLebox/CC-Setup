@@ -3,6 +3,7 @@
   "workflows": [
     "invoice-extraction-from-emails",
     "customer-message-classification",
+    "overdue-invoice-reminders",
     "contact-request-intake-via-webhook"
   ]
 }
