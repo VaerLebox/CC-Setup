@@ -1,6 +1,21 @@
+import net from 'node:net';
 import os from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { launch, placeholderSnapshot, stopOnSignals } from './app.js';
+
+// Freien Port vom Betriebssystem holen statt eines festen Ports (parsePort erlaubt kein 0).
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as net.AddressInfo;
+      probe.close(() => {
+        resolve(port);
+      });
+    });
+  });
+}
 
 function io() {
   const logs: string[] = [];
@@ -10,14 +25,17 @@ function io() {
 
 describe('launch', () => {
   it('(S-3) exits with code 1 and a clear message when the port is taken', async () => {
+    const port = String(await freePort());
     const first = io();
-    const a = await launch({ DASHBOARD_PORT: '45871' }, first.log, first.error, os.tmpdir());
-    if (a.exitCode === 1) return; // Port fremd belegt: nichts zu prüfen
+    const a = await launch({ DASHBOARD_PORT: port }, first.log, first.error, os.tmpdir());
+    expect(a.exitCode).toBe(0);
     const second = io();
-    const b = await launch({ DASHBOARD_PORT: '45871' }, second.log, second.error, os.tmpdir());
+    const b = await launch({ DASHBOARD_PORT: port }, second.log, second.error, os.tmpdir());
     await a.dashboard?.close();
     expect(b.exitCode).toBe(1);
-    expect(second.errors).toEqual(['Port 45871 is already in use']);
+    expect(b.dashboard).toBeUndefined();
+    expect(second.errors).toEqual([`Port ${port} is already in use`]);
+    expect(second.logs).toEqual([]);
   });
 
   it('exits with code 1 for an invalid DASHBOARD_PORT', async () => {

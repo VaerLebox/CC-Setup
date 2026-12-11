@@ -296,17 +296,94 @@ describe('static files (T-4)', () => {
     expect((await request(running.port, { path: '/%252e%252e/secret.html' })).status).toBe(404);
   });
 
-  it('does not follow symlinks (file or folder)', async (ctx) => {
+  it('does not follow symlinks (file, folder or link inside the folder)', async (ctx) => {
     try {
       fs.symlinkSync(path.join(tmp, 'secret.html'), path.join(staticDir, 'link.html'));
       fs.symlinkSync(tmp, path.join(staticDir, 'linked-dir'), 'junction');
-    } catch {
-      ctx.skip(); // Symlinks können unter Windows ohne Rechte fehlschlagen
+      fs.symlinkSync(path.join(staticDir, 'index.html'), path.join(staticDir, 'inner.html'));
+    } catch (error) {
+      // Nur fehlende Symlink-Rechte (Windows) überspringen; jeder andere Fehler soll scheitern.
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+      ctx.skip();
     }
-    for (const p of ['/link.html', '/linked-dir/secret.html']) {
+    for (const p of ['/link.html', '/linked-dir/secret.html', '/inner.html']) {
       const reply = await request(running.port, { path: p });
       expect(reply.status).toBe(404);
       expect(reply.body).not.toContain('secret');
+      expect(reply.body).not.toContain('<h1>');
     }
+  });
+
+  it('is consistent for upper-case paths and extensions on every platform', async () => {
+    fs.writeFileSync(path.join(staticDir, 'upper.JS'), 'x');
+    expect((await request(running.port, { path: '/upper.JS' })).status).toBe(200);
+    // Falsche Groß-/Kleinschreibung: unter Linux nicht vorhanden, unter Windows durch realpath abgelehnt.
+    for (const p of ['/INDEX.HTML', '/Assets/app.js', '/assets/APP.JS']) {
+      expect((await request(running.port, { path: p })).status).toBe(404);
+    }
+  });
+
+  it('keeps double slashes and absolute-form targets inside the folder', async () => {
+    expect((await request(running.port, { path: '//index.html' })).status).toBe(200);
+    expect((await request(running.port, { path: '//../secret.html' })).status).toBe(404);
+    const absolute = await request(running.port, {
+      path: `http://127.0.0.1:${String(running.port)}/index.html`,
+    });
+    expect([400, 404]).toContain(absolute.status);
+  });
+});
+
+describe('error responses and boundaries', () => {
+  it('(D-4) accepts a URL of exactly 2048 characters', async () => {
+    const reply = await request(running.port, { path: `/${'a'.repeat(2047)}` });
+    expect(reply.status).toBe(404);
+  });
+
+  it('(I-2) answers 500 without details for a synchronous throw and unserializable data', async () => {
+    snapshotFn = () => {
+      throw new Error('boom /home/marc');
+    };
+    const thrown = await request(running.port, { path: '/api/snapshot' });
+    const circular: Record<string, unknown> = {};
+    circular['self'] = circular;
+    snapshotFn = () => Promise.resolve(circular as unknown as DashboardSnapshot);
+    const unserializable = await request(running.port, { path: '/api/snapshot' });
+    for (const reply of [thrown, unserializable]) {
+      expect(reply.status).toBe(500);
+      expect(reply.body).toBe('{"error":"internal error"}');
+      expect(reply.headers['content-type']).toBe('application/json; charset=utf-8');
+    }
+  });
+
+  it('(I-5) error responses carry a charset and the log stays free of request data', async () => {
+    for (const p of ['/api/other', '/missing.js', '/a%5Cb.html']) {
+      const reply = await request(running.port, { path: p });
+      expect(reply.headers['content-type']).toMatch(/charset=utf-8$/);
+      expect(reply.body).not.toMatch(/\/|stack|at /);
+    }
+    expect(logs.every((l) => l.startsWith('Dashboard '))).toBe(true);
+    expect(logs.join('\n')).not.toMatch(/missing|api|127\.0\.0\.1:\d+\/|Host/i);
+  });
+
+  it('(E-1, D-4) ignores a request body and keeps serving', async () => {
+    const reply = await new Promise<number>((resolve, reject) => {
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: running.port,
+          method: 'POST',
+          path: '/api/snapshot',
+          headers: { Host: `127.0.0.1:${String(running.port)}`, 'Content-Length': '5' },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        },
+      );
+      req.on('error', reject);
+      req.end('hello');
+    });
+    expect(reply).toBe(405);
+    expect((await request(running.port)).status).toBe(200);
   });
 });
