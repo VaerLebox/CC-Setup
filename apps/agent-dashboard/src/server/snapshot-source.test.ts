@@ -137,6 +137,82 @@ describe('createSnapshotSource', () => {
     expect(JSON.stringify(snapshot) + logs.join()).not.toContain('/secret');
   });
 
+  it('caches a failure for 60 s, then retries and recovers', async () => {
+    let failing = true;
+    let time = 5_000;
+    const calls: (readonly string[])[] = [];
+    const getSnapshot = createSnapshotSource({
+      repoRoot: path.resolve('root'),
+      now: () => time,
+      readAgentList: () => Promise.resolve(agents),
+      runGh: (args) => {
+        calls.push(args);
+        if (failing) return Promise.reject(new GhError('failed'));
+        return Promise.resolve(args === GH_REPO_VIEW ? { nameWithOwner: 'o/r' } : []);
+      },
+    });
+    expect((await getSnapshot()).errors).toHaveLength(1);
+    failing = false;
+    time += GITHUB_CACHE_MS - 1;
+    expect((await getSnapshot()).errors).toHaveLength(1);
+    expect(calls).toEqual([GH_REPO_VIEW]);
+    time += 1;
+    const recovered = await getSnapshot();
+    expect(recovered.errors).toEqual([]);
+    expect(recovered.repo).toBe('o/r');
+  });
+
+  it('reports distinct errors when issues and PRs fail differently, with repo kept', async () => {
+    const { getSnapshot } = setup({
+      issues: new GhError('invalid'),
+      prs: new GhError('overflow'),
+    });
+    const snapshot = await getSnapshot();
+    expect(snapshot.repo).toBe('o/r');
+    expect(snapshot.errors.map((e) => e.message)).toEqual([
+      'GitHub-Antwort ist ungültig',
+      'GitHub-Antwort ist zu groß',
+    ]);
+  });
+
+  it('deduplicates identical errors when issues and PRs both fail', async () => {
+    const { getSnapshot } = setup({ issues: new GhError('timeout'), prs: new GhError('timeout') });
+    expect((await getSnapshot()).errors).toHaveLength(1);
+  });
+
+  it('keeps PRs and reports an error when only issues fail', async () => {
+    const { getSnapshot } = setup({ issues: new GhError('failed') });
+    const snapshot = await getSnapshot();
+    expect(snapshot.errors).toHaveLength(1);
+    expect(snapshot.agents[0]?.issues).toEqual([]);
+  });
+
+  it.each([[null], ['text'], [42], [{ nameWithOwner: 5 }], [[]], [{}]])(
+    'rejects malformed repo view reply %j without crashing',
+    async (reply) => {
+      const { getSnapshot, calls } = setup({ repo: reply as object });
+      const snapshot = await getSnapshot();
+      expect(calls).toEqual([GH_REPO_VIEW]);
+      expect(snapshot.errors).toHaveLength(1);
+    },
+  );
+
+  it.each([[null], ['x'], [{ a: 1 }], [[null, 1, 'x', { number: 'NaN' }]]])(
+    'survives malformed issue/PR payload %j',
+    async (payload) => {
+      const { getSnapshot } = setup({ issues: payload as object, prs: payload as object });
+      const snapshot = await getSnapshot();
+      expect(snapshot.repo).toBe('o/r');
+      expect(snapshot.agents[0]?.issues).toEqual([]);
+    },
+  );
+
+  it('does not leak the repo root path into snapshot or logs on gh failure', async () => {
+    const { getSnapshot, logs } = setup({ repo: new GhError('failed') });
+    const text = JSON.stringify(await getSnapshot()) + logs.join();
+    expect(text).not.toContain(path.resolve('root'));
+  });
+
   it('(T-7) uses a fixed repo root derived from the package location', () => {
     expect(path.isAbsolute(REPO_ROOT)).toBe(true);
     expect(path.basename(REPO_ROOT)).not.toBe('server');

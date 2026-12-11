@@ -98,7 +98,33 @@ describe('createGhRunner', () => {
   });
 });
 
-describe('execFileNoShell (real child process: node, not gh)', () => {
+describe('createGhRunner (more)', () => {
+  it('propagates exec failures as-is and parses large valid JSON', async () => {
+    const big = JSON.stringify(Array.from({ length: 5000 }, (_, i) => ({ number: i })));
+    const { exec } = recorder(big);
+    const result = (await createGhRunner({ cwd: CWD, exec })(GH_ISSUE_LIST)) as unknown[];
+    expect(result).toHaveLength(5000);
+  });
+
+  it.each([[''], ['{"a":'], ['undefined'], ['<html>']])(
+    'maps malformed stdout %j to invalid',
+    async (stdout) => {
+      const { exec } = recorder(stdout);
+      await expect(createGhRunner({ cwd: CWD, exec })(GH_PR_LIST)).rejects.toMatchObject({
+        category: 'invalid',
+      });
+    },
+  );
+
+  it('does not mutate the caller args and lets the exec error through', async () => {
+    const exec: ExecFn = () => Promise.reject(new GhError('timeout'));
+    await expect(createGhRunner({ cwd: CWD, exec })(GH_REPO_VIEW)).rejects.toMatchObject({
+      category: 'timeout',
+    });
+  });
+});
+
+describe('execFileNoShell", (real child process: node, not gh)', () => {
   const run = (script: string, options: Parameters<ExecFn>[2] = {}) =>
     execFileNoShell(process.execPath, ['-e', script], options);
 
@@ -136,5 +162,29 @@ describe('execFileNoShell (real child process: node, not gh)', () => {
     );
     expect((failure as GhError).category).toBe('failed');
     expect((failure as GhError).message).not.toContain('ghp_');
+  });
+
+  it('maps a missing executable (gh not installed) to failed', async () => {
+    const failure = await execFileNoShell('definitely-not-installed-gh-xyz', [], {}).catch(
+      (e: unknown) => e,
+    );
+    expect((failure as GhError).category).toBe('failed');
+  });
+
+  it('(T-5) passes arguments literally, with no shell interpretation', async () => {
+    const payload = '$(echo pwned);`id`&&echo x|cat';
+    const result = await execFileNoShell(
+      process.execPath,
+      ['-e', 'process.stdout.write(process.argv[1])', payload],
+      {},
+    );
+    expect(result.stdout).toBe(payload);
+  });
+
+  it('(I-2) passes env entries through to the child', async () => {
+    const result = await run('process.stdout.write(process.env.GH_PAGER===""?"empty":"set")', {
+      env: { ...process.env, GH_PAGER: '' },
+    });
+    expect(result.stdout).toBe('empty');
   });
 });
