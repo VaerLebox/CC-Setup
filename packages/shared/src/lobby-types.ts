@@ -48,6 +48,22 @@ export const LOBBY_NOTIFICATIONS = [
 ] as const;
 export type LobbyNotification = (typeof LOBBY_NOTIFICATIONS)[number];
 
+/** Fehlerarten laut Hook-Doku (StopFailure); alles andere wird zu 'unknown'. */
+export const LOBBY_ERRORS = [
+  'rate_limit',
+  'authentication_failed',
+  'oauth_org_not_allowed',
+  'account_on_hold',
+  'billing_error',
+  'invalid_request',
+  'model_not_found',
+  'server_error',
+  'max_output_tokens',
+  'cloud_credential_error',
+  'unknown',
+] as const;
+export type LobbyError = (typeof LOBBY_ERRORS)[number];
+
 /**
  * Inhalt genau einer Zustandsdatei (vom Hook überschrieben, vom Dienst validiert).
  * Nur das letzte Ereignis des Mitglieds, kein Verlauf, kein freier Text.
@@ -68,8 +84,8 @@ export interface LobbyMemberRecord {
   commandKind?: LobbyCommandKind;
   /** Nur Notification */
   notification?: LobbyNotification;
-  /** Nur StopFailure; /^[a-z0-9_]{1,40}$/ */
-  error?: string;
+  /** Nur StopFailure; unbekannte Werte werden zu 'unknown' */
+  error?: LobbyError;
 }
 
 export const LOBBY_SNAPSHOT_VERSION = 1;

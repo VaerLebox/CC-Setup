@@ -161,11 +161,22 @@ describe('parseLobbyMemberRecord', () => {
     expect(parsed).not.toHaveProperty('agentType');
   });
 
-  it('validates the error value of StopFailure', () => {
+  it('accepts known error kinds of StopFailure', () => {
     const ok = parseLobbyMemberRecord(text({ event: 'StopFailure', error: 'rate_limit' }), NOW);
     expect(ok?.error).toBe('rate_limit');
-    expect(parseLobbyMemberRecord(text({ event: 'StopFailure', error: 'a b' }), NOW)).toBeNull();
-    expect(parseLobbyMemberRecord(text({ event: 'StopFailure', error: 3 }), NOW)).toBeNull();
+  });
+
+  it.each(['__proto__', 'constructor', 'RATE_LIMIT', ' rate_limit', 3, 'made_up_code'])(
+    'maps invalid error value %j to unknown without dropping the file',
+    (error) => {
+      const parsed = parseLobbyMemberRecord(text({ event: 'StopFailure', error }), NOW);
+      expect(parsed?.error).toBe('unknown');
+    },
+  );
+
+  it('rejects the reserved agent type moderator', () => {
+    const raw = { event: 'PreToolUse', agentId: 'a1', agentType: 'moderator' };
+    expect(parseLobbyMemberRecord(text(raw), NOW)).toBeNull();
   });
 
   it('rejects records older than 24 h or more than 1 min in the future', () => {

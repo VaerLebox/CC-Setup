@@ -1,6 +1,7 @@
 import type { AgentInfo } from './dashboard-types.js';
 import {
   LOBBY_COMMAND_KINDS,
+  LOBBY_ERRORS,
   LOBBY_HOOK_EVENTS,
   LOBBY_MAX_FUTURE_MS,
   LOBBY_MAX_RECORDS,
@@ -23,7 +24,6 @@ import {
 const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const AGENT_TYPE = /^[A-Za-z0-9:_-]{1,64}$/;
-const ERROR_VALUE = /^[a-z0-9_]{1,40}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 type Fields = Record<string, unknown>;
@@ -61,7 +61,8 @@ function parseOptionals(raw: Fields): Partial<LobbyMemberRecord> | null {
   }
   // Leerer Agentenname wird weggelassen (ADR); alles andere muss dem Muster entsprechen.
   if (raw['agentType'] !== undefined && raw['agentType'] !== '') {
-    if (!matches(raw['agentType'], AGENT_TYPE)) return null;
+    // 'moderator' ist für die Hauptsession reserviert und würde sonst den Moderator ausblenden.
+    if (!matches(raw['agentType'], AGENT_TYPE) || raw['agentType'] === 'moderator') return null;
     out.agentType = raw['agentType'];
   }
   if (raw['tool'] !== undefined) {
@@ -77,8 +78,8 @@ function parseOptionals(raw: Fields): Partial<LobbyMemberRecord> | null {
     out.notification = raw['notification'];
   }
   if (raw['error'] !== undefined) {
-    if (!matches(raw['error'], ERROR_VALUE)) return null;
-    out.error = raw['error'];
+    // Unbekannte Fehlerarten verwerfen nicht die Datei, sie werden 'unknown'.
+    out.error = oneOf(LOBBY_ERRORS, raw['error']) ? raw['error'] : 'unknown';
   }
   return out;
 }
