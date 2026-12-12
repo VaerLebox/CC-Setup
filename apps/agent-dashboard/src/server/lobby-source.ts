@@ -95,20 +95,32 @@ function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
 
-/** Die höchstens 50 neuesten passenden Dateien; Änderungszeit aus lstat (folgt keinem Symlink). */
+/** Höchstens so viele Verzeichniseinträge werden überhaupt per lstat geprüft (D-2: begrenzte Arbeit). */
+export const LOBBY_MAX_SCANNED = 200;
+
+/**
+ * Die höchstens 50 neuesten passenden Dateien; Änderungszeit aus lstat (folgt keinem Symlink).
+ * Geprüft werden höchstens LOBBY_MAX_SCANNED Namen (alphabetisch, damit das Ergebnis stabil ist);
+ * gibt es mehr, ist das Ergebnis gekürzt und wird als SourceError gemeldet.
+ */
 async function newestFiles(dir: string): Promise<{ names: string[]; truncated: boolean }> {
-  const stamped: { name: string; mtime: number }[] = [];
-  for (const name of (await readdir(dir)).filter((n) => MEMBER_FILE.test(n))) {
-    try {
-      const info = await lstat(path.join(dir, name));
-      if (info.isFile()) stamped.push({ name, mtime: info.mtimeMs });
-    } catch (error) {
-      if (!isMissing(error)) stamped.push({ name, mtime: 0 });
-    }
-  }
+  const matching = (await readdir(dir)).filter((n) => MEMBER_FILE.test(n)).sort();
+  const scanned = matching.slice(0, LOBBY_MAX_SCANNED);
+  const stamped = (
+    await Promise.all(
+      scanned.map(async (name) => {
+        try {
+          const info = await lstat(path.join(dir, name));
+          return info.isFile() ? { name, mtime: info.mtimeMs } : null;
+        } catch (error) {
+          return isMissing(error) ? null : { name, mtime: 0 };
+        }
+      }),
+    )
+  ).filter((s) => s !== null);
   stamped.sort((a, b) => b.mtime - a.mtime || a.name.localeCompare(b.name));
   const names = stamped.slice(0, LOBBY_MAX_RECORDS).map((s) => s.name);
-  return { names, truncated: stamped.length > LOBBY_MAX_RECORDS };
+  return { names, truncated: matching.length > LOBBY_MAX_RECORDS };
 }
 
 async function readFolder(dir: string, readFile: FileReader): Promise<FolderRead> {

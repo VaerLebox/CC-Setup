@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { LOBBY_ACTIVITIES, type AgentInfo, type LobbyMemberRecord } from '@cc-setup/shared';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createLobbySource, lobbyDir, lobbyEtag } from './lobby-source.js';
+import { LOBBY_MAX_SCANNED, createLobbySource, lobbyDir, lobbyEtag } from './lobby-source.js';
 
 const NOW = new Date('2026-12-12T10:00:00.000Z');
 const AGENT: AgentInfo = { name: 'backend', description: 'x' };
@@ -202,6 +202,22 @@ describe('reading the lobby folder', () => {
       // Nur eine grobe Obergrenze gegen Ausreißer; die Prüfung liegt auf der Lesezahl.
       expect(elapsed).toBeLessThan(2000);
       expect(snapshot.active.length).toBeLessThanOrEqual(50);
+    });
+
+    it('(D-2) 500 files: only the first LOBBY_MAX_SCANNED names are examined and truncation is reported', async () => {
+      const reads: string[] = [];
+      const snapshot = await createLobbySource({
+        dir: bigDir,
+        now: () => NOW.getTime(),
+        readAgentList: () => Promise.resolve({ agents: [AGENT], unreadable: 0 }),
+        readFile: (file) => {
+          reads.push(path.basename(file));
+          return fs.promises.readFile(file, 'utf8');
+        },
+      })();
+      const allowed = fs.readdirSync(bigDir).sort().slice(0, LOBBY_MAX_SCANNED);
+      expect(reads.every((name) => allowed.includes(name))).toBe(true);
+      expect(snapshot.errors.some((e) => e.source === 'activity')).toBe(true);
     });
 
     it('(D-2) shows no truncation error with exactly 50 files', async () => {
