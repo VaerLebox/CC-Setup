@@ -1,0 +1,11 @@
+{
+  "identifier": "main-window",
+  "description": "Rechte des Fensters main: ziehen, minimieren und die zwei eigenen Befehle",
+  "windows": ["main"],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "allow-play-alert",
+    "allow-fetch-lobby"
+  ]
+}

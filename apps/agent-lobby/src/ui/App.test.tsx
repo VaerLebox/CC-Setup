@@ -1,0 +1,111 @@
+import { isValidElement, type ReactElement, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { member } from '../fixtures.test-helper.js';
+import type { LobbyView } from '../validate.js';
+import { Header, Lobby } from './App.js';
+
+const view = (active: LobbyView['active'], idle: string[] = []): LobbyView => ({ active, idle });
+const html = (v: LobbyView | null, connected = true) =>
+  renderToStaticMarkup(<Lobby view={v} connected={connected} />);
+
+function findButton(node: ReactNode): ReactElement<{ onClick: () => void }> | null {
+  if (!isValidElement<{ children?: ReactNode; onClick?: () => void }>(node)) return null;
+  if (node.type === 'button') return node as ReactElement<{ onClick: () => void }>;
+  const children = node.props.children;
+  for (const child of Array.isArray(children) ? (children as ReactNode[]) : [children]) {
+    const found = findButton(child);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+describe('Lobby', () => {
+  it('shows active members as rows with avatar, state dot and fixed activity text', () => {
+    const out = html(
+      view([
+        member({ key: 'agent:1', agentName: 'frontend', state: 'working', activity: 'testing' }),
+        member({
+          key: 'agent:2',
+          agentName: 'backend',
+          state: 'permission',
+          activity: 'needs-you',
+        }),
+      ]),
+    );
+    expect(out).toContain('frontend');
+    expect(out).toContain('testet');
+    expect(out).toContain('braucht dich');
+    expect(out).toContain('dot-working');
+    expect(out).toContain('dot-permission');
+    expect(out).toContain('>F<');
+    expect(out).toContain('Erlaubnis nötig');
+  });
+
+  it('shows idle members as gray avatars in a row below', () => {
+    const out = html(view([], ['backend', 'moderator']));
+    expect(out).toContain('class="idle"');
+    expect(out).toContain('avatar idle-avatar');
+    expect(out).toContain('title="backend"');
+    expect(out).toContain('title="Moderator"');
+  });
+
+  it('numbers duplicate agent types', () => {
+    const out = html(
+      view([
+        member({ key: 'agent:1', agentName: 'n8n', instance: 1 }),
+        member({ key: 'agent:2', agentName: 'n8n', instance: 2 }),
+      ]),
+    );
+    expect(out).toContain('n8n 1');
+    expect(out).toContain('n8n 2');
+  });
+
+  it('renders names only as text, never as HTML, style or link', () => {
+    const out = html(view([member({ agentName: 'a<b>c' })], ['x"onload=1']));
+    expect(out).not.toContain('<b>');
+    expect(out).toContain('a&lt;b&gt;c');
+    expect(out).not.toContain('style=');
+    expect(out).not.toContain('href=');
+    expect(out).not.toContain('<img');
+  });
+
+  it('shows "Verbindung zum Dienst fehlt" instead of stale data', () => {
+    const out = html(view([member()]), false);
+    expect(out).toContain('Verbindung zum Dienst fehlt');
+    expect(out).not.toContain('frontend');
+  });
+
+  it('shows an empty hint and a loading state', () => {
+    expect(html(view([]))).toContain('Niemand arbeitet gerade');
+    expect(html(null)).toContain('Lade');
+  });
+
+  it('keeps many members in a scrollable list', () => {
+    const many = Array.from({ length: 50 }, (_, i) =>
+      member({ key: `agent:${String(i)}`, agentName: `a${String(i)}`, instance: 1 }),
+    );
+    const out = html(view(many));
+    expect(out.match(/<li/g)).toHaveLength(50);
+    expect(out).toContain('class="active"');
+  });
+});
+
+describe('Header', () => {
+  it('has a drag region and a separate hide button that calls onHide', () => {
+    const onHide = vi.fn();
+    const header = Header({ onHide });
+    const out = renderToStaticMarkup(header);
+    expect(out).toContain('data-tauri-drag-region');
+    expect(out).toContain('Verstecken');
+    const button = findButton(header);
+    expect(button).not.toBeNull();
+    button?.props.onClick();
+    expect(onHide).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the button outside of the element with the drag region', () => {
+    const out = renderToStaticMarkup(Header({ onHide: () => undefined }));
+    expect(out).toMatch(/<span[^>]*data-tauri-drag-region[^>]*>[^<]*<\/span>/);
+  });
+});
