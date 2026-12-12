@@ -1,0 +1,230 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { LOBBY_ACTIVITIES, type AgentInfo, type LobbyMemberRecord } from '@cc-setup/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createLobbySource, lobbyDir, lobbyEtag } from './lobby-source.js';
+
+const NOW = new Date('2026-12-12T10:00:00.000Z');
+const AGENT: AgentInfo = { name: 'backend', description: 'x' };
+
+function record(overrides: Partial<LobbyMemberRecord> = {}): LobbyMemberRecord {
+  return {
+    v: 1,
+    ts: '2026-12-12T09:59:50.000Z',
+    event: 'PreToolUse',
+    sessionId: 'abc-1',
+    tool: 'Edit',
+    ...overrides,
+  };
+}
+
+let dir: string;
+let root: string;
+
+function write(name: string, content: unknown): void {
+  fs.writeFileSync(
+    path.join(dir, name),
+    typeof content === 'string' ? content : JSON.stringify(content),
+  );
+}
+
+function source(logs: string[] = []) {
+  return createLobbySource({
+    dir,
+    now: () => NOW.getTime(),
+    readAgentList: () => Promise.resolve({ agents: [AGENT], unreadable: 0 }),
+    log: (m) => logs.push(m),
+  });
+}
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'lobby-test-'));
+  dir = path.join(root, 'lobby');
+  fs.mkdirSync(dir);
+});
+afterEach(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('lobbyDir', () => {
+  it('(T-5) uses XDG_STATE_HOME when absolute, else HOME/.local/state', () => {
+    expect(lobbyDir({ XDG_STATE_HOME: '/x/state', HOME: '/h' })).toBe(
+      path.join('/x/state', 'cc-setup', 'lobby'),
+    );
+    expect(lobbyDir({ HOME: '/h' })).toBe(path.join('/h', '.local', 'state', 'cc-setup', 'lobby'));
+    expect(lobbyDir({ XDG_STATE_HOME: 'relative', HOME: '/h' })).toBe(
+      path.join('/h', '.local', 'state', 'cc-setup', 'lobby'),
+    );
+    expect(lobbyDir({})).toBe(path.join(os.homedir(), '.local', 'state', 'cc-setup', 'lobby'));
+  });
+});
+
+describe('reading the lobby folder', () => {
+  it('returns members with a category from LOBBY_ACTIVITIES and does not modify the folder', async () => {
+    write('session-abc-1.json', record());
+    write('agent-a1.json', record({ agentId: 'a1', agentType: 'security', event: 'PreToolUse' }));
+    const before = fs.readdirSync(dir).sort();
+    const snapshot = await source()();
+    expect(snapshot.active).toHaveLength(2);
+    for (const member of snapshot.active) expect(LOBBY_ACTIVITIES).toContain(member.activity);
+    expect(snapshot.active.map((m) => m.activity).sort()).toEqual([
+      'analyzing-security',
+      'writing-code',
+    ]);
+    expect(snapshot.idle.map((a) => a.name)).toEqual(['backend']);
+    expect(fs.readdirSync(dir).sort()).toEqual(before);
+  });
+
+  it('returns an empty snapshot without errors when the folder is missing', async () => {
+    fs.rmSync(dir, { recursive: true });
+    const snapshot = await source()();
+    expect(snapshot.active).toEqual([]);
+    expect(snapshot.idle).toHaveLength(1);
+    expect(snapshot.errors).toEqual([]);
+  });
+
+  it('returns an empty snapshot when the folder is empty', async () => {
+    const snapshot = await source()();
+    expect(snapshot.active).toEqual([]);
+    expect(snapshot.errors).toEqual([]);
+  });
+
+  it('skips broken, oversized and invalid files with errors that name no path', async () => {
+    write('session-good.json', record({ sessionId: 'good' }));
+    write('session-broken.json', '{not json');
+    write('session-big.json', JSON.stringify(record({ sessionId: 'big' })) + ' '.repeat(2000));
+    write('session-bad.json', record({ sessionId: 'bad', tool: 'Nope' as never }));
+    const logs: string[] = [];
+    const snapshot = await source(logs)();
+    expect(snapshot.active.map((m) => m.key)).toEqual(['session:good']);
+    expect(snapshot.errors.length).toBeGreaterThanOrEqual(1);
+    expect(snapshot.errors.every((e) => e.source === 'activity')).toBe(true);
+    const text = JSON.stringify(snapshot) + logs.join('\n');
+    expect(text).not.toContain(root);
+    expect(text).not.toContain('/home');
+    expect(text).not.toContain('session-broken');
+  });
+
+  it('ignores foreign file names and subfolders', async () => {
+    write('session-good.json', record({ sessionId: 'good' }));
+    write('notes.json', record({ sessionId: 'other' }));
+    write('session-x.json.tmp', record({ sessionId: 'tmp' }));
+    write('session-..json', record({ sessionId: 'dots' }));
+    fs.mkdirSync(path.join(dir, 'session-dir.json'));
+    const snapshot = await source()();
+    expect(snapshot.active.map((m) => m.key)).toEqual(['session:good']);
+  });
+
+  it('(T-5) does not follow symlinked files', async () => {
+    const outside = path.join(root, 'outside.json');
+    fs.writeFileSync(outside, JSON.stringify(record({ sessionId: 'evil' })));
+    try {
+      fs.symlinkSync(outside, path.join(dir, 'session-evil.json'));
+    } catch {
+      return; // Symlinks sind auf diesem System nicht erlaubt.
+    }
+    write('session-good.json', record({ sessionId: 'good' }));
+    const snapshot = await source()();
+    expect(snapshot.active.map((m) => m.key)).toEqual(['session:good']);
+  });
+
+  it('(T-5) does not follow a symlinked folder', async () => {
+    const real = path.join(root, 'real');
+    fs.mkdirSync(real);
+    fs.writeFileSync(
+      path.join(real, 'session-evil.json'),
+      JSON.stringify(record({ sessionId: 'evil' })),
+    );
+    fs.rmSync(dir, { recursive: true });
+    try {
+      fs.symlinkSync(real, dir, 'dir');
+    } catch {
+      return;
+    }
+    const snapshot = await source()();
+    expect(snapshot.active).toEqual([]);
+    expect(snapshot.errors).toHaveLength(1);
+  });
+
+  it('reports an error when the folder is a file', async () => {
+    fs.rmSync(dir, { recursive: true });
+    fs.writeFileSync(dir, 'x');
+    const snapshot = await source()();
+    expect(snapshot.errors.map((e) => e.source)).toEqual(['activity']);
+  });
+
+  it('(D-2) 500 files: at most 50 active members and fast answer', async () => {
+    for (let i = 0; i < 500; i++) {
+      write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}`, agentType: 'backend' }));
+    }
+    write('session-abc-1.json', record());
+    const start = performance.now();
+    const snapshot = await source()();
+    const elapsed = performance.now() - start;
+    expect(elapsed).toBeLessThan(100);
+    expect(snapshot.active.length).toBeLessThanOrEqual(50);
+  });
+
+  it('(D-2) aged entries are not shown', async () => {
+    write('session-old.json', record({ sessionId: 'old', ts: '2026-12-12T08:00:00.000Z' }));
+    const snapshot = await source()();
+    expect(snapshot.active).toEqual([]);
+  });
+
+  it('skips the agent list with an error when it cannot be read', async () => {
+    const snapshot = await createLobbySource({
+      dir,
+      now: () => NOW.getTime(),
+      readAgentList: () => Promise.reject(new Error('/secret/path')),
+    })();
+    expect(snapshot.idle).toEqual([]);
+    expect(snapshot.errors.map((e) => e.source)).toEqual(['agents']);
+    expect(JSON.stringify(snapshot)).not.toContain('/secret');
+  });
+});
+
+describe('cache (D-4)', () => {
+  it('serves files from cache while the folder mtime is unchanged and re-reads after a change', async () => {
+    write('session-abc-1.json', record());
+    const stamp = new Date('2026-12-12T09:00:00.000Z');
+    fs.utimesSync(dir, stamp, stamp);
+    const get = source();
+    expect((await get()).active[0]?.activity).toBe('writing-code');
+
+    // Datei im Ordner verändern, ohne dass sich die Änderungszeit des Ordners ändert.
+    write('session-abc-1.json', record({ tool: 'Read' }));
+    fs.utimesSync(dir, stamp, stamp);
+    expect((await get()).active[0]?.activity).toBe('writing-code');
+
+    const later = new Date('2026-12-12T09:30:00.000Z');
+    fs.utimesSync(dir, later, later);
+    expect((await get()).active[0]?.activity).toBe('reading');
+  });
+
+  it('recomputes the snapshot per request from cached files (aging)', async () => {
+    write('session-abc-1.json', record({ event: 'PreToolUse' }));
+    const stamp = new Date('2026-12-12T09:00:00.000Z');
+    fs.utimesSync(dir, stamp, stamp);
+    let now = NOW.getTime();
+    const get = createLobbySource({
+      dir,
+      now: () => now,
+      readAgentList: () => Promise.resolve({ agents: [], unreadable: 0 }),
+    });
+    expect((await get()).active).toHaveLength(1);
+    now += 31 * 60_000;
+    expect((await get()).active).toEqual([]);
+  });
+});
+
+describe('lobbyEtag', () => {
+  it('ignores generatedAt and changes with content', async () => {
+    write('session-abc-1.json', record());
+    const a = await source()();
+    const b = { ...a, generatedAt: '2030-01-01T00:00:00.000Z' };
+    expect(lobbyEtag(a)).toBe(lobbyEtag(b));
+    expect(lobbyEtag(a)).toMatch(/^"[A-Za-z0-9_-]+"$/);
+    expect(lobbyEtag({ ...a, active: [] })).not.toBe(lobbyEtag(a));
+  });
+});
