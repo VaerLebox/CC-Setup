@@ -21,6 +21,9 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{
 const UNSAFE_TEXT_CHARS =
   /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}\u115F\u3164\uFFA0\u2800]/gu;
 
+// Gleiche Zeichenklasse ohne `g`-Flag, damit `test` ohne Zustand arbeitet.
+const UNSAFE_TEXT_TEST = new RegExp(UNSAFE_TEXT_CHARS.source, 'u');
+
 type Kind = WorkItem['kind'];
 
 /** Geprüfter Eintrag, inklusive Feldern, die nur für die Zuordnung nötig sind. */
@@ -73,6 +76,11 @@ export function isGithubItemUrl(url: unknown, repo: string, kind: Kind, number: 
     parsed.pathname.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase() &&
     parsed.pathname.slice(prefix.length) === rest
   );
+}
+
+/** Prüft, ob `value` Steuer-, Format-, Trenner- oder andere unsichtbare Zeichen enthält. */
+export function containsUnsafeText(value: string): boolean {
+  return UNSAFE_TEXT_TEST.test(value);
 }
 
 /**
