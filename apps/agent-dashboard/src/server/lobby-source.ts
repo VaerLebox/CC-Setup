@@ -39,8 +39,8 @@ export function lobbyDir(env: Record<string, string | undefined>): string {
 
 /** ETag über den Inhalt ohne `generatedAt` (ändert sich sonst bei jeder Anfrage). */
 export function lobbyEtag(snapshot: LobbySnapshot): string {
-  const { generatedAt: _ignored, ...content } = snapshot;
-  return `"${createHash('sha256').update(JSON.stringify(content)).digest('base64url').slice(0, 27)}"`;
+  const content = JSON.stringify({ ...snapshot, generatedAt: '' });
+  return `"${createHash('sha256').update(content).digest('base64url').slice(0, 27)}"`;
 }
 
 /** Öffnet genau einmal und prüft nur das Handle; null bei Symlink, Nicht-Datei oder > 1 KiB. */
