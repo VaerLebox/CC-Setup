@@ -25,7 +25,7 @@ export const AGENTS_CACHE_MS = 60_000;
 const FOLDER_MESSAGE = 'Zustandsordner konnte nicht gelesen werden';
 const FILE_MESSAGE = 'Eine Zustandsdatei konnte nicht gelesen werden';
 const INVALID_MESSAGE = 'Eine Zustandsdatei ist ungültig';
-const TRUNCATED_MESSAGE = 'Zu viele Zustandsdateien, nur die neuesten werden angezeigt';
+const TRUNCATED_MESSAGE = 'Zu viele Zustandsdateien, Anzeige unvollständig';
 const AGENTS_MESSAGE = 'Agentenliste konnte nicht gelesen werden';
 
 /** `${XDG_STATE_HOME:-$HOME/.local/state}/cc-setup/lobby`; gleiche Regeln wie der Hook (#158). */

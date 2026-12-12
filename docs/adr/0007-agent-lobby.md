@@ -246,6 +246,12 @@ ersetzt, braucht keine Sperre und hält trotzdem nur den aktuellen Zustand.
   entsteht bei jeder Anfrage daraus mit der reinen Funktion `buildLobbySnapshot` neu (die
   Alterung hängt von der Uhr ab). Die Agentenliste (Avatare, Farben) kommt aus dem vorhandenen
   `.claude/agents`-Parser. Der Dienst schreibt und löscht im Ordner nichts.
+- **D-2: begrenzte Arbeit pro Scan.** `LOBBY_MAX_SCANNED` = 200: Der Dienst prüft höchstens 200
+  passende Dateinamen, ausgewählt alphabetisch (stabiles Ergebnis), per parallelem `lstat`; gibt
+  es mehr, meldet er einen `SourceError` („Anzeige unvollständig“). Grund: 500 sequentielle
+  `lstat` dauerten auf dem Windows-Runner rund 5 s; das Aufräumen nach 24 h hält den Ordner im
+  Normalbetrieb klein. Testziel: deterministisch begrenzte Arbeit (nur Namen aus den ersten 200,
+  höchstens 50 Lesevorgänge) plus eine grobe Obergrenze von 2 s.
 - **Zugriff aus der Lobby (CORS):** Die Lobby läuft unter dem Ursprung
   `http://tauri.localhost`. Nur für `GET /api/lobby` und nur bei genau diesem `Origin` antwortet
   der Dienst mit `Access-Control-Allow-Origin: http://tauri.localhost`; die bestehende
