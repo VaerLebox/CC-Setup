@@ -1,0 +1,465 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { processEvent, resolveLobbyDir } from './lobby-event.mjs';
+
+const HOOK = fileURLToPath(new URL('./lobby-event.mjs', import.meta.url));
+const SETTINGS = fileURLToPath(new URL('../settings.json', import.meta.url));
+// POSIX-Dateirechte und Symlinks gibt es unter Windows nicht; der Hook läuft nur in WSL/Linux.
+const posixOnly = { skip: process.platform === 'win32' ? 'POSIX-only' : false };
+
+const SESSION = 'sess-1234';
+const AGENT = 'a1b2c3d4';
+const ALL_EVENTS = [
+  'SessionStart',
+  'SessionEnd',
+  'UserPromptSubmit',
+  'PreToolUse',
+  'PostToolUse',
+  'PostToolUseFailure',
+  'PermissionRequest',
+  'Notification',
+  'SubagentStart',
+  'SubagentStop',
+  'Stop',
+  'StopFailure',
+  'Interrupt',
+];
+
+let home;
+let env;
+let lobbyDir;
+
+beforeEach(() => {
+  home = mkdtempSync(path.join(tmpdir(), 'lobby-hook-'));
+  env = { HOME: home, PATH: process.env.PATH };
+  lobbyDir = path.join(home, '.local', 'state', 'cc-setup', 'lobby');
+});
+afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+function run(input, extraEnv = env) {
+  const stdin = typeof input === 'string' ? input : JSON.stringify(input);
+  return spawnSync(process.execPath, [HOOK], { input: stdin, env: extraEnv, encoding: 'utf8' });
+}
+
+const files = () => (existsSync(lobbyDir) ? readdirSync(lobbyDir).sort() : []);
+const readRecord = (name) => JSON.parse(readFileSync(path.join(lobbyDir, name), 'utf8'));
+
+function sample(event, extra = {}) {
+  return {
+    session_id: SESSION,
+    hook_event_name: event,
+    cwd: '/x',
+    transcript_path: '/t',
+    ...extra,
+  };
+}
+
+describe('Ausgabe und Exit-Code (T-1)', () => {
+  for (const event of ALL_EVENTS) {
+    it(`${event}: Exit 0, leeres stdout und stderr`, () => {
+      const extra = {
+        notification_type: 'permission_prompt',
+        error: 'rate_limit',
+        tool_name: 'Bash',
+      };
+      const result = run(sample(event, extra));
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr, '');
+    });
+  }
+
+  it('PermissionRequest erzeugt keine Ausgabe, die als Freigabe gilt', () => {
+    const result = run(
+      sample('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'rm -rf /' } }),
+    );
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr, '');
+    assert.equal(readRecord(`session-${SESSION}.json`).event, 'PermissionRequest');
+  });
+
+  const failures = {
+    'kaputtes JSON': '{nope',
+    'leere Eingabe': '',
+    'kein Objekt': '[1,2]',
+    'zu groß': JSON.stringify(sample('PreToolUse', { tool_input: { x: 'a'.repeat(70 * 1024) } })),
+    'fehlende sessionId': JSON.stringify({ hook_event_name: 'Stop' }),
+  };
+  for (const [name, input] of Object.entries(failures)) {
+    it(`Fehlerfall ${name}: Exit 0, keine Ausgabe, keine Datei`, () => {
+      const result = run(input);
+      assert.equal(result.status, 0);
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr, '');
+      assert.deepEqual(files(), []);
+    });
+  }
+
+  it('Schreibfehler (Zielordner ist eine Datei): Exit 0, keine Ausgabe', () => {
+    mkdirSync(path.join(home, '.local', 'state', 'cc-setup'), { recursive: true });
+    writeFileSync(lobbyDir, 'x');
+    const result = run(sample('Stop'));
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr, '');
+  });
+
+  it('ohne HOME passiert nichts', () => {
+    const result = run(sample('Stop'), { PATH: process.env.PATH });
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, '');
+    assert.equal(existsSync(path.join(home, '.local')), false);
+  });
+
+  it('settings.json: guard.mjs und format.mjs bleiben unverändert', () => {
+    const hooks = JSON.parse(readFileSync(SETTINGS, 'utf8')).hooks;
+    assert.deepEqual(hooks.PreToolUse[0], {
+      matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit',
+      hooks: [
+        {
+          type: 'command',
+          command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/guard.mjs"',
+          timeout: 15,
+        },
+      ],
+    });
+    assert.deepEqual(hooks.PostToolUse[0], {
+      matcher: 'Edit|Write|MultiEdit',
+      hooks: [
+        {
+          type: 'command',
+          command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/format.mjs"',
+          timeout: 30,
+        },
+      ],
+    });
+  });
+});
+
+describe('Registrierung in settings.json', () => {
+  const COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/lobby-event.mjs"';
+  const hooks = JSON.parse(readFileSync(SETTINGS, 'utf8')).hooks;
+  const entryFor = (event) =>
+    hooks[event].flatMap((e) => e.hooks).find((h) => h.command === COMMAND);
+
+  for (const event of ALL_EVENTS.filter((e) => e !== 'Interrupt')) {
+    it(`${event}: asynchroner Command-Hook`, () => {
+      assert.deepEqual(entryFor(event), { type: 'command', command: COMMAND, async: true });
+    });
+  }
+
+  it('Interrupt: synchron mit timeout 5', () => {
+    assert.deepEqual(entryFor('Interrupt'), { type: 'command', command: COMMAND, timeout: 5 });
+  });
+});
+
+describe('Inhalt der Datei', () => {
+  it('Sitzungsereignis: nur erlaubte Felder, Dateiname session-<id>.json', () => {
+    run(sample('UserPromptSubmit', { prompt: 'x' }));
+    assert.deepEqual(files(), [`session-${SESSION}.json`]);
+    const record = readRecord(`session-${SESSION}.json`);
+    assert.deepEqual(Object.keys(record).sort(), ['event', 'sessionId', 'ts', 'v']);
+    assert.equal(record.v, 1);
+    assert.equal(record.event, 'UserPromptSubmit');
+    assert.equal(new Date(record.ts).toISOString(), record.ts);
+  });
+
+  it('Subagent: Datei agent-<id>.json mit agentId und agentType', () => {
+    run(sample('PreToolUse', { agent_id: AGENT, agent_type: 'plugin:backend', tool_name: 'Read' }));
+    assert.deepEqual(files(), [`agent-${AGENT}.json`]);
+    const record = readRecord(`agent-${AGENT}.json`);
+    assert.equal(record.agentId, AGENT);
+    assert.equal(record.agentType, 'plugin:backend');
+    assert.equal(record.tool, 'Read');
+  });
+
+  it('reservierter Name moderator und ungültiger agent_type werden weggelassen', () => {
+    run(sample('SubagentStart', { agent_id: AGENT, agent_type: 'moderator' }));
+    assert.equal(readRecord(`agent-${AGENT}.json`).agentType, undefined);
+    run(sample('SubagentStart', { agent_id: AGENT, agent_type: 'böse name!' }));
+    assert.equal(readRecord(`agent-${AGENT}.json`).agentType, undefined);
+  });
+
+  it('ungültige sessionId oder agentId: Ereignis wird verworfen', () => {
+    run({ ...sample('Stop'), session_id: '../etc' });
+    run(sample('Stop', { agent_id: '../x' }));
+    assert.deepEqual(files(), []);
+  });
+
+  it('Werkzeugnamen: mcp__* wird mcp, Unbekanntes other, MCP-Name erscheint nie', () => {
+    run(sample('PreToolUse', { tool_name: 'mcp__n8n__secret_tool' }));
+    const record = readRecord(`session-${SESSION}.json`);
+    assert.equal(record.tool, 'mcp');
+    assert.ok(!JSON.stringify(record).includes('secret_tool'));
+    run(sample('PreToolUse', { tool_name: 'Völlig/Unbekannt' }));
+    assert.equal(readRecord(`session-${SESSION}.json`).tool, 'other');
+    run(sample('PreToolUse', {}));
+    assert.equal(readRecord(`session-${SESSION}.json`).tool, 'other');
+    run(sample('PreToolUse', { tool_name: 'AskUserQuestion' }));
+    assert.equal(readRecord(`session-${SESSION}.json`).tool, 'AskUserQuestion');
+  });
+
+  it('commandKind: nur bei Bash/PowerShell, nur test oder other', () => {
+    const kind = (tool, command) => {
+      run(sample('PreToolUse', { tool_name: tool, tool_input: { command } }));
+      return readRecord(`session-${SESSION}.json`).commandKind;
+    };
+    assert.equal(kind('Bash', 'pnpm test'), 'test');
+    assert.equal(kind('Bash', 'pnpm verify'), 'test');
+    assert.equal(kind('PowerShell', 'pnpm run test:hooks'), 'test');
+    assert.equal(kind('Bash', 'npx vitest run'), 'test');
+    assert.equal(kind('Bash', 'node --test x.mjs'), 'test');
+    assert.equal(kind('Bash', 'ls -la'), 'other');
+    assert.equal(kind('Bash', 'echo pnpm test'), 'other');
+    run(sample('PreToolUse', { tool_name: 'Edit', tool_input: { command: 'pnpm test' } }));
+    assert.equal(readRecord(`session-${SESSION}.json`).commandKind, undefined);
+  });
+
+  it('Notification: nur Werte aus der Liste, sonst keine Änderung', () => {
+    run(sample('Notification', { notification_type: 'idle_prompt' }));
+    run(sample('Notification', { notification_type: { a: 1 } }));
+    assert.deepEqual(files(), []);
+    run(sample('Notification', { notification_type: 'elicitation_dialog', message: 'm' }));
+    assert.equal(readRecord(`session-${SESSION}.json`).notification, 'elicitation_dialog');
+  });
+
+  it('StopFailure: bekannter Fehler bleibt, unbekannter wird unknown', () => {
+    run(sample('StopFailure', { error: 'rate_limit' }));
+    assert.equal(readRecord(`session-${SESSION}.json`).error, 'rate_limit');
+    run(sample('StopFailure', { error: 'SECRET-text' }));
+    assert.equal(readRecord(`session-${SESSION}.json`).error, 'unknown');
+  });
+
+  it('Felder, die nicht zum Ereignis gehören, werden nicht übernommen', () => {
+    run(sample('Stop', { tool_name: 'Bash', notification_type: 'permission_prompt', error: 'x' }));
+    assert.deepEqual(Object.keys(readRecord(`session-${SESSION}.json`)).sort(), [
+      'event',
+      'sessionId',
+      'ts',
+      'v',
+    ]);
+  });
+
+  it('Datei bleibt unter 1 KiB, auch mit maximal langen IDs', () => {
+    const longId = 'a'.repeat(64);
+    run(
+      sample('PreToolUse', {
+        agent_id: longId,
+        agent_type: 'b'.repeat(64),
+        tool_name: 'Bash',
+        tool_input: { command: 'pnpm test' },
+      }),
+    );
+    assert.ok(statSync(path.join(lobbyDir, `agent-${longId}.json`)).size <= 1024);
+  });
+});
+
+describe('Nie übernommene Felder (I-1)', () => {
+  it('Marker aus jedem nicht erlaubten Feld fehlen in allen Dateien', () => {
+    const marker = 'MARKER-LEAK-4711';
+    const events = [
+      ['UserPromptSubmit', { prompt: marker }],
+      [
+        'PreToolUse',
+        { tool_name: 'Bash', tool_input: { command: `pnpm test ${marker}`, description: marker } },
+      ],
+      [
+        'PreToolUse',
+        {
+          tool_name: 'Agent',
+          tool_input: { description: marker, prompt: marker, subagent_type: marker },
+        },
+      ],
+      [
+        'PostToolUse',
+        {
+          tool_name: 'Write',
+          tool_input: { file_path: marker, content: marker },
+          tool_response: marker,
+        },
+      ],
+      ['PermissionRequest', { tool_name: `mcp__${marker}__x`, tool_input: { a: marker } }],
+      ['Notification', { notification_type: 'permission_prompt', message: marker, title: marker }],
+      ['StopFailure', { error: marker, error_details: marker, last_assistant_message: marker }],
+      ['Stop', { last_assistant_message: marker }],
+      ['SubagentStart', { agent_id: AGENT, agent_type: 'x', agent_transcript_path: marker }],
+      ['Interrupt', { source: marker, reason: marker }],
+      ['SessionStart', { source: marker }],
+    ];
+    for (const [event, extra] of events) {
+      const input = sample(event, { cwd: marker, transcript_path: marker, ...extra });
+      const result = run(input);
+      assert.equal(result.status, 0);
+      assert.ok(!result.stdout.includes(marker) && !result.stderr.includes(marker));
+    }
+    assert.ok(files().length > 0);
+    for (const name of files()) {
+      assert.ok(!readFileSync(path.join(lobbyDir, name), 'utf8').includes(marker), name);
+    }
+  });
+});
+
+describe('Dateien und Aufräumen (I-4, T-2)', () => {
+  it('1 000 Ereignisse einer Sitzung ergeben genau eine Datei ohne Reste', () => {
+    for (let i = 0; i < 1000; i += 1) {
+      processEvent(sample(i % 2 === 0 ? 'PreToolUse' : 'PostToolUse', { tool_name: 'Read' }), env);
+    }
+    assert.deepEqual(files(), [`session-${SESSION}.json`]);
+  });
+
+  it('Ordner 0700, Dateien 0600', posixOnly, () => {
+    run(sample('Stop'));
+    assert.equal(statSync(lobbyDir).mode & 0o777, 0o700);
+    assert.equal(statSync(path.join(lobbyDir, `session-${SESSION}.json`)).mode & 0o777, 0o600);
+  });
+
+  it('zu offener Ordner wird auf 0700 gesetzt', posixOnly, () => {
+    mkdirSync(lobbyDir, { recursive: true, mode: 0o755 });
+    run(sample('Stop'));
+    assert.equal(statSync(lobbyDir).mode & 0o777, 0o700);
+  });
+
+  it('SubagentStop löscht nur die Datei des Subagenten', () => {
+    run(sample('PreToolUse', { tool_name: 'Read' }));
+    run(sample('SubagentStart', { agent_id: AGENT, agent_type: 'x' }));
+    run(sample('SubagentStop', { agent_id: AGENT, agent_type: 'x' }));
+    assert.deepEqual(files(), [`session-${SESSION}.json`]);
+  });
+
+  it('SessionEnd löscht Sitzung und ihre Subagenten, nicht fremde Dateien', () => {
+    run(sample('Stop'));
+    run(sample('SubagentStart', { agent_id: AGENT, agent_type: 'x' }));
+    run({ ...sample('Stop'), session_id: 'other-1' });
+    run({
+      ...sample('SubagentStart', { agent_id: 'zzz', agent_type: 'x' }),
+      session_id: 'other-1',
+    });
+    writeFileSync(path.join(lobbyDir, 'agent-kaputt.json'), '{nope');
+    writeFileSync(path.join(lobbyDir, 'agent-gross.json'), 'x'.repeat(5000));
+    run(sample('SessionEnd', { reason: 'other' }));
+    assert.deepEqual(files(), [
+      'agent-gross.json',
+      'agent-kaputt.json',
+      'agent-zzz.json',
+      'session-other-1.json',
+    ]);
+  });
+
+  it('SessionStart löscht Dateien älter als 24 h, behält frische', () => {
+    run({ ...sample('Stop'), session_id: 'old-1' });
+    run({ ...sample('Stop'), session_id: 'new-1' });
+    const old = new Date(Date.now() - 25 * 60 * 60_000);
+    utimesSync(path.join(lobbyDir, 'session-old-1.json'), old, old);
+    run(sample('SessionStart', { source: 'startup' }));
+    assert.deepEqual(files(), ['session-new-1.json', `session-${SESSION}.json`].sort());
+  });
+
+  it('Datei als Symlink: Ziel bleibt unverändert, Symlink wird ersetzt', posixOnly, () => {
+    mkdirSync(lobbyDir, { recursive: true, mode: 0o700 });
+    const target = path.join(home, 'target.txt');
+    writeFileSync(target, 'ORIGINAL');
+    symlinkSync(target, path.join(lobbyDir, `session-${SESSION}.json`));
+    run(sample('Stop'));
+    assert.equal(readFileSync(target, 'utf8'), 'ORIGINAL');
+    assert.equal(readRecord(`session-${SESSION}.json`).event, 'Stop');
+  });
+
+  it('Ordner als Symlink: nichts wird geschrieben', posixOnly, () => {
+    const elsewhere = path.join(home, 'elsewhere');
+    mkdirSync(elsewhere);
+    mkdirSync(path.dirname(lobbyDir), { recursive: true });
+    symlinkSync(elsewhere, lobbyDir);
+    const result = run(sample('Stop'));
+    assert.equal(result.status, 0);
+    assert.deepEqual(readdirSync(elsewhere), []);
+  });
+
+  it('agent-Datei als Symlink wird beim SessionEnd nicht gelesen', posixOnly, () => {
+    mkdirSync(lobbyDir, { recursive: true, mode: 0o700 });
+    const target = path.join(home, 'foreign.json');
+    writeFileSync(target, JSON.stringify({ sessionId: SESSION }));
+    symlinkSync(target, path.join(lobbyDir, 'agent-link.json'));
+    run(sample('SessionEnd'));
+    assert.ok(existsSync(path.join(lobbyDir, 'agent-link.json')));
+  });
+
+  it('XDG_STATE_HOME absolut wird genutzt, relativ ignoriert', () => {
+    const xdg = path.join(home, 'xdg');
+    run(sample('Stop'), { ...env, XDG_STATE_HOME: xdg });
+    assert.ok(existsSync(path.join(xdg, 'cc-setup', 'lobby', `session-${SESSION}.json`)));
+    run(sample('Stop'), { ...env, XDG_STATE_HOME: 'relativ/pfad' });
+    assert.ok(existsSync(path.join(lobbyDir, `session-${SESSION}.json`)));
+    assert.equal(existsSync(path.join(process.cwd(), 'relativ')), false);
+  });
+
+  it('resolveLobbyDir: ohne HOME und mit relativem HOME null', () => {
+    assert.equal(resolveLobbyDir({}), null);
+    assert.equal(resolveLobbyDir({ HOME: 'rel' }), null);
+  });
+
+  it('parallele Aufrufe: nie eine ungültige Datei, keine Temp-Reste (D-2)', async () => {
+    const runs = Array.from(
+      { length: 24 },
+      (_, i) =>
+        new Promise((resolve) => {
+          const child = spawn(process.execPath, [HOOK], {
+            env,
+            stdio: ['pipe', 'ignore', 'ignore'],
+          });
+          child.on('close', resolve);
+          child.stdin.end(
+            JSON.stringify(sample(i % 2 ? 'PreToolUse' : 'Stop', { tool_name: 'Read' })),
+          );
+        }),
+    );
+    assert.ok((await Promise.all(runs)).every((code) => code === 0));
+    assert.deepEqual(files(), [`session-${SESSION}.json`]);
+    assert.equal(readRecord(`session-${SESSION}.json`).v, 1);
+  });
+});
+
+describe('Zeitgrenzen (D-1)', () => {
+  it('offenes stdin: Abbruch nach etwa 1 s mit Exit 0 ohne Schreiben', async () => {
+    const started = Date.now();
+    const child = spawn(process.execPath, [HOOK], { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let output = '';
+    child.stdout.on('data', (d) => (output += d));
+    child.stderr.on('data', (d) => (output += d));
+    child.stdin.write('{"session_id":"');
+    const code = await new Promise((resolve) => child.on('close', resolve));
+    const elapsed = Date.now() - started;
+    assert.equal(code, 0);
+    assert.equal(output, '');
+    assert.deepEqual(files(), []);
+    assert.ok(elapsed >= 900 && elapsed < 3000, `Dauer ${elapsed} ms`);
+  });
+
+  it('ein normaler Aufruf dauert unter 200 ms (Median)', () => {
+    run(sample('Stop'));
+    const times = [];
+    for (let i = 0; i < 7; i += 1) {
+      const started = process.hrtime.bigint();
+      run(sample('PreToolUse', { tool_name: 'Read' }));
+      times.push(Number(process.hrtime.bigint() - started) / 1e6);
+    }
+    times.sort((a, b) => a - b);
+    assert.ok(times[3] < 200, `Median ${times[3]} ms`);
+  });
+});
