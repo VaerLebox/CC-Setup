@@ -11,7 +11,6 @@ export type {
 } from './dashboard-types.js';
 export { parseAgentFrontmatter, AGENT_COLORS } from './agent-frontmatter.js';
 export {
-  containsUnsafeText,
   isGithubItemUrl,
   isValidRepo,
   issueNumberFromBranch,
@@ -22,4 +21,9 @@ export {
 } from './github.js';
 export { buildSnapshot, type SnapshotInput } from './snapshot.js';
 export * from './lobby-types.js';
-export { buildLobbySnapshot, parseLobbyEvent } from './lobby.js';
+export {
+  buildLobbySnapshot,
+  deriveLobbyActivity,
+  deriveLobbyState,
+  parseLobbyMemberRecord,
+} from './lobby.js';
