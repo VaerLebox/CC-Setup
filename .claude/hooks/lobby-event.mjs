@@ -156,7 +156,11 @@ function readSessionIdOf(dir, name) {
     fd = fs.openSync(path.join(dir, name), fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
     const stat = fs.fstatSync(fd);
     if (!stat.isFile() || stat.size > MAX_RECORD_BYTES) return null;
-    const parsed = JSON.parse(fs.readFileSync(fd, 'utf8'));
+    // Puffer mit 1 Byte Reserve: wächst die Datei nach fstat, wird sie verworfen.
+    const buffer = Buffer.alloc(MAX_RECORD_BYTES + 1);
+    const length = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    if (length > MAX_RECORD_BYTES) return null;
+    const parsed = JSON.parse(buffer.toString('utf8', 0, length));
     return isObject(parsed) && matches(parsed.sessionId, SESSION_ID) ? parsed.sessionId : null;
   } catch {
     return null;

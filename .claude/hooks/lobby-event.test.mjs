@@ -400,6 +400,18 @@ describe('Dateien und Aufräumen (I-4, T-2)', () => {
     assert.ok(existsSync(path.join(lobbyDir, 'agent-link.json')));
   });
 
+  it('SessionEnd liest agent-Dateien nur bis 1 KiB', () => {
+    mkdirSync(lobbyDir, { recursive: true, mode: 0o700 });
+    const withSize = (size) => {
+      const base = JSON.stringify({ sessionId: SESSION, pad: '' });
+      return base.slice(0, -2) + 'x'.repeat(size - base.length) + '"}';
+    };
+    writeFileSync(path.join(lobbyDir, 'agent-exakt.json'), withSize(1024));
+    writeFileSync(path.join(lobbyDir, 'agent-zugross.json'), withSize(1025));
+    run(sample('SessionEnd'));
+    assert.deepEqual(files(), ['agent-zugross.json']);
+  });
+
   it('XDG_STATE_HOME absolut wird genutzt, relativ ignoriert', () => {
     const xdg = path.join(home, 'xdg');
     run(sample('Stop'), { ...env, XDG_STATE_HOME: xdg });
@@ -412,6 +424,18 @@ describe('Dateien und Aufräumen (I-4, T-2)', () => {
   it('resolveLobbyDir: ohne HOME und mit relativem HOME null', () => {
     assert.equal(resolveLobbyDir({}), null);
     assert.equal(resolveLobbyDir({ HOME: 'rel' }), null);
+  });
+
+  // Dieselbe Tabelle gilt für lobbyDir in apps/agent-dashboard/src/server/lobby-source.ts (#159).
+  it('resolveLobbyDir: Ordner für XDG_STATE_HOME gesetzt, nicht gesetzt und relativ', () => {
+    const xdg = path.join(home, 'xdg');
+    const fromHome = path.join(home, '.local', 'state', 'cc-setup', 'lobby');
+    assert.equal(
+      resolveLobbyDir({ HOME: home, XDG_STATE_HOME: xdg }),
+      path.join(xdg, 'cc-setup', 'lobby'),
+    );
+    assert.equal(resolveLobbyDir({ HOME: home }), fromHome);
+    assert.equal(resolveLobbyDir({ HOME: home, XDG_STATE_HOME: 'relativ/pfad' }), fromHome);
   });
 
   it('parallele Aufrufe: nie eine ungültige Datei, keine Temp-Reste (D-2)', async () => {
