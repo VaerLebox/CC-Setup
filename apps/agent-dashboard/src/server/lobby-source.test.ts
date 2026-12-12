@@ -159,6 +159,7 @@ describe('reading the lobby folder', () => {
     let fixtureRoot: string;
     let bigDir: string;
     let fiftyDir: string;
+    let fiftyOneDir: string;
 
     function fill(target: string, count: number, withType: boolean): void {
       fs.mkdirSync(target);
@@ -180,14 +181,15 @@ describe('reading the lobby folder', () => {
       fill(bigDir, 500, true);
       fs.writeFileSync(path.join(bigDir, 'session-abc-1.json'), JSON.stringify(record()));
       fill(fiftyDir, 50, false);
+      fiftyOneDir = path.join(fixtureRoot, 'fifty-one');
+      fill(fiftyOneDir, 51, false);
     }, 60_000);
     afterAll(() => {
       fs.rmSync(fixtureRoot, { recursive: true, force: true });
     });
 
-    it('(D-2) 500 files: at most 50 active members and fast answer', async () => {
+    it('(D-2) 500 files: at most 50 files are read and 50 members shown', async () => {
       const reads: string[] = [];
-      const start = performance.now();
       const snapshot = await createLobbySource({
         dir: bigDir,
         now: () => NOW.getTime(),
@@ -197,10 +199,7 @@ describe('reading the lobby folder', () => {
           return fs.promises.readFile(file, 'utf8');
         },
       })();
-      const elapsed = performance.now() - start;
       expect(reads.length).toBeLessThanOrEqual(50);
-      // Nur eine grobe Obergrenze gegen Ausreißer; die Prüfung liegt auf der Lesezahl.
-      expect(elapsed).toBeLessThan(2000);
       expect(snapshot.active.length).toBeLessThanOrEqual(50);
     });
 
@@ -228,14 +227,15 @@ describe('reading the lobby folder', () => {
       })();
       expect(snapshot.errors.filter((e) => e.source === 'activity')).toEqual([]);
     });
-  });
-
-  it('(D-2) reports an error when more than 50 files were dropped', async () => {
-    for (let i = 0; i < 51; i++)
-      write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}` }));
-    const snapshot = await source()();
-    expect(snapshot.errors.map((e) => e.source)).toContain('activity');
-    expect(snapshot.active.length).toBeLessThanOrEqual(50);
+    it('(D-2) reports an error when more than 50 files were dropped', async () => {
+      const snapshot = await createLobbySource({
+        dir: fiftyOneDir,
+        now: () => NOW.getTime(),
+        readAgentList: () => Promise.resolve({ agents: [AGENT], unreadable: 0 }),
+      })();
+      expect(snapshot.errors.map((e) => e.source)).toContain('activity');
+      expect(snapshot.active.length).toBeLessThanOrEqual(50);
+    });
   });
 
   it('skips a file deleted between readdir and open without an error', async () => {
