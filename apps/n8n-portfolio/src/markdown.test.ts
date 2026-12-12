@@ -410,7 +410,9 @@ describe('size and runtime limits (N-D1, N-D2)', () => {
   // using an absolute limit. Linear work gives about 4x, quadratic 16x, cubic 64x.
   // The minimum of several runs filters out CI load spikes.
   const MAX_GROWTH = 10;
-  const RUNS = 5;
+  const RUNS = 3;
+  // Several runs of 100 KB add up on slow CI runners, so the default 5 s is too tight.
+  const TIMEOUT_MS = 60_000;
 
   function minDuration(make: (length: number) => string, length: number): number {
     const text = make(length);
@@ -429,9 +431,13 @@ describe('size and runtime limits (N-D1, N-D2)', () => {
     return minDuration(make, SIZE) / small;
   }
 
-  it('scales linearly for links and HTML in 100 KB of random text', () => {
-    expect(growth(randomText)).toBeLessThan(MAX_GROWTH);
-  });
+  it(
+    'scales linearly for links and HTML in 100 KB of random text',
+    () => {
+      expect(growth(randomText)).toBeLessThan(MAX_GROWTH);
+    },
+    TIMEOUT_MS,
+  );
 
   it.each([
     ['open brackets', '['],
@@ -447,9 +453,13 @@ describe('size and runtime limits (N-D1, N-D2)', () => {
     ['www starts', 'www.'],
     ['backslashes', '\\'],
     ['entities', '&#6'],
-  ])('scales linearly on repeated %s', (_name, unit) => {
-    expect(growth((length) => unit.repeat(Math.floor(length / unit.length)))).toBeLessThan(
-      MAX_GROWTH,
-    );
-  });
+  ])(
+    'scales linearly on repeated %s',
+    (_name, unit) => {
+      expect(growth((length) => unit.repeat(Math.floor(length / unit.length)))).toBeLessThan(
+        MAX_GROWTH,
+      );
+    },
+    TIMEOUT_MS,
+  );
 });
