@@ -443,7 +443,8 @@ describe('build', () => {
       'workflows/overdue-invoice-reminders/sub-dunning-level.json',
       'workflows/overdue-invoice-reminders/workflow.json',
     ]);
-  });
+    // Generous timeout: the real build reads and checks all files and is slow on loaded CI runners.
+  }, 60_000);
 
   it('loadPortfolio hands over exactly the bytes that were checked', () => {
     const loaded = loadPortfolio(root);

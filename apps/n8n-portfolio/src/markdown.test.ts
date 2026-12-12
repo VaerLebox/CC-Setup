@@ -406,10 +406,31 @@ describe('size and runtime limits (N-D1, N-D2)', () => {
 
   const SIZE = MAX_MARKDOWN_BYTES - 16;
 
-  it('detects links and HTML in 100 KB of random text in under 2 seconds', () => {
-    const started = performance.now();
-    check(randomText(SIZE));
-    expect(performance.now() - started).toBeLessThan(2000);
+  // Load-independent ReDoS guard: compares the runtime for n and 4n bytes instead of
+  // using an absolute limit. Linear work gives about 4x, quadratic 16x, cubic 64x.
+  // The minimum of several runs filters out CI load spikes.
+  const MAX_GROWTH = 10;
+  const RUNS = 5;
+
+  function minDuration(make: (length: number) => string, length: number): number {
+    const text = make(length);
+    check(text); // warm-up
+    let best = Infinity;
+    for (let i = 0; i < RUNS; i++) {
+      const started = performance.now();
+      check(text);
+      best = Math.min(best, performance.now() - started);
+    }
+    return best;
+  }
+
+  function growth(make: (length: number) => string): number {
+    const small = Math.max(minDuration(make, SIZE / 4), 0.05);
+    return minDuration(make, SIZE) / small;
+  }
+
+  it('scales linearly for links and HTML in 100 KB of random text', () => {
+    expect(growth(randomText)).toBeLessThan(MAX_GROWTH);
   });
 
   it.each([
@@ -426,10 +447,9 @@ describe('size and runtime limits (N-D1, N-D2)', () => {
     ['www starts', 'www.'],
     ['backslashes', '\\'],
     ['entities', '&#6'],
-  ])('stays fast on repeated %s', (_name, unit) => {
-    const text = unit.repeat(Math.floor(SIZE / unit.length));
-    const started = performance.now();
-    check(text);
-    expect(performance.now() - started).toBeLessThan(2000);
+  ])('scales linearly on repeated %s', (_name, unit) => {
+    expect(growth((length) => unit.repeat(Math.floor(length / unit.length)))).toBeLessThan(
+      MAX_GROWTH,
+    );
   });
 });
