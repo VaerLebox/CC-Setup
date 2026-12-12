@@ -167,14 +167,16 @@ describe('reading the lobby folder', () => {
   });
 
   it('(D-2) reports an error when more than 50 files were dropped', async () => {
-    for (let i = 0; i < 51; i++) write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}` }));
+    for (let i = 0; i < 51; i++)
+      write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}` }));
     const snapshot = await source()();
     expect(snapshot.errors.map((e) => e.source)).toContain('activity');
     expect(snapshot.active.length).toBeLessThanOrEqual(50);
   });
 
   it('(D-2) shows no truncation error with exactly 50 files', async () => {
-    for (let i = 0; i < 50; i++) write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}` }));
+    for (let i = 0; i < 50; i++)
+      write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}` }));
     const snapshot = await source()();
     expect(snapshot.errors.filter((e) => e.source === 'activity')).toEqual([]);
   });
