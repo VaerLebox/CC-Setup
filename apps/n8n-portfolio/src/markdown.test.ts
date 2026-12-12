@@ -6,6 +6,7 @@ import {
   findWorkshopReferences,
   resolveRelativeTarget,
 } from './markdown.js';
+import { MAX_GROWTH, TIMEOUT_MS, measureGrowth } from './growth.test-helper.js';
 import type { AllowedValue, Finding, FindingKind } from './types.js';
 
 // Synthetische Werte, zusammengesetzt, damit kein Secret-Scanner die Testdatei meldet.
@@ -406,35 +407,21 @@ describe('size and runtime limits (N-D1, N-D2)', () => {
 
   const SIZE = MAX_MARKDOWN_BYTES - 16;
 
-  // Load-independent ReDoS guard: compares the runtime for n and 4n bytes instead of
-  // using an absolute limit. Linear work gives about 4x, quadratic 16x, cubic 64x.
-  // The minimum of several runs filters out CI load spikes.
-  const MAX_GROWTH = 10;
-  const RUNS = 3;
-  // Several runs of 100 KB add up on slow CI runners, so the default 5 s is too tight.
-  const TIMEOUT_MS = 60_000;
+  // Absolute upper bound for 100 KB, so linear-but-extremely-slow code is caught as well.
+  const MAX_ABSOLUTE_MS = 10_000;
 
-  function minDuration(make: (length: number) => string, length: number): number {
-    const text = make(length);
-    check(text); // warm-up
-    let best = Infinity;
-    for (let i = 0; i < RUNS; i++) {
-      const started = performance.now();
+  function expectLinear(make: (length: number) => string): void {
+    const { ratio, largeMs } = measureGrowth(make, SIZE, (text) => {
       check(text);
-      best = Math.min(best, performance.now() - started);
-    }
-    return best;
-  }
-
-  function growth(make: (length: number) => string): number {
-    const small = Math.max(minDuration(make, SIZE / 4), 0.05);
-    return minDuration(make, SIZE) / small;
+    });
+    expect(ratio).toBeLessThan(MAX_GROWTH);
+    expect(largeMs).toBeLessThan(MAX_ABSOLUTE_MS);
   }
 
   it(
     'scales linearly for links and HTML in 100 KB of random text',
     () => {
-      expect(growth(randomText)).toBeLessThan(MAX_GROWTH);
+      expectLinear(randomText);
     },
     TIMEOUT_MS,
   );
@@ -456,9 +443,7 @@ describe('size and runtime limits (N-D1, N-D2)', () => {
   ])(
     'scales linearly on repeated %s',
     (_name, unit) => {
-      expect(growth((length) => unit.repeat(Math.floor(length / unit.length)))).toBeLessThan(
-        MAX_GROWTH,
-      );
+      expectLinear((length) => unit.repeat(Math.floor(length / unit.length)));
     },
     TIMEOUT_MS,
   );
