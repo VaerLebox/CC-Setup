@@ -159,10 +159,21 @@ describe('reading the lobby folder', () => {
       write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}`, agentType: 'backend' }));
     }
     write('session-abc-1.json', record());
+    const reads: string[] = [];
     const start = performance.now();
-    const snapshot = await source()();
+    const snapshot = await createLobbySource({
+      dir,
+      now: () => NOW.getTime(),
+      readAgentList: () => Promise.resolve({ agents: [AGENT], unreadable: 0 }),
+      readFile: (file) => {
+        reads.push(file);
+        return fs.promises.readFile(file, 'utf8');
+      },
+    })();
     const elapsed = performance.now() - start;
-    expect(elapsed).toBeLessThan(100);
+    expect(reads.length).toBeLessThanOrEqual(50);
+    // Nur eine grobe Obergrenze gegen Ausreißer; die Prüfung liegt auf der Lesezahl.
+    expect(elapsed).toBeLessThan(2000);
     expect(snapshot.active.length).toBeLessThanOrEqual(50);
   });
 
