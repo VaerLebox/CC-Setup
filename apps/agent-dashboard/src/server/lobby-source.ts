@@ -25,6 +25,7 @@ export const AGENTS_CACHE_MS = 60_000;
 const FOLDER_MESSAGE = 'Zustandsordner konnte nicht gelesen werden';
 const FILE_MESSAGE = 'Eine Zustandsdatei konnte nicht gelesen werden';
 const INVALID_MESSAGE = 'Eine Zustandsdatei ist ungültig';
+const TRUNCATED_MESSAGE = 'Zu viele Zustandsdateien, nur die neuesten werden angezeigt';
 const AGENTS_MESSAGE = 'Agentenliste konnte nicht gelesen werden';
 
 /** `${XDG_STATE_HOME:-$HOME/.local/state}/cc-setup/lobby`; gleiche Regeln wie der Hook (#158). */
@@ -86,6 +87,8 @@ interface FolderRead {
   /** null: Datei nicht lesbar/zu groß/keine reguläre Datei */
   texts: (string | null)[];
   folderError: boolean;
+  /** Mehr passende Dateien als LOBBY_MAX_RECORDS: die ältesten wurden weggelassen. */
+  truncated?: boolean;
 }
 
 function isMissing(error: unknown): boolean {
@@ -93,7 +96,7 @@ function isMissing(error: unknown): boolean {
 }
 
 /** Die höchstens 50 neuesten passenden Dateien; Änderungszeit aus lstat (folgt keinem Symlink). */
-async function newestFiles(dir: string): Promise<string[]> {
+async function newestFiles(dir: string): Promise<{ names: string[]; truncated: boolean }> {
   const stamped: { name: string; mtime: number }[] = [];
   for (const name of (await readdir(dir)).filter((n) => MEMBER_FILE.test(n))) {
     try {
@@ -104,23 +107,29 @@ async function newestFiles(dir: string): Promise<string[]> {
     }
   }
   stamped.sort((a, b) => b.mtime - a.mtime || a.name.localeCompare(b.name));
-  return stamped.slice(0, LOBBY_MAX_RECORDS).map((s) => s.name);
+  const names = stamped.slice(0, LOBBY_MAX_RECORDS).map((s) => s.name);
+  return { names, truncated: stamped.length > LOBBY_MAX_RECORDS };
 }
 
-async function readFolder(dir: string): Promise<FolderRead> {
+async function readFolder(dir: string, readFile: FileReader): Promise<FolderRead> {
   const texts: (string | null)[] = [];
-  for (const name of await newestFiles(dir)) {
+  const { names, truncated } = await newestFiles(dir);
+  for (const name of names) {
     try {
-      texts.push(await readSmallFile(path.join(dir, name)));
+      texts.push(await readFile(path.join(dir, name)));
     } catch (error) {
       if (!isMissing(error)) texts.push(null); // Gelöscht während des Lesens: stillschweigend weg.
     }
   }
-  return { texts, folderError: false };
+  return { texts, folderError: false, truncated };
 }
+
+export type FileReader = (file: string) => Promise<string | null>;
 
 export interface LobbySourceOptions {
   dir?: string;
+  /** Nur für Tests (Race zwischen readdir und open). */
+  readFile?: FileReader;
   readAgentList?: (repoRoot: string) => Promise<AgentsResult>;
   /** Wanduhr in ms */
   now?: () => number;
@@ -134,9 +143,14 @@ export interface LobbySourceOptions {
  * Baut die Lobby-Funktion. Der Ordner wird nur gelesen; solange seine Änderungszeit gleich bleibt,
  * kommen die Dateien aus dem Zwischenspeicher (nur `lstat`), der Snapshot wird jedes Mal neu
  * berechnet (Alterung).
+ *
+ * Grenze des Caches: Er verlässt sich auf die Änderungszeit des Ordners. Der Hook (#158) schreibt per
+ * atomarem rename, das ändert sie. Wird eine Datei direkt überschrieben, bleibt die Ordner-mtime
+ * gleich und die Anzeige kann bis zur nächsten Ordneränderung veraltet sein.
  */
 export function createLobbySource(options: LobbySourceOptions = {}): () => Promise<LobbySnapshot> {
   const dir = options.dir ?? lobbyDir(process.env);
+  const readFile = options.readFile ?? readSmallFile;
   const readAgentList = options.readAgentList ?? readAgents;
   const now = options.now ?? Date.now;
   const monotonic = options.monotonic ?? (() => performance.now());
@@ -150,7 +164,7 @@ export function createLobbySource(options: LobbySourceOptions = {}): () => Promi
       const info = await lstat(dir);
       if (!info.isDirectory()) return { texts: [], folderError: true };
       if (cachedFolder?.mtimeMs === info.mtimeMs) return cachedFolder.read;
-      const read = await readFolder(dir);
+      const read = await readFolder(dir, readFile);
       cachedFolder = { mtimeMs: info.mtimeMs, read };
       return read;
     } catch (error) {
@@ -174,7 +188,7 @@ export function createLobbySource(options: LobbySourceOptions = {}): () => Promi
 
   return async () => {
     const time = new Date(now());
-    const { texts, folderError } = await folder();
+    const { texts, folderError, truncated } = await folder();
     const records: LobbyMemberRecord[] = [];
     const errors: SourceError[] = [];
     const addError = (message: string): void => {
@@ -183,6 +197,10 @@ export function createLobbySource(options: LobbySourceOptions = {}): () => Promi
     if (folderError) {
       log('source error: lobby/folder');
       addError(FOLDER_MESSAGE);
+    }
+    if (truncated === true) {
+      log('source error: lobby/truncated');
+      addError(TRUNCATED_MESSAGE);
     }
     for (const text of texts) {
       if (text === null) {

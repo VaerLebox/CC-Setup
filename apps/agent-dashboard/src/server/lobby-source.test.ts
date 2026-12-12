@@ -166,6 +166,35 @@ describe('reading the lobby folder', () => {
     expect(snapshot.active.length).toBeLessThanOrEqual(50);
   });
 
+  it('(D-2) reports an error when more than 50 files were dropped', async () => {
+    for (let i = 0; i < 51; i++) write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}` }));
+    const snapshot = await source()();
+    expect(snapshot.errors.map((e) => e.source)).toContain('activity');
+    expect(snapshot.active.length).toBeLessThanOrEqual(50);
+  });
+
+  it('(D-2) shows no truncation error with exactly 50 files', async () => {
+    for (let i = 0; i < 50; i++) write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}` }));
+    const snapshot = await source()();
+    expect(snapshot.errors.filter((e) => e.source === 'activity')).toEqual([]);
+  });
+
+  it('skips a file deleted between readdir and open without an error', async () => {
+    write('session-abc-1.json', record());
+    write('session-gone.json', record({ sessionId: 'gone' }));
+    const snapshot = await createLobbySource({
+      dir,
+      now: () => NOW.getTime(),
+      readAgentList: () => Promise.resolve({ agents: [AGENT], unreadable: 0 }),
+      readFile: (file) =>
+        path.basename(file) === 'session-gone.json'
+          ? Promise.reject(Object.assign(new Error('gone'), { code: 'ENOENT' }))
+          : Promise.resolve(JSON.stringify(record())),
+    })();
+    expect(snapshot.errors).toEqual([]);
+    expect(snapshot.active).toHaveLength(1);
+  });
+
   it('(D-2) aged entries are not shown', async () => {
     write('session-old.json', record({ sessionId: 'old', ts: '2026-12-12T08:00:00.000Z' }));
     const snapshot = await source()();
