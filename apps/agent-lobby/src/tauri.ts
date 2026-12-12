@@ -1,8 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import type { BackendCommand } from './client.js';
 
 /** Einzige Stelle mit Tauri-Zugriff: Befehle `fetch_lobby`/`play_alert` und `minimize`. */
-export function callBackend(command: string, args?: Record<string, unknown>): Promise<unknown> {
+export function callBackend(
+  command: BackendCommand,
+  args?: Record<string, unknown>,
+): Promise<unknown> {
   return invoke(command, args);
 }
 

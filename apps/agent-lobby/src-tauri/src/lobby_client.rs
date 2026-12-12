@@ -3,15 +3,18 @@
 //! CORS-Preflight, der Dienst antwortet auf OPTIONS mit 405).
 
 use serde::Serialize;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const LOBBY_ADDR: &str = "127.0.0.1:4317";
 /// Antwort-Inhalt höchstens 64 KiB (T-4), Kopfzeilen höchstens 8 KiB.
 const MAX_BODY: usize = 64 * 1024;
 const MAX_HEAD: usize = 8 * 1024;
+/// Frist pro Verbindungsaufbau, Schreib- und Lesevorgang.
 const TIMEOUT: Duration = Duration::from_secs(2);
+/// Gesamtfrist pro Abfrage, damit ein langsam tröpfelnder Dienst nicht ewig blockiert (S3).
+const TOTAL_DEADLINE: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
@@ -50,10 +53,11 @@ fn parse_response(raw: &[u8]) -> Result<LobbyResponse, String> {
     }
     let head = std::str::from_utf8(&raw[..split]).map_err(|_| "invalid response head")?;
     let mut lines = head.split("\r\n");
-    let status = lines
-        .next()
-        .and_then(|line| line.split(' ').nth(1))
-        .ok_or("invalid status line")?;
+    let status_line = lines.next().ok_or("invalid status line")?;
+    if !status_line.starts_with("HTTP/1.") {
+        return Err("invalid status line".to_string());
+    }
+    let status = status_line.split(' ').nth(1).ok_or("invalid status line")?;
     match status {
         "304" => Ok(LobbyResponse::NotModified),
         "200" => {
@@ -61,9 +65,20 @@ fn parse_response(raw: &[u8]) -> Result<LobbyResponse, String> {
             if body.len() > MAX_BODY {
                 return Err("response too large".to_string());
             }
+            let headers: Vec<(&str, &str)> =
+                lines.filter_map(|line| line.split_once(':')).collect();
+            if let Some((_, length)) = headers
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            {
+                let length: usize = length.trim().parse().map_err(|_| "invalid content-length")?;
+                if length != body.len() {
+                    return Err("content-length mismatch".to_string());
+                }
+            }
             let body = String::from_utf8(body.to_vec()).map_err(|_| "invalid response body")?;
-            let etag = lines
-                .filter_map(|line| line.split_once(':'))
+            let etag = headers
+                .iter()
                 .find(|(name, _)| name.eq_ignore_ascii_case("etag"))
                 .map(|(_, value)| value.trim().to_string())
                 .filter(|value| is_safe_etag(value));
@@ -73,21 +88,39 @@ fn parse_response(raw: &[u8]) -> Result<LobbyResponse, String> {
     }
 }
 
+/// Liest von einem Stream, kürzt vor jedem `read()` das Timeout auf die Restzeit der Gesamtfrist
+/// und bricht mit `TimedOut` ab, sobald die Frist abgelaufen ist.
+struct DeadlineReader {
+    stream: TcpStream,
+    deadline: Instant,
+}
+
+impl Read for DeadlineReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(remaining.min(TIMEOUT)))?;
+        self.stream.read(buf)
+    }
+}
+
 fn request(etag: Option<&str>) -> Result<LobbyResponse, String> {
     if etag.is_some_and(|e| !is_safe_etag(e)) {
         return Err("invalid etag".to_string());
     }
+    let deadline = Instant::now() + TOTAL_DEADLINE;
     let addr: SocketAddr = LOBBY_ADDR.parse().map_err(|_| "invalid address")?;
     let mut stream =
         TcpStream::connect_timeout(&addr, TIMEOUT).map_err(|_| "service unreachable")?;
-    stream.set_read_timeout(Some(TIMEOUT)).map_err(|_| "socket error")?;
     stream.set_write_timeout(Some(TIMEOUT)).map_err(|_| "socket error")?;
     stream
         .write_all(build_request(etag).as_bytes())
         .map_err(|_| "request failed")?;
     // HTTP/1.0: der Dienst schließt nach der Antwort, es gibt kein Chunked und kein Keep-Alive.
     let mut raw = Vec::new();
-    stream
+    DeadlineReader { stream, deadline }
         .take((MAX_HEAD + MAX_BODY + 4 + 1) as u64)
         .read_to_end(&mut raw)
         .map_err(|_| "read failed")?;
@@ -126,13 +159,46 @@ mod tests {
             parse_response(b"HTTP/1.1 304 Not Modified\r\nETag: \"a\"\r\n\r\n"),
             Ok(LobbyResponse::NotModified)
         );
-        let ok = parse_response(b"HTTP/1.1 200 OK\r\nETag: \"abc_-\"\r\n\r\n{}").unwrap_or_else(
-            |_| LobbyResponse::NotModified,
-        );
         assert_eq!(
-            ok,
-            LobbyResponse::Modified { etag: Some("\"abc_-\"".to_string()), body: "{}".to_string() }
+            parse_response(b"HTTP/1.1 200 OK\r\nETag: \"abc_-\"\r\n\r\n{}"),
+            Ok(LobbyResponse::Modified { etag: Some("\"abc_-\"".to_string()), body: "{}".to_string() })
         );
+    }
+
+    #[test]
+    fn rejects_non_http1_status_lines() {
+        assert!(parse_response(b"ICY 200 OK\r\n\r\n{}").is_err());
+        assert!(parse_response(b"HTTP/2 200\r\n\r\n{}").is_err());
+    }
+
+    #[test]
+    fn content_length_must_match_body() {
+        assert_eq!(
+            parse_response(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}"),
+            Ok(LobbyResponse::Modified { etag: None, body: "{}".to_string() })
+        );
+        assert!(parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n{}").is_err());
+        assert!(parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: x\r\n\r\n{}").is_err());
+    }
+
+    #[test]
+    fn silent_peer_hits_total_deadline() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let stream = TcpStream::connect(listener.local_addr().expect("addr")).expect("connect");
+        let started = Instant::now();
+        let mut reader = DeadlineReader {
+            stream,
+            deadline: started + Duration::from_millis(200),
+        };
+        let error = reader.read(&mut [0u8; 16]).expect_err("silent peer must time out");
+        assert!(matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+        ));
+        assert!(started.elapsed() < TIMEOUT);
+        // Nach Ablauf der Frist wird gar nicht mehr gelesen.
+        let expired = reader.read(&mut [0u8; 16]).expect_err("expired deadline");
+        assert_eq!(expired.kind(), io::ErrorKind::TimedOut);
     }
 
     #[test]

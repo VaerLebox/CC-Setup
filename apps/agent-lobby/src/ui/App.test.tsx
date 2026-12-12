@@ -50,6 +50,14 @@ describe('Lobby', () => {
     expect(out).toContain('title="Moderator"');
   });
 
+  it('renders duplicate idle names without duplicate React keys', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const out = html(view([], ['backend', 'backend']));
+    expect(out.match(/idle-avatar/g)).toHaveLength(2);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
   it('numbers duplicate agent types', () => {
     const out = html(
       view([

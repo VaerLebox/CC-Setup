@@ -1,6 +1,7 @@
 import { parseLobbyResponse, type LobbyView } from './validate.js';
 
-export type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
+export type BackendCommand = 'fetch_lobby' | 'play_alert';
+export type Invoke = (command: BackendCommand, args?: Record<string, unknown>) => Promise<unknown>;
 
 export type PollResult =
   | { kind: 'unchanged' }
