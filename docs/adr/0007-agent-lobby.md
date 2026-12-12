@@ -1,11 +1,15 @@
 # 0007 – Agenten-Lobby: Tauri-Desktop-App mit Live-Zuständen aus Claude-Code-Hooks
 
-- Status: vorgeschlagen (2026-12-12), wartet auf Marcs Freigabe (neues Framework, geschützte
-  Dateien)
+- Status: akzeptiert (2026-12-12)
 - Datum: 2026-12-12
 - Issue: #152 (Teil der Vision #149)
 - Baut auf ADR 0002 (Agenten-Dashboard) auf. Alles dort Entschiedene gilt weiter, außer wo
   diese ADR es ausdrücklich ändert.
+- Bedrohungsmodell: `docs/threat-models/agent-lobby.md` (#156). Die dort festgelegten
+  Gegenmaßnahmen sind Teil dieser Entscheidung.
+- Entscheidungen Marc (2026-12-12, Kommentar in #152): (1) Laufzeit Tauri 2. (2) Der Hook darf
+  eine Kurzbeschreibung des Auftrags (höchstens 80 Zeichen) speichern, nie Prompts, Befehle
+  oder Dateiinhalte. (3) Eine unsignierte App aus CI ist in Ordnung (keine Code-Signatur).
 
 ## Kurzfassung (für Marc)
 
@@ -137,14 +141,22 @@ Code 2.1.346.
   `minimize`, Ziehen).
 - **Hülle:** `apps/agent-lobby/src-tauri` (Rust) mit möglichst wenig eigenem Code:
   Fensterkonfiguration in `tauri.conf.json` und genau **ein** eigener Befehl `play_alert`
-  (spielt die eingebettete WAV-Datei per `PlaySoundW` asynchron ab).
+  (spielt die eingebettete WAV-Datei per `PlaySoundW` asynchron ab). `play_alert` hat keine
+  Parameter und ist zusätzlich in Rust gedrosselt: Aufrufe innerhalb von 5 s nach dem letzten
+  werden ignoriert (zweite Schicht neben der Drosselung in der Oberfläche, Bedrohungsmodell
+  D-3, E-3).
 - **Fenster:** `decorations: false`, `alwaysOnTop: true`, `skipTaskbar: false`,
   `resizable: false`, Größe zunächst 480 × 360 (Feinschliff später), Titel „Agenten-Lobby“.
   Ziehfläche mit `data-tauri-drag-region`; ein eigener Knopf „Verstecken“ ruft `minimize()`
   auf (Zurückholen über die Taskleiste). Schließen ebenfalls über die Taskleiste.
-- **Capabilities (Allowlist):** nur `core:window:allow-start-dragging`,
-  `core:window:allow-minimize` und der eigene Befehl `play_alert`. Kein Shell-, Dateisystem-,
-  HTTP- oder Updater-Plugin.
+- **Capabilities (Allowlist):** genau **eine** Capability-Datei für das Fenster `main`, die
+  ausdrücklich über `app.security.capabilities` in `tauri.conf.json` eingetragen wird (sonst
+  lädt Tauri alle Dateien in `capabilities/` automatisch). Sie enthält nur
+  `core:window:allow-start-dragging`, `core:window:allow-minimize` und `allow-play-alert`.
+  Das Recht `allow-play-alert` wird im App-Manifest (per `tauri_build`) definiert. Kein
+  `core:default`, kein `remote`, keine Plugins (kein Shell-, Dateisystem-, HTTP-, Opener- oder
+  Updater-Plugin; keine `tauri-plugin-*`-Crates, keine `@tauri-apps/plugin-*`-Pakete).
+  Bedrohungsmodell E-1.
 - **CSP** in `tauri.conf.json`: `default-src 'self'; connect-src http://127.0.0.1:4317;
 script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none';
 form-action 'none'`.
@@ -154,9 +166,13 @@ form-action 'none'`.
 - **Auslieferung:** Die CI auf `main` lädt `agent-lobby.exe` plus SHA-256-Prüfsumme als
   Artefakt hoch. Ein Skript in WSL (`pnpm lobby:install`) lädt mit `gh run download` das Artefakt
   des letzten erfolgreichen `main`-Laufs, prüft die Prüfsumme und kopiert die Datei in einen
-  festen Ordner unter `%LOCALAPPDATA%\ClaudeAgents\lobby\`. Keine Code-Signatur (privates
-  Werkzeug); da die Datei nicht über einen Browser geladen wird, trägt sie kein
-  „aus dem Internet“-Kennzeichen.
+  festen Ordner unter `%LOCALAPPDATA%\ClaudeAgents\lobby\`. Die `.sha256` liegt im selben
+  Artefakt und schützt deshalb **nur gegen Übertragungsfehler**, nicht gegen einen bösen Build.
+  Die Echtheit kommt aus dem Branch-Schutz von `main` (nur geprüfte, freigegebene Änderungen)
+  und daraus, dass das Installationsskript den gewählten Lauf per `gh run view --json` erneut
+  prüft (`headBranch` = `main`, `event` = `push`, `conclusion` = `success`, festes Repo).
+  Bedrohungsmodell E-5. Keine Code-Signatur (privates Werkzeug, von Marc so entschieden); da die
+  Datei nicht über einen Browser geladen wird, trägt sie kein „aus dem Internet“-Kennzeichen.
 
 ### 2. Datenweg: Hook → Ereignisdatei in WSL → Dashboard-Dienst → Lobby
 
@@ -169,7 +185,9 @@ Claude Code (WSL) ──Hook (async)──▶ ~/.local/state/cc-setup/lobby-even
 ```
 
 - **Hook-Skript** `.claude/hooks/lobby-event.mjs` (geschützt, nur Node-Bordmittel): liest JSON
-  von stdin (höchstens 64 KiB), übernimmt **nur** die Felder der Allowlist (siehe Schema),
+  von stdin (höchstens 64 KiB; größere Eingaben, etwa große `Write`-Aufrufe, werden verworfen –
+  das Ereignis entfällt, als Rückfall für „braucht Erlaubnis“ dient
+  `Notification` `permission_prompt`, das nach etwa 6 s kommt; Bedrohungsmodell D-1), übernimmt **nur** die Felder der Allowlist (siehe Schema),
   kürzt Texte, schreibt **eine** JSON-Zeile (≤ 1 KiB) per Anhängen in
   `${XDG_STATE_HOME:-$HOME/.local/state}/cc-setup/lobby-events.jsonl` (Ordner `0700`, Datei
   `0600`). Ab 1 MiB wird die Datei in `lobby-events.jsonl.1` umbenannt (eine Sicherung). Fehler
@@ -390,7 +408,8 @@ unverändert (Version 1).
   Capabilities, Hook verarbeitet Daten von Claude Code (auch Text aus dem öffentlichen Repo kann
   über Kurzbeschreibungen einfließen → nur als Text rendern), Lockerung der
   `Sec-Fetch-Site`-Prüfung per CORS für genau einen Endpunkt, Auslieferung einer unsignierten
-  `.exe` aus CI-Artefakten (Prüfsumme, nur `main`, nur erfolgreiche Läufe).
+  `.exe` aus CI-Artefakten (Prüfsumme, nur `main`, nur erfolgreiche Läufe). Details und
+  Gegenmaßnahmen im Bedrohungsmodell `docs/threat-models/agent-lobby.md`.
 - Die Lobby funktioniert nur, solange WSL und der Dashboard-Dienst laufen; die Verknüpfung
   startet beides wie bisher.
 - Browser-Übersicht (#4/#148) bleibt bestehen; Entscheidung über Ablösung nach Betrieb der
