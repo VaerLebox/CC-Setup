@@ -15,7 +15,9 @@ let home: string;
 beforeEach(() => {
   home = mkdtempSync(path.join(tmpdir(), 'lobby-shared-'));
 });
-afterEach(() => rmSync(home, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(home, { recursive: true, force: true });
+});
 
 function runHook(input: Record<string, unknown>): string {
   const result = spawnSync(process.execPath, [HOOK], {
