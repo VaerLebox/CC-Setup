@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { LOBBY_ACTIVITIES, type AgentInfo, type LobbyMemberRecord } from '@cc-setup/shared';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLobbySource, lobbyDir, lobbyEtag } from './lobby-source.js';
 
 const NOW = new Date('2026-12-12T10:00:00.000Z');
@@ -154,27 +154,64 @@ describe('reading the lobby folder', () => {
     expect(snapshot.errors.map((e) => e.source)).toEqual(['activity']);
   });
 
-  it('(D-2) 500 files: at most 50 active members and fast answer', async () => {
-    for (let i = 0; i < 500; i++) {
-      write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}`, agentType: 'backend' }));
+  // Das Anlegen vieler Dateien ist unter Windows langsam: einmalig im Hook mit eigenem Timeout.
+  describe('large folders', () => {
+    let fixtureRoot: string;
+    let bigDir: string;
+    let fiftyDir: string;
+
+    function fill(target: string, count: number, withType: boolean): void {
+      fs.mkdirSync(target);
+      for (let i = 0; i < count; i++) {
+        const id = `a${String(i)}`;
+        fs.writeFileSync(
+          path.join(target, `agent-${id}.json`),
+          JSON.stringify(
+            record(withType ? { agentId: id, agentType: 'backend' } : { agentId: id }),
+          ),
+        );
+      }
     }
-    write('session-abc-1.json', record());
-    const reads: string[] = [];
-    const start = performance.now();
-    const snapshot = await createLobbySource({
-      dir,
-      now: () => NOW.getTime(),
-      readAgentList: () => Promise.resolve({ agents: [AGENT], unreadable: 0 }),
-      readFile: (file) => {
-        reads.push(file);
-        return fs.promises.readFile(file, 'utf8');
-      },
-    })();
-    const elapsed = performance.now() - start;
-    expect(reads.length).toBeLessThanOrEqual(50);
-    // Nur eine grobe Obergrenze gegen Ausreißer; die Prüfung liegt auf der Lesezahl.
-    expect(elapsed).toBeLessThan(2000);
-    expect(snapshot.active.length).toBeLessThanOrEqual(50);
+
+    beforeAll(() => {
+      fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lobby-big-'));
+      bigDir = path.join(fixtureRoot, 'big');
+      fiftyDir = path.join(fixtureRoot, 'fifty');
+      fill(bigDir, 500, true);
+      fs.writeFileSync(path.join(bigDir, 'session-abc-1.json'), JSON.stringify(record()));
+      fill(fiftyDir, 50, false);
+    }, 60_000);
+    afterAll(() => {
+      fs.rmSync(fixtureRoot, { recursive: true, force: true });
+    });
+
+    it('(D-2) 500 files: at most 50 active members and fast answer', async () => {
+      const reads: string[] = [];
+      const start = performance.now();
+      const snapshot = await createLobbySource({
+        dir: bigDir,
+        now: () => NOW.getTime(),
+        readAgentList: () => Promise.resolve({ agents: [AGENT], unreadable: 0 }),
+        readFile: (file) => {
+          reads.push(file);
+          return fs.promises.readFile(file, 'utf8');
+        },
+      })();
+      const elapsed = performance.now() - start;
+      expect(reads.length).toBeLessThanOrEqual(50);
+      // Nur eine grobe Obergrenze gegen Ausreißer; die Prüfung liegt auf der Lesezahl.
+      expect(elapsed).toBeLessThan(2000);
+      expect(snapshot.active.length).toBeLessThanOrEqual(50);
+    });
+
+    it('(D-2) shows no truncation error with exactly 50 files', async () => {
+      const snapshot = await createLobbySource({
+        dir: fiftyDir,
+        now: () => NOW.getTime(),
+        readAgentList: () => Promise.resolve({ agents: [AGENT], unreadable: 0 }),
+      })();
+      expect(snapshot.errors.filter((e) => e.source === 'activity')).toEqual([]);
+    });
   });
 
   it('(D-2) reports an error when more than 50 files were dropped', async () => {
@@ -183,13 +220,6 @@ describe('reading the lobby folder', () => {
     const snapshot = await source()();
     expect(snapshot.errors.map((e) => e.source)).toContain('activity');
     expect(snapshot.active.length).toBeLessThanOrEqual(50);
-  });
-
-  it('(D-2) shows no truncation error with exactly 50 files', async () => {
-    for (let i = 0; i < 50; i++)
-      write(`agent-a${String(i)}.json`, record({ agentId: `a${String(i)}` }));
-    const snapshot = await source()();
-    expect(snapshot.errors.filter((e) => e.source === 'activity')).toEqual([]);
   });
 
   it('skips a file deleted between readdir and open without an error', async () => {
