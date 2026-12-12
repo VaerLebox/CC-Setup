@@ -62,7 +62,11 @@ export function Lobby({ view, connected }: { view: LobbyView | null; connected: 
       )}
       <ul className="idle">
         {view.idle.map((name, index) => (
-          <li key={`${name}-${index}`} className="avatar idle-avatar" title={idleLabel(name)}>
+          <li
+            key={`${name}-${String(index)}`}
+            className="avatar idle-avatar"
+            title={idleLabel(name)}
+          >
             {avatarLetter(name)}
           </li>
         ))}
