@@ -154,8 +154,10 @@ describe('reading the lobby folder', () => {
     expect(snapshot.errors.map((e) => e.source)).toEqual(['activity']);
   });
 
-  // Das Anlegen vieler Dateien ist unter Windows langsam: einmalig im Hook mit eigenem Timeout.
-  describe('large folders', () => {
+  // Unter Windows ist jeder Zugriff auf frisch angelegte Dateien langsam (Virenscanner, im CI-Lauf
+  // rund 100 ms je Datei): Fixtures einmalig im Hook, die Tests selbst mit großzügigem Timeout.
+  // Die Prüfungen (Lesezahl, Kürzung, Fehlermeldung) bleiben unverändert.
+  describe('large folders', { timeout: 60_000 }, () => {
     let fixtureRoot: string;
     let bigDir: string;
     let fiftyDir: string;
