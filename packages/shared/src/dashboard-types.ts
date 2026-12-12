@@ -35,7 +35,7 @@ export interface AgentStatus {
   pullRequests: WorkItem[];
 }
 
-export type DataSource = 'agents' | 'github';
+export type DataSource = 'agents' | 'github' | 'activity';
 
 export interface SourceError {
   source: DataSource;
