@@ -338,5 +338,12 @@ existierend, Windows-Schreibweise / Agent versucht, die Listen zu schreiben.
 
 ## Umsetzung (Teil-Issues)
 
-Reihenfolge und Nummern stehen in #165. Alle außer dem Bedrohungsmodell ändern geschützte Dateien
-und brauchen Marcs Freigabe (Label `manual:marc`).
+1. #168 Bedrohungsmodell (`security`)
+2. #169 Hook-Pfadprüfung für Datei-Werkzeuge, Liste „von Agenten angelegt“, Hinweis (`devops`)
+3. #170 Hook-Pfadprüfung für Shell und Windows-Programme (`devops`, nach #169 und #155)
+4. #171 Freigabe-Befehle `/freigabe`, `/freigabe-entziehen`, `/freigaben` (`devops`, nach #169;
+   parallel zu #170 möglich)
+5. #172 Sandbox erproben und aktivieren (`devops`, nach #170; Marc installiert `socat`)
+6. #173 Regel in `CLAUDE.md` und `moderator.md` (`devops`, nach #171)
+
+Alle außer #168 ändern geschützte Dateien und brauchen Marcs Freigabe (Label `manual:marc`).
