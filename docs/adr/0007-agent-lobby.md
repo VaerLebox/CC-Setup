@@ -8,8 +8,8 @@
 - Bedrohungsmodell: `docs/threat-models/agent-lobby.md` (#156). Die dort festgelegten
   Gegenmaßnahmen sind Teil dieser Entscheidung.
 - Entscheidungen Marc (2026-12-12, Kommentare in #152): (1) Laufzeit Tauri 2. (2) **Kein
-  freier Text:** Die Tätigkeitszeile ist eine feste, verniedlichte Kategorie (Enum in
-  `packages/shared`), abgeleitet aus Ereignis, Werkzeug und Agententyp – keine vom Modell
+  freier Text:** Die Tätigkeitszeile ist eine feste, verniedlichte Kategorie (Enum
+  `LOBBY_ACTIVITIES` mit Typ `LobbyActivity` in `packages/shared`), abgeleitet aus Ereignis, Werkzeug und Agententyp – keine vom Modell
   geschriebene Kurzbeschreibung, keine Issue-Titel, keine Pfade, nie Prompts, Befehle oder
   Dateiinhalte. (Ersetzt die frühere Freigabe einer Kurzbeschreibung mit 80 Zeichen.)
   (3) Eine unsignierte App aus CI ist in Ordnung (keine Code-Signatur). (4) **Kein Verlauf:**
@@ -39,8 +39,8 @@ spielt in den beiden letzten Fällen einmal einen Ton.
 
 **Woher kommen die Zustände?** Claude Code meldet bei bestimmten Ereignissen (Werkzeug startet,
 Erlaubnis nötig, Agent startet/endet …) an ein kleines Skript („Hook“). Das schreibt **nur
-Kurzinfos** (Zeit, Ereignis, Agentenname, Werkzeugname) als **aktuellen Zustand** je Agent in
-eine kleine Datei in WSL und überschreibt sie beim nächsten Ereignis – kein Verlauf, kein freier
+Kurzinfos** (Zeit, Ereignis, Agentenname, Werkzeugart) als **aktuellen Zustand** in je eine
+kleine Datei pro Agent in WSL und ersetzt sie beim nächsten Ereignis – kein Verlauf, kein freier
 Text, keine Prompts, keine Befehle, keine Dateiinhalte. Daraus wird eine feste, niedliche
 Tätigkeit wie „schreibt Code“ oder „recherchiert“. Der schon vorhandene Dashboard-Dienst liest
 diese Dateien und gibt der Lobby jede Sekunde den aktuellen Stand – nur wenn sich etwas
@@ -210,8 +210,12 @@ ersetzt, braucht keine Sperre und hält trotzdem nur den aktuellen Zustand.
 - **Hook-Skript** `.claude/hooks/lobby-event.mjs` (geschützt, nur Node-Bordmittel): liest JSON
   von stdin (höchstens 64 KiB; größere Eingaben, etwa große `Write`-Aufrufe, werden verworfen –
   das Ereignis entfällt, als Rückfall für „braucht Erlaubnis“ dient
-  `Notification` `permission_prompt`, das nach etwa 6 s kommt; Bedrohungsmodell D-1) und
-  übernimmt **nur** die Felder der Allowlist (siehe Schema `LobbyMemberRecord`). Freie Texte
+  `Notification` `permission_prompt`, das nach etwa 6 s kommt; endet stdin nicht binnen 1 s,
+  beendet sich der Hook ohne zu schreiben; ein Aufruf dauert < 200 ms, damit auch
+  `SessionEnd` im 1,5-s-Budget löscht; Bedrohungsmodell D-1) und
+  übernimmt **nur** die Felder der Allowlist (siehe Schema `LobbyMemberRecord`). Den
+  Werkzeugnamen bildet er auf die feste Liste `LOBBY_TOOLS` ab (`mcp__*` → `mcp`, Unbekanntes →
+  `other`); MCP-Werkzeugnamen werden nie gespeichert. Freie Texte
   (`description`, `prompt`, `message`, `tool_input`, …) werden nie geschrieben. Einzige Ausnahme
   bei `tool_input`: Für `Bash`/`PowerShell` prüft der Hook den Befehl gegen eine feste Liste von
   Testbefehlen (z. B. `pnpm test`, `pnpm verify`, `vitest`, `node --test`) und schreibt nur das
@@ -219,8 +223,10 @@ ersetzt, braucht keine Sperre und hält trotzdem nur den aktuellen Zustand.
 - **Zustandsdateien:** Ordner `${XDG_STATE_HOME:-$HOME/.local/state}/cc-setup/lobby/` (`0700`),
   je Mitglied **eine** Datei `session-<sessionId>.json` bzw. `agent-<agentId>.json` (`0600`,
   ≤ 1 KiB). Der Hook schreibt in eine temporäre Datei im selben Ordner und benennt sie dann um
-  (atomares Ersetzen, kein halb geschriebener Zustand). `SubagentStop` löscht die Datei des
-  Subagenten, `SessionEnd` die der Sitzung und ihrer Subagenten. Bei `SessionStart` löscht der
+  (atomares Ersetzen, kein halb geschriebener Zustand). Die eigene Datei liest der Hook dafür nie.
+  `SubagentStop` löscht die Datei des Subagenten, `SessionEnd` die der Sitzung und ihrer
+  Subagenten (dafür liest der Hook nur die `sessionId` der `agent-*.json`, Grenzen wie beim
+  Dienst; ungültige Dateien überspringt er). Bei `SessionStart` löscht der
   Hook zusätzlich Dateien, die älter als 24 h sind (Aufräumen nach Abstürzen). Ereignisse ohne
   Bedeutung für die Anzeige (z. B. `Notification` `idle_prompt`) ändern nichts. Es gibt keinen
   Verlauf, keine Rotation und keine wachsende Datei. Fehler führen nie zum Abbruch von Claude
@@ -232,10 +238,13 @@ ersetzt, braucht keine Sperre und hält trotzdem nur den aktuellen Zustand.
   `async` nicht). Die bestehenden Hooks bleiben unverändert.
 - **Dashboard-Dienst wird wiederverwendet** (`apps/agent-dashboard`), neuer Endpunkt
   `GET /api/lobby` → `LobbySnapshot`. Er liest den Ordner nur neu, wenn sich dessen
-  Änderungszeit geändert hat (Umbenennen und Löschen ändern sie), höchstens 64 Dateien zu je
-  ≤ 1 KiB, nur reguläre Dateien mit passendem Namen (keine Symlinks). Jede Datei wird mit dem
-  Schema aus `packages/shared` validiert, ungültige werden übersprungen; der Snapshot entsteht
-  mit einer reinen Funktion. Die Agentenliste (Avatare, Farben) kommt aus dem vorhandenen
+  Änderungszeit geändert hat (Umbenennen und Löschen ändern sie), höchstens
+  `LOBBY_MAX_RECORDS` = 50 Dateien (die neuesten; weitere → `SourceError`) zu je ≤ 1 KiB, nur
+  reguläre Dateien mit passendem Namen (keine Symlinks, `O_NOFOLLOW`). Jede Datei wird mit
+  `parseLobbyMemberRecord` aus `packages/shared` validiert, ungültige werden übersprungen. Die
+  gültigen Einträge bleiben bis zur nächsten Ordneränderung zwischengespeichert; der Snapshot
+  entsteht bei jeder Anfrage daraus mit der reinen Funktion `buildLobbySnapshot` neu (die
+  Alterung hängt von der Uhr ab). Die Agentenliste (Avatare, Farben) kommt aus dem vorhandenen
   `.claude/agents`-Parser. Der Dienst schreibt und löscht im Ordner nichts.
 - **Zugriff aus der Lobby (CORS):** Die Lobby läuft unter dem Ursprung
   `http://tauri.localhost`. Nur für `GET /api/lobby` und nur bei genau diesem `Origin` antwortet
@@ -251,8 +260,9 @@ ersetzt, braucht keine Sperre und hält trotzdem nur den aktuellen Zustand.
 - **Leistung im Leerlauf:** keine Animationen und keine laufenden Timer außer der Abfrage in
   Stufe 1; React zeichnet nur bei geändertem Snapshot neu; kein Polling im Rust-Teil. #160 misst
   und dokumentiert CPU und Arbeitsspeicher von `agent-lobby.exe` samt WebView2-Prozessen über
-  60 s im Leerlauf. Ziel: CPU im Mittel ≤ 0,5 %, Arbeitsspeicher zusammen ≤ 150 MB; die
-  gemessenen Werte stehen in der README der App.
+  60 s im Leerlauf (Task-Manager auf Marcs PC). Richtwert: CPU im Mittel ≤ 0,5 %,
+  Arbeitsspeicher aller App-Prozesse zusammen ≤ 150 MB; die gemessenen Werte stehen in der
+  README der App.
 - **Start:** `scripts/agent-dashboard.cmd` bekommt den Schalter `--lobby`: Dienst wie bisher
   prüfen/starten, danach `agent-lobby.exe` aus dem festen Ordner starten statt Edge. Eigene
   Desktop-Verknüpfung „Agenten-Lobby“ über `install-dashboard-shortcuts.ps1`. Kein Autostart.
@@ -287,7 +297,7 @@ nötig):
      („testet“), sonst `running-command` („tippt Befehle“); `Edit`/`Write`/`NotebookEdit` →
      `writing-code` („schreibt Code“); `Read`/`Grep`/`Glob` → `reading` („liest sich ein“);
      `WebSearch`/`WebFetch` → `researching` („recherchiert“); `Agent` → `delegating` („holt
-     Hilfe“); `mcp__*` → `using-tool` („bastelt mit Werkzeug“); sonst `working` („werkelt“).
+     Hilfe“); `mcp` → `using-tool` („bastelt mit Werkzeug“); sonst `working` („werkelt“).
   5. `thinking` → `thinking` („denkt nach“).
 - Die genauen Texte darf #160 nachschärfen; die Kategorien selbst sind das Protokoll.
 - **Untätig (grau unten):** jeder Agent aus `.claude/agents`, der gerade kein Mitglied ist;
@@ -310,6 +320,9 @@ Dienst blendet abgelaufene Mitglieder aus, gelöscht werden sie vom Hook (siehe 
 - `permission`/`question`/`paused` ohne Ereignis seit **4 h** → entfernt.
 - Subagenten, deren Hauptsitzung fehlt oder abgelaufen ist, werden ebenfalls ausgeblendet.
 - Zustände älter als 24 h oder mehr als 1 min in der Zukunft werden ignoriert.
+- Weitere Zeitgrenzen: Abfrage 1 s (minimiert 5 s), Ton höchstens 1× je 30 s, `play_alert`
+  ignoriert Aufrufe < 5 s nach dem letzten, Hook bricht nach 1 s ohne stdin-Ende ab,
+  `Interrupt`-Hook `"timeout": 5`.
 - Die Zeitgrenzen sind Konstanten in `packages/shared` und werden mit fester Uhr getestet.
 - Neustart des Dienstes: Der Snapshot wird jedes Mal aus den Zustandsdateien neu berechnet; der
   Dienst hält keinen eigenen Zustand, der veralten könnte.
@@ -337,6 +350,25 @@ export const LOBBY_HOOK_EVENTS = [
 ] as const; // SessionEnd/SubagentStop löschen die Datei und tauchen darin nie auf
 export type LobbyHookEvent = (typeof LOBBY_HOOK_EVENTS)[number];
 
+/** Feste Werkzeugarten; der Hook bildet `mcp__*` auf 'mcp' und Unbekanntes auf 'other' ab. */
+export const LOBBY_TOOLS = [
+  'Bash',
+  'PowerShell',
+  'Edit',
+  'Write',
+  'NotebookEdit',
+  'Read',
+  'Grep',
+  'Glob',
+  'WebSearch',
+  'WebFetch',
+  'Agent',
+  'AskUserQuestion',
+  'mcp',
+  'other',
+] as const;
+export type LobbyTool = (typeof LOBBY_TOOLS)[number];
+
 /**
  * Inhalt genau einer Zustandsdatei (vom Hook überschrieben, vom Dienst validiert).
  * Nur das letzte Ereignis des Mitglieds, kein Verlauf, kein freier Text.
@@ -352,8 +384,8 @@ export interface LobbyMemberRecord {
   agentId?: string;
   /** Agentenname, z. B. "backend" oder "plugin:name"; /^[A-Za-z0-9:_-]{1,64}$/ (leer → weglassen) */
   agentType?: string;
-  /** Nur Werkzeug-Ereignisse und PermissionRequest; /^[A-Za-z0-9_-]{1,96}$/ */
-  tool?: string;
+  /** Nur Werkzeug-Ereignisse und PermissionRequest; exakter Treffer in LOBBY_TOOLS */
+  tool?: LobbyTool;
   /** Nur bei tool Bash/PowerShell: Ergebnis der festen Testbefehl-Liste; der Befehl wird nie gespeichert */
   commandKind?: 'test' | 'other';
   /** Nur Notification; bekannte notification_type-Werte, sonst weglassen */
@@ -429,7 +461,9 @@ export interface LobbySnapshot {
 export const LOBBY_STALE_ACTIVE_MS = 30 * 60_000;
 export const LOBBY_STALE_WAITING_MS = 4 * 60 * 60_000;
 export const LOBBY_MAX_RECORD_AGE_MS = 24 * 60 * 60_000;
-export const LOBBY_MAX_RECORDS = 64;
+export const LOBBY_MAX_RECORDS = 50;
+/** Weitere Grenzen: Zustandsdatei ≤ 1 KiB, Hook-stdin ≤ 64 KiB, Snapshot-Antwort ≤ 64 KiB. */
+export const LOBBY_MAX_RECORD_BYTES = 1024;
 
 /** Reine Funktion: gültige Zustandsdateien + Agentenliste + Uhrzeit → Snapshot. */
 export declare function buildLobbySnapshot(
@@ -479,7 +513,7 @@ unverändert (Version 1).
   (Hook) sowie `.github/workflows/ci.yml` und `.github/dependabot.yml` (Windows-Build,
   Dependabot für `cargo` und `github-actions`) brauchen Marcs Freigabe.
 - **Datenschutz:** Die Zustandsdateien enthalten nur Metadaten (IDs, Agentenname, Ereignis,
-  Werkzeugname, feste Enum-Werte) und nur den aktuellen Stand je Mitglied. Kein freier Text: keine
+  Werkzeugart, feste Enum-Werte) und nur den aktuellen Stand je Mitglied. Kein freier Text: keine
   Kurzbeschreibungen, Prompts, Befehle, Pfade, Issue-Titel, Dateiinhalte, Antworten. Sie bleiben
   in WSL (`0600`), werden nicht ins Repo geschrieben, sind je ≤ 1 KiB und werden bei Sitzungsende
   gelöscht. Die App speichert nichts.
@@ -493,8 +527,13 @@ unverändert (Version 1).
   startet beides wie bisher.
 - Browser-Übersicht (#4/#148) bleibt bestehen; Entscheidung über Ablösung nach Betrieb der
   Lobby (eigenes Issue, mit Marc).
-- Spätere Stufen (Antworten/Freigeben aus der Lobby, Animationen, Ansichten aus #149) sind
-  ausdrücklich nicht Teil dieser ADR und brauchen eigene ADR und Bedrohungsmodell.
+- Spätere Stufen (Antworten/Freigeben aus der Lobby, Ansichten aus #149) sind ausdrücklich
+  nicht Teil dieser ADR und brauchen eigene ADR und Bedrohungsmodell.
+- **Ausblick (Marc, 2026-12-12, #152):** Stufe 1 kommt ohne Animationen; später sind animierte
+  Icons und Figuren geplant. Tauri trägt das ohne Wechsel der Laufzeit: Die Oberfläche ist
+  Web-Technik in WebView2, CSS-, Sprite- und Canvas-Animationen sowie transparente Fenster sind
+  möglich. Der Leistungs-Richtwert aus #160 gilt dann weiter: Animationen laufen nur bei
+  sichtbarem Fenster und GPU-beschleunigt (eigenes Issue).
 
 ## Umsetzung
 
