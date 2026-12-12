@@ -1,15 +1,22 @@
 # 0007 – Agenten-Lobby: Tauri-Desktop-App mit Live-Zuständen aus Claude-Code-Hooks
 
-- Status: akzeptiert (2026-12-12)
+- Status: vorgeschlagen; Freigabe Hook-Registrierung (#158) durch Marc offen
 - Datum: 2026-12-12
 - Issue: #152 (Teil der Vision #149)
 - Baut auf ADR 0002 (Agenten-Dashboard) auf. Alles dort Entschiedene gilt weiter, außer wo
   diese ADR es ausdrücklich ändert.
 - Bedrohungsmodell: `docs/threat-models/agent-lobby.md` (#156). Die dort festgelegten
   Gegenmaßnahmen sind Teil dieser Entscheidung.
-- Entscheidungen Marc (2026-12-12, Kommentar in #152): (1) Laufzeit Tauri 2. (2) Der Hook darf
-  eine Kurzbeschreibung des Auftrags (höchstens 80 Zeichen) speichern, nie Prompts, Befehle
-  oder Dateiinhalte. (3) Eine unsignierte App aus CI ist in Ordnung (keine Code-Signatur).
+- Entscheidungen Marc (2026-12-12, Kommentare in #152): (1) Laufzeit Tauri 2. (2) **Kein
+  freier Text:** Die Tätigkeitszeile ist eine feste, verniedlichte Kategorie (Enum in
+  `packages/shared`), abgeleitet aus Ereignis, Werkzeug und Agententyp – keine vom Modell
+  geschriebene Kurzbeschreibung, keine Issue-Titel, keine Pfade, nie Prompts, Befehle oder
+  Dateiinhalte. (Ersetzt die frühere Freigabe einer Kurzbeschreibung mit 80 Zeichen.)
+  (3) Eine unsignierte App aus CI ist in Ordnung (keine Code-Signatur). (4) **Kein Verlauf:**
+  Die Brücke zwischen Hook und Dienst hält nur den aktuellen Zustand je Agent; die App selbst
+  speichert nichts. (5) **Wenig Leistung:** Die App läuft dauerhaft und braucht im Leerlauf
+  praktisch 0 % CPU (kein Neuzeichnen ohne Änderung, keine Animationen in Stufe 1, schlanker
+  Abruf); messbares Kriterium in #160.
 
 ## Kurzfassung (für Marc)
 
@@ -32,9 +39,12 @@ spielt in den beiden letzten Fällen einmal einen Ton.
 
 **Woher kommen die Zustände?** Claude Code meldet bei bestimmten Ereignissen (Werkzeug startet,
 Erlaubnis nötig, Agent startet/endet …) an ein kleines Skript („Hook“). Das schreibt **nur
-Kurzinfos** (Zeit, Ereignis, Agentenname, Werkzeugname, Kurzbeschreibung des Auftrags) in eine
-Datei in WSL – keine Prompts, keine Befehle, keine Dateiinhalte. Der schon vorhandene
-Dashboard-Dienst liest diese Datei und gibt der Lobby jede Sekunde den aktuellen Stand. Dafür
+Kurzinfos** (Zeit, Ereignis, Agentenname, Werkzeugname) als **aktuellen Zustand** je Agent in
+eine kleine Datei in WSL und überschreibt sie beim nächsten Ereignis – kein Verlauf, kein freier
+Text, keine Prompts, keine Befehle, keine Dateiinhalte. Daraus wird eine feste, niedliche
+Tätigkeit wie „schreibt Code“ oder „recherchiert“. Der schon vorhandene Dashboard-Dienst liest
+diese Dateien und gibt der Lobby jede Sekunde den aktuellen Stand – nur wenn sich etwas
+geändert hat, zeichnet die Lobby neu. Im Leerlauf braucht sie praktisch keine Rechenleistung. Dafür
 muss die geschützte Datei `.claude/settings.json` geändert werden – das brauchst du nur einmal
 freizugeben.
 
@@ -46,7 +56,7 @@ wegfällt oder in die Lobby wandert, entscheiden wir, wenn die Lobby eine Weile 
 
 - Anforderungen aus #152: eigene App mit Taskleisten-Eintrag; ohne Rahmen/Titelleiste,
   verschiebbar; immer im Vordergrund (außer Marc versteckt sie per eigenem Knopf, Zurückholen
-  über die Taskleiste); aktive Agenten oben mit Status-Punkt und Kurzbeschreibung, untätige grau
+  über die Taskleiste); aktive Agenten oben mit Status-Punkt und Tätigkeit, untätige grau
   unten; Ton bei „braucht Erlaubnis“/„Rückfrage“ als eigene Audio-Sitzung im
   Windows-Lautstärkemixer; Zustände automatisch aus Claude Code; nur lesend, nur `127.0.0.1`,
   keine Cloud; Windows-CI grün.
@@ -138,7 +148,8 @@ Code 2.1.346.
 
 - **Oberfläche:** React 19 + Vite + TypeScript wie `apps/agent-dashboard`, mit eigener kleiner
   Zustands- und Anzeige-Logik (getestet mit Vitest). Abhängigkeit `@tauri-apps/api` (Fenster:
-  `minimize`, Ziehen).
+  `minimize`, Ziehen). Die App speichert nichts (kein `localStorage`, keine Dateien, keine
+  Protokolle).
 - **Hülle:** `apps/agent-lobby/src-tauri` (Rust) mit möglichst wenig eigenem Code:
   Fensterkonfiguration in `tauri.conf.json` und genau **ein** eigener Befehl `play_alert`
   (spielt die eingebettete WAV-Datei per `PlaySoundW` asynchron ab). `play_alert` hat keine
@@ -159,7 +170,13 @@ Code 2.1.346.
   Bedrohungsmodell E-1.
 - **CSP** in `tauri.conf.json`: `default-src 'self'; connect-src http://127.0.0.1:4317;
 script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none';
-form-action 'none'`.
+form-action 'none'`. Offen und in #160 per Test zu klären: ob `connect-src` zusätzlich
+  `ipc: http://ipc.localhost` braucht. Die Tauri-2-Doku
+  ([CSP](https://v2.tauri.app/security/csp/)) führt beide im Beispiel ausdrücklich auf und
+  sagt nur, dass Tauri Nonces und Hashes automatisch ergänzt – nicht diese Quellen. Unter Windows
+  läuft IPC über `http://ipc.localhost`; ist das blockiert, weicht Tauri auf einen langsameren
+  `postMessage`-Weg aus. #160 prüft mit `play_alert`, `minimize()` und Ziehen, ob IPC ohne die
+  Einträge sauber funktioniert (ohne CSP-Verstöße in der Konsole), und nimmt sie sonst auf.
 - **Build:** nur in CI auf `windows-latest` (`tauri build --no-bundle`, kein Installer), plus
   `cargo fmt --check` und `cargo clippy -- -D warnings`. Das Turborepo-`build` des Pakets
   baut lokal nur die Oberfläche (Vite) – `pnpm verify` in WSL braucht kein Rust.
@@ -174,42 +191,68 @@ form-action 'none'`.
   Bedrohungsmodell E-5. Keine Code-Signatur (privates Werkzeug, von Marc so entschieden); da die
   Datei nicht über einen Browser geladen wird, trägt sie kein „aus dem Internet“-Kennzeichen.
 
-### 2. Datenweg: Hook → Ereignisdatei in WSL → Dashboard-Dienst → Lobby
+### 2. Datenweg: Hook → Zustandsdateien in WSL → Dashboard-Dienst → Lobby
 
 ```text
-Claude Code (WSL) ──Hook (async)──▶ ~/.local/state/cc-setup/lobby-events.jsonl
-                                              │ liest (Ende der Datei)
+Claude Code (WSL) ──Hook (async)──▶ ~/.local/state/cc-setup/lobby/<mitglied>.json
+                                    (je Mitglied eine Datei, wird überschrieben)
+                                              │ liest den Ordner
                        apps/agent-dashboard (WSL, 127.0.0.1:4317) ── GET /api/lobby
-                                              ▲ fragt jede Sekunde ab
+                                              ▲ fragt jede Sekunde ab (bedingt, ETag)
                                   agent-lobby.exe (Windows, Tauri)
 ```
+
+**Warum je Mitglied eine Datei statt einer gemeinsamen Datei?** Die Hooks laufen asynchron und
+können gleichzeitig feuern. Würden sie eine gemeinsame Datei lesen, ändern und zurückschreiben,
+gingen Änderungen verloren (Node hat keine Dateisperre an Bord). Eine Datei je Mitglied, atomar
+ersetzt, braucht keine Sperre und hält trotzdem nur den aktuellen Zustand.
 
 - **Hook-Skript** `.claude/hooks/lobby-event.mjs` (geschützt, nur Node-Bordmittel): liest JSON
   von stdin (höchstens 64 KiB; größere Eingaben, etwa große `Write`-Aufrufe, werden verworfen –
   das Ereignis entfällt, als Rückfall für „braucht Erlaubnis“ dient
-  `Notification` `permission_prompt`, das nach etwa 6 s kommt; Bedrohungsmodell D-1), übernimmt **nur** die Felder der Allowlist (siehe Schema),
-  kürzt Texte, schreibt **eine** JSON-Zeile (≤ 1 KiB) per Anhängen in
-  `${XDG_STATE_HOME:-$HOME/.local/state}/cc-setup/lobby-events.jsonl` (Ordner `0700`, Datei
-  `0600`). Ab 1 MiB wird die Datei in `lobby-events.jsonl.1` umbenannt (eine Sicherung). Fehler
-  führen nie zum Abbruch von Claude Code: Exit-Code immer 0, keine Ausgabe.
+  `Notification` `permission_prompt`, das nach etwa 6 s kommt; Bedrohungsmodell D-1) und
+  übernimmt **nur** die Felder der Allowlist (siehe Schema `LobbyMemberRecord`). Freie Texte
+  (`description`, `prompt`, `message`, `tool_input`, …) werden nie geschrieben. Einzige Ausnahme
+  bei `tool_input`: Für `Bash`/`PowerShell` prüft der Hook den Befehl gegen eine feste Liste von
+  Testbefehlen (z. B. `pnpm test`, `pnpm verify`, `vitest`, `node --test`) und schreibt nur das
+  Ergebnis `commandKind: 'test' | 'other'` – der Befehl selbst wird verworfen.
+- **Zustandsdateien:** Ordner `${XDG_STATE_HOME:-$HOME/.local/state}/cc-setup/lobby/` (`0700`),
+  je Mitglied **eine** Datei `session-<sessionId>.json` bzw. `agent-<agentId>.json` (`0600`,
+  ≤ 1 KiB). Der Hook schreibt in eine temporäre Datei im selben Ordner und benennt sie dann um
+  (atomares Ersetzen, kein halb geschriebener Zustand). `SubagentStop` löscht die Datei des
+  Subagenten, `SessionEnd` die der Sitzung und ihrer Subagenten. Bei `SessionStart` löscht der
+  Hook zusätzlich Dateien, die älter als 24 h sind (Aufräumen nach Abstürzen). Ereignisse ohne
+  Bedeutung für die Anzeige (z. B. `Notification` `idle_prompt`) ändern nichts. Es gibt keinen
+  Verlauf, keine Rotation und keine wachsende Datei. Fehler führen nie zum Abbruch von Claude
+  Code: Exit-Code immer 0, keine Ausgabe.
 - **Registrierung** in `.claude/settings.json` (geschützt) als Command-Hook mit
   `"async": true` für `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`,
   `PostToolUse`, `PostToolUseFailure`, `PermissionRequest`, `Notification`, `SubagentStart`,
   `SubagentStop`, `Stop`, `StopFailure`; `Interrupt` synchron mit `"timeout": 5` (dort gilt
   `async` nicht). Die bestehenden Hooks bleiben unverändert.
 - **Dashboard-Dienst wird wiederverwendet** (`apps/agent-dashboard`), neuer Endpunkt
-  `GET /api/lobby` → `LobbySnapshot`. Er liest bei jeder Anfrage die letzten 256 KiB der
-  Ereignisdatei (mit Zwischenspeicher nach Größe/Änderungszeit), validiert jede Zeile mit dem
-  Schema aus `packages/shared`, verwirft ungültige Zeilen und berechnet den Zustand mit einer
-  reinen Funktion. Die Agentenliste (Avatare, Farben) kommt aus dem vorhandenen
-  `.claude/agents`-Parser.
+  `GET /api/lobby` → `LobbySnapshot`. Er liest den Ordner nur neu, wenn sich dessen
+  Änderungszeit geändert hat (Umbenennen und Löschen ändern sie), höchstens 64 Dateien zu je
+  ≤ 1 KiB, nur reguläre Dateien mit passendem Namen (keine Symlinks). Jede Datei wird mit dem
+  Schema aus `packages/shared` validiert, ungültige werden übersprungen; der Snapshot entsteht
+  mit einer reinen Funktion. Die Agentenliste (Avatare, Farben) kommt aus dem vorhandenen
+  `.claude/agents`-Parser. Der Dienst schreibt und löscht im Ordner nichts.
 - **Zugriff aus der Lobby (CORS):** Die Lobby läuft unter dem Ursprung
   `http://tauri.localhost`. Nur für `GET /api/lobby` und nur bei genau diesem `Origin` antwortet
   der Dienst mit `Access-Control-Allow-Origin: http://tauri.localhost`; die bestehende
   Host-Prüfung (`127.0.0.1:4317`) bleibt, die `Sec-Fetch-Site`-Prüfung lässt `cross-site` nur
   für diesen Endpunkt und diesen Ursprung zu. Alle anderen Endpunkte bleiben unverändert.
-- **Abfrage:** Die Lobby fragt jede Sekunde ab (kein WebSocket/SSE – einfacher, lokal günstig).
-  Ist der Dienst nicht erreichbar, zeigt sie „Verbindung zum Dienst fehlt“ und versucht es weiter.
+- **Abfrage (schlank):** Die Lobby fragt jede Sekunde ab (kein WebSocket/SSE – einfacher,
+  lokal günstig). Der Dienst liefert einen `ETag` über den Inhalt des Snapshots (ohne
+  `generatedAt`); die Lobby sendet `If-None-Match` und bekommt bei unverändertem Stand nur
+  `304 Not Modified` ohne Inhalt – dann wird nichts geparst und nichts neu gezeichnet. Ist die
+  Lobby minimiert, fragt sie nur alle 5 s ab. Ist der Dienst nicht erreichbar, zeigt sie
+  „Verbindung zum Dienst fehlt“ und versucht es weiter.
+- **Leistung im Leerlauf:** keine Animationen und keine laufenden Timer außer der Abfrage in
+  Stufe 1; React zeichnet nur bei geändertem Snapshot neu; kein Polling im Rust-Teil. #160 misst
+  und dokumentiert CPU und Arbeitsspeicher von `agent-lobby.exe` samt WebView2-Prozessen über
+  60 s im Leerlauf. Ziel: CPU im Mittel ≤ 0,5 %, Arbeitsspeicher zusammen ≤ 150 MB; die
+  gemessenen Werte stehen in der README der App.
 - **Start:** `scripts/agent-dashboard.cmd` bekommt den Schalter `--lobby`: Dienst wie bisher
   prüfen/starten, danach `agent-lobby.exe` aus dem festen Ordner starten statt Edge. Eigene
   Desktop-Verknüpfung „Agenten-Lobby“ über `install-dashboard-shortcuts.ps1`. Kein Autostart.
@@ -220,60 +263,67 @@ Ein **Mitglied** der Lobby ist entweder eine Hauptsitzung (Moderator, Schlüssel
 oder ein Subagent (Schlüssel `agent_id`). Gleicher Agententyp mehrfach → zwei Mitglieder, in der
 Anzeige durchnummeriert („n8n 1“, „n8n 2“).
 
-| Ereignis (Akteur = Subagent bei `agentId`, sonst Hauptsitzung) | Neuer Zustand des Akteurs                      | Kurzbeschreibung                            |
-| -------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------- |
-| `SessionStart`                                                 | `paused` (wartet auf Marc)                     | „wartet auf dich“                           |
-| `UserPromptSubmit`                                             | `thinking`                                     | „denkt nach“                                |
-| `PreToolUse`, Werkzeug ≠ `AskUserQuestion`                     | `working`                                      | aus Werkzeugname, feste Tabelle (s. u.)     |
-| `PreToolUse`, Werkzeug `AskUserQuestion`                       | `question`                                     | „hat eine Rückfrage“                        |
-| `PostToolUse`, `PostToolUseFailure`                            | `thinking`                                     | „denkt nach“                                |
-| `PermissionRequest`                                            | `permission`                                   | „braucht Erlaubnis: <Werkzeug-Kategorie>“   |
-| `Notification` `permission_prompt`                             | `permission` (falls nicht schon)               | wie oben                                    |
-| `Notification` `elicitation_dialog`, `agent_needs_input`       | `question`                                     | „hat eine Rückfrage“                        |
-| `SubagentStart`                                                | neues Mitglied, `thinking`                     | `description` des passenden `Agent`-Aufrufs |
-| `SubagentStop`                                                 | Mitglied entfernt                              | –                                           |
-| `Stop`, `Interrupt`                                            | Hauptsitzung `paused`                          | „wartet auf dich“                           |
-| `StopFailure`                                                  | Hauptsitzung `paused`                          | „Fehler: <error>“ (nur Enum-Wert)           |
-| `SessionEnd`                                                   | Hauptsitzung und alle ihre Subagenten entfernt | –                                           |
+Der Zustand eines Mitglieds ergibt sich allein aus seinem **letzten** Ereignis (kein Verlauf
+nötig):
 
-- **Kurzbeschreibung aus Werkzeugnamen** (feste Tabelle, nie Parameter): `Bash`/`PowerShell` →
-  „führt Befehl aus“, `Edit`/`Write`/`NotebookEdit` → „schreibt Code“, `Read`/`Grep`/`Glob` →
-  „liest Code“, `WebSearch`/`WebFetch` → „recherchiert“, `Agent` → „beauftragt <subagent_type>“,
-  `mcp__*` → „nutzt Werkzeug“, sonst „arbeitet“.
-- **Zuordnung Auftrag → Subagent:** Bei `PreToolUse` für `Agent` merkt sich der Reducer
-  (`subagent_type`, `description`) als offenen Auftrag der Sitzung; das nächste `SubagentStart`
-  mit gleichem `agent_type` derselben Sitzung übernimmt die älteste passende Beschreibung.
+| Letztes Ereignis (Akteur = Subagent bei `agentId`, sonst Hauptsitzung)                   | Zustand                            |
+| ---------------------------------------------------------------------------------------- | ---------------------------------- |
+| `SessionStart`, `Stop`, `Interrupt`                                                      | `paused` (wartet auf Marc)         |
+| `UserPromptSubmit`, `SubagentStart`, `PostToolUse`, `PostToolUseFailure`                 | `thinking`                         |
+| `PreToolUse`, Werkzeug ≠ `AskUserQuestion`                                               | `working`                          |
+| `PreToolUse` `AskUserQuestion`; `Notification` `elicitation_dialog`, `agent_needs_input` | `question`                         |
+| `PermissionRequest`; `Notification` `permission_prompt`                                  | `permission`                       |
+| `StopFailure`                                                                            | `paused`, Tätigkeit `error`        |
+| `SubagentStop` / `SessionEnd`                                                            | Datei gelöscht → Mitglied entfällt |
+
+- **Tätigkeit = feste Kategorie** (`LobbyActivity`, Enum in `packages/shared`). Die Oberfläche
+  zeigt dazu einen festen, verniedlichten deutschen Text aus einer Tabelle (`LOBBY_ACTIVITY_LABELS`).
+  Ableitung durch die reine Funktion `deriveLobbyActivity`, erste passende Regel gewinnt:
+  1. `permission` → `needs-you` („braucht dich“); `question` → `has-question` („hat eine Frage“).
+  2. `StopFailure` → `error` („hat sich verschluckt“); `paused` → `waiting` („wartet auf dich“).
+  3. Agententyp: `security` → `analyzing-security` („analysiert Sicherheit“), `architect` →
+     `designing` („entwirft Ideen“).
+  4. `working` nach Werkzeug: `Bash`/`PowerShell` mit `commandKind: 'test'` → `testing`
+     („testet“), sonst `running-command` („tippt Befehle“); `Edit`/`Write`/`NotebookEdit` →
+     `writing-code` („schreibt Code“); `Read`/`Grep`/`Glob` → `reading` („liest sich ein“);
+     `WebSearch`/`WebFetch` → `researching` („recherchiert“); `Agent` → `delegating` („holt
+     Hilfe“); `mcp__*` → `using-tool` („bastelt mit Werkzeug“); sonst `working` („werkelt“).
+  5. `thinking` → `thinking` („denkt nach“).
+- Die genauen Texte darf #160 nachschärfen; die Kategorien selbst sind das Protokoll.
 - **Untätig (grau unten):** jeder Agent aus `.claude/agents`, der gerade kein Mitglied ist;
   der Moderator, wenn keine Hauptsitzung läuft.
 - **Ton:** einmal, wenn ein Mitglied **neu** in `permission` oder `question` wechselt
   (Vergleich alter/neuer Snapshot in der Lobby), höchstens einmal je 30 s, nie in Schleife.
   Sichtbarer Hinweis (farbiger Punkt + hervorgehobene Zeile) bleibt, solange der Zustand gilt.
+  Beim ersten Laden (App-Start oder nach Verbindungsabbruch) gibt es für bereits bestehende
+  `permission`- oder `question`-Zustände keinen Ton, nur den sichtbaren Hinweis; Ton gibt es nur
+  bei neuen Übergängen.
 
 ### 4. Verwaiste Zustände
 
 Sitzungen können ohne `SessionEnd`/`SubagentStop` enden (Absturz, Terminal geschlossen).
-Deshalb altert jedes Mitglied anhand seines letzten Ereignisses (`lastEventAt`):
+Deshalb altert jedes Mitglied anhand seines letzten Ereignisses (`ts` der Zustandsdatei); der
+Dienst blendet abgelaufene Mitglieder aus, gelöscht werden sie vom Hook (siehe oben):
 
 - `working`/`thinking` ohne Ereignis seit **30 min** → Mitglied wird entfernt (wird grau).
   30 min, weil ein einzelner langer Befehl (z. B. `pnpm verify`) ohne Zwischenereignis läuft.
 - `permission`/`question`/`paused` ohne Ereignis seit **4 h** → entfernt.
-- Subagenten einer entfernten Hauptsitzung werden mit entfernt.
-- Ereignisse älter als 24 h oder mehr als 1 min in der Zukunft werden ignoriert.
+- Subagenten, deren Hauptsitzung fehlt oder abgelaufen ist, werden ebenfalls ausgeblendet.
+- Zustände älter als 24 h oder mehr als 1 min in der Zukunft werden ignoriert.
 - Die Zeitgrenzen sind Konstanten in `packages/shared` und werden mit fester Uhr getestet.
-- Neustart des Dienstes: Der Zustand wird jedes Mal aus dem Dateiende neu berechnet; es gibt
-  keinen gespeicherten Zwischenzustand, der veralten könnte.
+- Neustart des Dienstes: Der Snapshot wird jedes Mal aus den Zustandsdateien neu berechnet; der
+  Dienst hält keinen eigenen Zustand, der veralten könnte.
 
 ## Gemeinsame Typen (Vorschlag für `packages/shared`)
 
 Validierung wie in ADR 0002 mit handgeschriebenen Typwächtern (kein neues Paket).
 
 ```ts
-/** Version des Ereignisformats in der JSONL-Datei; bei inkompatiblen Änderungen erhöhen. */
-export const LOBBY_EVENT_VERSION = 1;
+/** Version des Formats der Zustandsdateien; bei inkompatiblen Änderungen erhöhen. */
+export const LOBBY_RECORD_VERSION = 1;
 
 export const LOBBY_HOOK_EVENTS = [
   'SessionStart',
-  'SessionEnd',
   'UserPromptSubmit',
   'PreToolUse',
   'PostToolUse',
@@ -281,17 +331,19 @@ export const LOBBY_HOOK_EVENTS = [
   'PermissionRequest',
   'Notification',
   'SubagentStart',
-  'SubagentStop',
   'Stop',
   'StopFailure',
   'Interrupt',
-] as const;
+] as const; // SessionEnd/SubagentStop löschen die Datei und tauchen darin nie auf
 export type LobbyHookEvent = (typeof LOBBY_HOOK_EVENTS)[number];
 
-/** Eine Zeile der Ereignisdatei (vom Hook geschrieben, vom Dienst validiert). */
-export interface LobbyEvent {
-  v: typeof LOBBY_EVENT_VERSION;
-  /** ISO 8601, Zeit des Hooks */
+/**
+ * Inhalt genau einer Zustandsdatei (vom Hook überschrieben, vom Dienst validiert).
+ * Nur das letzte Ereignis des Mitglieds, kein Verlauf, kein freier Text.
+ */
+export interface LobbyMemberRecord {
+  v: typeof LOBBY_RECORD_VERSION;
+  /** ISO 8601, Zeit des letzten Ereignisses */
   ts: string;
   event: LobbyHookEvent;
   /** /^[A-Za-z0-9-]{1,64}$/ */
@@ -302,25 +354,47 @@ export interface LobbyEvent {
   agentType?: string;
   /** Nur Werkzeug-Ereignisse und PermissionRequest; /^[A-Za-z0-9_-]{1,96}$/ */
   tool?: string;
+  /** Nur bei tool Bash/PowerShell: Ergebnis der festen Testbefehl-Liste; der Befehl wird nie gespeichert */
+  commandKind?: 'test' | 'other';
   /** Nur Notification; bekannte notification_type-Werte, sonst weglassen */
-  notification?: string;
-  /** Nur StopFailure; Enum-Wert von `error` */
+  notification?: 'permission_prompt' | 'elicitation_dialog' | 'agent_needs_input';
+  /** Nur StopFailure; bekannter Enum-Wert von `error`, sonst 'unknown' */
   error?: string;
-  /** Nur PreToolUse mit tool === "Agent": Auftrag an einen Subagenten */
-  task?: {
-    /** tool_input.subagent_type, gleiches Format wie agentType */
-    agentType: string;
-    /** tool_input.description, ohne Steuerzeichen, höchstens 80 Zeichen */
-    description: string;
-  };
 }
 
-/** Prüft eine Zeile (Typ, Größe, Format); ungültig → null. */
-export declare function parseLobbyEvent(line: string, now: Date): LobbyEvent | null;
+/** Prüft den Inhalt einer Zustandsdatei (Typ, Größe ≤ 1 KiB, Format); ungültig → null. */
+export declare function parseLobbyMemberRecord(text: string, now: Date): LobbyMemberRecord | null;
 
 export const LOBBY_SNAPSHOT_VERSION = 1;
 
 export type LobbyState = 'working' | 'thinking' | 'permission' | 'question' | 'paused';
+
+/** Feste Tätigkeitskategorien – das einzige, was die Lobby als Tätigkeit anzeigt. */
+export const LOBBY_ACTIVITIES = [
+  'needs-you',
+  'has-question',
+  'error',
+  'waiting',
+  'analyzing-security',
+  'designing',
+  'testing',
+  'running-command',
+  'writing-code',
+  'reading',
+  'researching',
+  'delegating',
+  'using-tool',
+  'working',
+  'thinking',
+] as const;
+export type LobbyActivity = (typeof LOBBY_ACTIVITIES)[number];
+
+/** Verniedlichte deutsche Anzeigetexte, z. B. 'writing-code' → "schreibt Code". */
+export declare const LOBBY_ACTIVITY_LABELS: Readonly<Record<LobbyActivity, string>>;
+
+/** Reine Funktionen, Regeln siehe Abschnitt 3. */
+export declare function deriveLobbyState(record: LobbyMemberRecord): LobbyState;
+export declare function deriveLobbyActivity(record: LobbyMemberRecord): LobbyActivity;
 
 export interface LobbyMember {
   /** Stabil: "session:<sessionId>" oder "agent:<agentId>" */
@@ -331,9 +405,8 @@ export interface LobbyMember {
   /** 1, 2, … bei mehreren Mitgliedern gleichen Namens */
   instance: number;
   state: LobbyState;
-  /** Kurzbeschreibung, höchstens 80 Zeichen, nur als Text rendern */
-  activity: string;
-  /** ISO 8601, seit wann der Zustand gilt */
+  activity: LobbyActivity;
+  /** ISO 8601, Zeit des letzten Ereignisses */
   since: string;
 }
 
@@ -344,6 +417,7 @@ export interface LobbyIdleAgent {
 
 export interface LobbySnapshot {
   version: typeof LOBBY_SNAPSHOT_VERSION;
+  /** Nicht Teil des ETag */
   generatedAt: string;
   /** Sortiert: permission, question, working, thinking, paused; dann nach since */
   active: LobbyMember[];
@@ -354,11 +428,12 @@ export interface LobbySnapshot {
 
 export const LOBBY_STALE_ACTIVE_MS = 30 * 60_000;
 export const LOBBY_STALE_WAITING_MS = 4 * 60 * 60_000;
-export const LOBBY_MAX_EVENT_AGE_MS = 24 * 60 * 60_000;
+export const LOBBY_MAX_RECORD_AGE_MS = 24 * 60 * 60_000;
+export const LOBBY_MAX_RECORDS = 64;
 
-/** Reine Funktion: Ereignisse (zeitlich sortiert) + Agentenliste + Uhrzeit → Snapshot. */
+/** Reine Funktion: gültige Zustandsdateien + Agentenliste + Uhrzeit → Snapshot. */
 export declare function buildLobbySnapshot(
-  events: readonly LobbyEvent[],
+  records: readonly LobbyMemberRecord[],
   agents: readonly AgentInfo[],
   now: Date,
 ): LobbySnapshot;
@@ -384,8 +459,10 @@ unverändert (Version 1).
   (CSRF/DNS-Rebinding-Fläche). Datei + `GET` ist einfacher und sicherer.
 - **App auf Windows als Empfänger (WSL sendet an Windows):** im NAT-Modus erreicht WSL
   Windows' `127.0.0.1` nicht; Mirrored-Modus würde Marcs WSL-Konfiguration ändern. Verworfen.
-- **App liest `\\wsl.localhost\…\lobby-events.jsonl` direkt:** langsam, Dateiüberwachung über
+- **App liest die Zustandsdateien über `\\wsl.localhost\…` direkt:** langsam, Dateiüberwachung über
   die Grenze unzuverlässig, Validierung und Agentenliste doppelt. Verworfen.
+- **Verlauf als wachsende Ereignisdatei (JSONL):** ursprünglich vorgesehen, von Marc verworfen
+  (kein Verlauf gewünscht); zudem wachsende Datei mit Rotation. Verworfen.
 - **Transkripte / `meta.json` auswerten oder OpenTelemetry:** siehe ADR 0002 (undokumentiert
   bzw. zu gesprächig). Verworfen.
 - **Rust-seitiges Abfragen (Tauri-HTTP-Plugin) statt CORS:** zusätzliches Plugin mit eigener
@@ -396,17 +473,19 @@ unverändert (Version 1).
 
 - **Neues Framework (Tauri 2) und neue Sprache (Rust, nur `src-tauri`)** – braucht Marcs OK.
   Neue Abhängigkeiten: `@tauri-apps/cli`, `@tauri-apps/api`, Rust-Crates `tauri`,
-  `tauri-build`, `windows-sys`; `cargo audit` bzw. Dependabot für Cargo.
+  `tauri-build`, `windows-sys`; `cargo audit` sowie Dependabot für `cargo` und
+  `github-actions` (Bedrohungsmodell E-4).
 - **Geschützte Dateien:** `.claude/settings.json` und `.claude/hooks/lobby-event.mjs`
-  (Hook) sowie `.github/workflows/ci.yml` und `.github/dependabot.yml` (Windows-Build, Cargo)
-  brauchen Marcs Freigabe.
-- **Datenschutz:** Die Ereignisdatei enthält nur Metadaten und die vom Modell geschriebene
-  Kurzbeschreibung von Aufträgen (≤ 80 Zeichen). Keine Prompts, Befehle, Pfade, Dateiinhalte,
-  Antworten. Sie bleibt in WSL (`0600`), wird nicht ins Repo geschrieben und ist auf 2 MiB
-  begrenzt.
+  (Hook) sowie `.github/workflows/ci.yml` und `.github/dependabot.yml` (Windows-Build,
+  Dependabot für `cargo` und `github-actions`) brauchen Marcs Freigabe.
+- **Datenschutz:** Die Zustandsdateien enthalten nur Metadaten (IDs, Agentenname, Ereignis,
+  Werkzeugname, feste Enum-Werte) und nur den aktuellen Stand je Mitglied. Kein freier Text: keine
+  Kurzbeschreibungen, Prompts, Befehle, Pfade, Issue-Titel, Dateiinhalte, Antworten. Sie bleiben
+  in WSL (`0600`), werden nicht ins Repo geschrieben, sind je ≤ 1 KiB und werden bei Sitzungsende
+  gelöscht. Die App speichert nichts.
 - **Sicherheitsrelevant (Bedrohungsmodell vor Umsetzung):** neue Desktop-Laufzeit und
-  Capabilities, Hook verarbeitet Daten von Claude Code (auch Text aus dem öffentlichen Repo kann
-  über Kurzbeschreibungen einfließen → nur als Text rendern), Lockerung der
+  Capabilities, Hook verarbeitet Daten von Claude Code (nur Allowlist-Felder und Enums, kein
+  freier Text; trotzdem alles nur als Text rendern), Lockerung der
   `Sec-Fetch-Site`-Prüfung per CORS für genau einen Endpunkt, Auslieferung einer unsignierten
   `.exe` aus CI-Artefakten (Prüfsumme, nur `main`, nur erfolgreiche Läufe). Details und
   Gegenmaßnahmen im Bedrohungsmodell `docs/threat-models/agent-lobby.md`.
