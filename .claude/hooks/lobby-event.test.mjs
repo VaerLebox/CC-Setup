@@ -579,6 +579,26 @@ describe('Stop: waitingOn und Merkdatei (ADR 0009, Abschnitte 1 und 3)', () => {
       run(ask(`Frage?\n\n${'x'.repeat(600)}`));
       assert.ok(!hasMarker());
     });
+    for (const text of [
+      'Ok.\n\n**Soll ich mergen?**',
+      'Ok.\n\nSoll ich mergen? (ja/nein)',
+      'Ok.\n\nSoll ich "mergen?"',
+      'Ok.\n\nSoll ich `mergen?`',
+      'Ok.\n\n_Soll ich mergen?_',
+      '(Soll ich mergen?)',
+      'Ok.\n\nSoll ich \u201Cmergen?\u201D',
+      'Ok.\n\nErste Zeile\nzweite Zeile, mergen?',
+      `Ok.\n\n${'x'.repeat(600)} mergen?`,
+    ]) {
+      it(`Frage erkannt: ${JSON.stringify(text.slice(-30))}`, () => {
+        run(ask(text));
+        assert.ok(hasMarker());
+      });
+    }
+    it('"Fertig." ist keine Frage', () => {
+      run(ask('Ok.\n\nFertig.'));
+      assert.ok(!hasMarker());
+    });
     it('kein oder kaputtes last_assistant_message: keine Merkdatei', () => {
       run(stopWith(agents));
       assert.ok(!hasMarker());

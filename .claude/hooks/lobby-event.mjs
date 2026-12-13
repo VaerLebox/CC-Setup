@@ -26,7 +26,8 @@ const QUESTION_TAIL_CHARS = 500;
 // Rückmeldungen stehen in der Warteschlange als <agent-message from=...>; "Another Claude session
 // sent a message:" ist die Darstellung davon im Transkript. <system-reminder> sind eingeschobene
 // Systemhinweise. Seit #236: Hand-back-Rumpf und Fortsetzung nach dem Nutzungslimit (Transkript:
-// origin.kind auto-continuation; die Hook-Eingabe hat kein origin-Feld, belegt per Mitschnitt). Ohne Treffer gilt die Eingabe als Marc (Rückfall: Alarm endet früher, nie länger).
+// origin.kind auto-continuation; die Hook-Eingabe hat kein origin-Feld, belegt per Mitschnitt).
+// Ohne Treffer gilt die Eingabe als Marc (Rückfall: Alarm endet früher, nie länger).
 export const AUTOMATIC_PROMPT_PREFIXES = [
   '<task-notification>',
   'Another Claude session sent a message:',
@@ -146,15 +147,45 @@ export function isAutomaticPrompt(prompt) {
   return AUTOMATIC_PROMPT_PREFIXES.some((prefix) => head.startsWith(prefix));
 }
 
+const TRAILING_MARKUP = new Set([
+  ' ',
+  '\t',
+  '\r',
+  '\n',
+  '*',
+  '_',
+  ')',
+  '"',
+  "'",
+  '`',
+  '\u201D',
+  '\u201C',
+  '\u00BB',
+]);
+
+function trimTrailingMarkup(text) {
+  let end = text.length;
+  while (end > 0 && TRAILING_MARKUP.has(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
 /**
  * Endet die letzte Antwort mit einer Frage an Marc? Nur die letzten 500 Zeichen, nur der letzte
- * Absatz (nach der letzten Leerzeile) und dessen Ende; nichts davon wird gespeichert.
+ * Absatz (nach der letzten Leerzeile) und dessen Ende; nichts davon wird gespeichert. Markdown,
+ * Anführungszeichen und Klammern am Ende zählen nicht; eine Klammergruppe ohne "?" nach dem "?"
+ * (z. B. "(ja/nein)") ist erlaubt.
  */
 export function endsWithQuestion(message) {
   if (typeof message !== 'string') return false;
   const tail = message.slice(-QUESTION_TAIL_CHARS).trimEnd();
-  const paragraph = tail.slice(tail.lastIndexOf('\n\n') + 1);
-  return paragraph.endsWith('?');
+  const blank = tail.lastIndexOf('\n\n');
+  const paragraph = blank < 0 ? tail : tail.slice(blank + 2);
+  const core = trimTrailingMarkup(paragraph);
+  if (core.endsWith('?')) return true;
+  const open = paragraph.lastIndexOf('(');
+  if (open < 0 || !paragraph.trimEnd().endsWith(')')) return false;
+  if (paragraph.slice(open).includes('?')) return false;
+  return trimTrailingMarkup(paragraph.slice(0, open)).endsWith('?');
 }
 
 /** Baut den Datensatz aus einem neuen Objekt; unbekannte Eingabefelder gehen nie hinein. */
