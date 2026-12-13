@@ -72,8 +72,8 @@ export type LobbyError = (typeof LOBBY_ERRORS)[number];
 export const LOBBY_WAITING_ON = ['agents', 'checks'] as const;
 export type LobbyWaitingOn = (typeof LOBBY_WAITING_ON)[number];
 
-/** Merk-/Grabstein-Datensätze statt Zustand: 'needs-user' (Stop) und 'agent-gone' (SubagentStop). */
-export const LOBBY_MARKERS = ['needs-user', 'agent-gone'] as const;
+/** Grabstein-Datensatz statt Zustand: 'agent-gone' (SubagentStop). */
+export const LOBBY_MARKERS = ['agent-gone'] as const;
 export type LobbyMarker = (typeof LOBBY_MARKERS)[number];
 
 /**
@@ -101,10 +101,31 @@ export interface LobbyMemberRecord {
   /** Nur bei event 'Stop' */
   waitingOn?: LobbyWaitingOn;
   /**
-   * 'needs-user' ⇔ event 'Stop' ohne agentId; 'agent-gone' ⇔ event 'SubagentStop' mit agentId.
-   * Marker erscheinen nie selbst als Mitglied.
+   * 'agent-gone' ⇔ event 'SubagentStop' mit agentId. Marker erscheinen nie selbst als Mitglied.
    */
   marker?: LobbyMarker;
+}
+
+/** Fragen-Board einer Sitzung (`board-<sessionId>.json`, ADR 0009 Nachtrag, Issue #243). */
+export const LOBBY_BOARD_VERSION = 1;
+export const LOBBY_BOARD_MAX_ENTRIES = 5;
+export const LOBBY_BOARD_MAX_ID_CHARS = 24;
+export const LOBBY_BOARD_MAX_TEXT_CHARS = 60;
+
+export interface LobbyBoardEntry {
+  /** /^[A-Za-z0-9_-]{1,24}$/ */
+  id: string;
+  /** Kurztext, 1 bis 60 Zeichen aus Buchstaben, Ziffern, Leerzeichen und einfacher Zeichensetzung */
+  text: string;
+  /** ISO 8601, Zeit des ersten `add` dieser ID */
+  ts: string;
+}
+
+/** Offene Fragen des Moderators an Marc; Inhalt genau einer Board-Datei. */
+export interface LobbyBoard {
+  v: typeof LOBBY_BOARD_VERSION;
+  sessionId: string;
+  entries: LobbyBoardEntry[];
 }
 
 export const LOBBY_SNAPSHOT_VERSION = 1;
@@ -168,10 +189,13 @@ export interface LobbyMember {
   /** Nur bei `waiting-for-agents`: Namen der laufenden Unter-Agenten, 1 bis LOBBY_MAX_WAITING_FOR, ohne Duplikate */
   waitingFor?: string[];
   /**
-   * true ⇔ gültige, nicht veraltete Merkdatei „braucht Marc“ der Sitzung (nur Moderator), sonst
-   * weggelassen. Unabhängig von state/activity: steuert „!“, orange Box, Sortierung und Ton.
+   * true ⇔ das Fragen-Board der Sitzung hat mindestens einen nicht veralteten Eintrag (nur
+   * Moderator), sonst weggelassen. Unabhängig von state/activity: steuert „!“, orange Box und
+   * Sortierung.
    */
   needsUser?: true;
+  /** Genau dann gesetzt, wenn `needsUser`: IDs der offenen Einträge (1 bis 5); neue ID ⇒ Ton. */
+  questionIds?: string[];
   /** ISO 8601, Zeit des letzten Ereignisses */
   since: string;
 }

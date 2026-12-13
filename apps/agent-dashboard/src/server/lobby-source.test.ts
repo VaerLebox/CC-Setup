@@ -181,18 +181,91 @@ describe('reading the lobby folder', () => {
     expect(snapshot.active.map((m) => m.key)).toEqual(['session:good']);
   });
 
-  it('reads needs-user and gone files, ignores other prefixes and bad names (ADR 0009)', async () => {
+  const board = (sessionId: string, entries: { id: string; ts?: string }[]): string =>
+    JSON.stringify({
+      v: 1,
+      sessionId,
+      entries: entries.map(({ id, ts }) => ({
+        id,
+        text: 'Frage',
+        ts: ts ?? '2026-12-12T09:59:00.000Z',
+      })),
+    });
+
+  it('reads board and gone files, ignores other prefixes and bad names (ADR 0009)', async () => {
     write('session-s1.json', record({ sessionId: 's1', event: 'Stop' }));
-    write('needs-user-s1.json', record({ sessionId: 's1', event: 'Stop', marker: 'needs-user' }));
+    write('board-s1.json', board('s1', [{ id: 'q1' }]));
     write('agent-a1.json', record({ agentId: 'a1', agentType: 'security', event: 'PreToolUse' }));
     write('gone-a1.json', record({ event: 'SubagentStop', agentId: 'a1', marker: 'agent-gone' }));
-    write('needs-user-..json', record({ sessionId: 'x', event: 'Stop', marker: 'needs-user' }));
-    write('needs-user-s1.json.tmp', record({ sessionId: 'tmp' }));
+    write('board-..json', board('x', [{ id: 'q1' }]));
+    write('board-s1.json.tmp', record({ sessionId: 'tmp' }));
+    write('needs-user-s1.json', record({ sessionId: 's1', event: 'Stop' }));
     write('gone-.json', record({ sessionId: 'y' }));
     write('other-s1.json', record({ sessionId: 'z' }));
     const snapshot = await source()();
     expect(snapshot.errors).toEqual([]);
-    expect(snapshot.active.map((m) => [m.key, m.needsUser])).toEqual([['session:s1', true]]);
+    expect(snapshot.active.map((m) => [m.key, m.needsUser, m.questionIds])).toEqual([
+      ['session:s1', true, ['q1']],
+    ]);
+  });
+
+  it('keeps boards of two sessions apart and shows no alarm for an empty board', async () => {
+    write('session-s1.json', record({ sessionId: 's1', event: 'Stop' }));
+    write('session-s2.json', record({ sessionId: 's2', event: 'Stop' }));
+    write('board-s1.json', board('s1', [{ id: 'q1' }]));
+    write('board-s2.json', board('s2', []));
+    const snapshot = await source()();
+    const byKey = Object.fromEntries(snapshot.active.map((m) => [m.key, m.needsUser]));
+    expect(byKey).toEqual({ 'session:s1': true, 'session:s2': undefined });
+  });
+
+  it('does not show an entry older than 4 h as an alarm', async () => {
+    write('session-s1.json', record({ sessionId: 's1', event: 'Stop' }));
+    write('board-s1.json', board('s1', [{ id: 'q1', ts: '2026-12-12T05:00:00.000Z' }]));
+    expect((await source()()).active[0]?.needsUser).toBeUndefined();
+  });
+
+  it('fail-visible: a corrupt board file still shows the alarm and reports an error', async () => {
+    write('session-s1.json', record({ sessionId: 's1', event: 'Stop' }));
+    fs.writeFileSync(path.join(dir, 'board-s1.json'), '{nope');
+    const snapshot = await source()();
+    expect(snapshot.active[0]?.needsUser).toBe(true);
+    expect(snapshot.errors.map((e) => e.message)).toEqual(['Eine Zustandsdatei ist ungültig']);
+  });
+
+  it('fail-visible: a board whose sessionId differs from the file name shows the alarm', async () => {
+    write('session-s1.json', record({ sessionId: 's1', event: 'Stop' }));
+    write('board-s1.json', board('s2', [{ id: 'q1' }]));
+    const snapshot = await source()();
+    expect(snapshot.active[0]?.needsUser).toBe(true);
+    expect(snapshot.active[0]?.questionIds).toEqual(['unreadable']);
+    expect(snapshot.errors).toHaveLength(1);
+  });
+
+  it('ignores a board file name with an underscore (session ids allow only [A-Za-z0-9-])', async () => {
+    write('session-s_1.json', record({ sessionId: 's_1', event: 'Stop' }));
+    write('board-s_1.json', board('s_1', [{ id: 'q1' }]));
+    expect((await source()()).active[0]?.needsUser).toBeUndefined();
+  });
+
+  it('fail-visible: a board file that is too large still shows the alarm', async () => {
+    write('session-s1.json', record({ sessionId: 's1', event: 'Stop' }));
+    fs.writeFileSync(path.join(dir, 'board-s1.json'), 'x'.repeat(5000));
+    expect((await source()()).active[0]?.needsUser).toBe(true);
+  });
+
+  it('(T-5) ignores a symlinked board file like any other symlink (no alarm from foreign content)', async () => {
+    const outside = path.join(root, 'outside-board.json');
+    fs.writeFileSync(outside, board('s1', [{ id: 'q1' }]));
+    try {
+      fs.symlinkSync(outside, path.join(dir, 'board-s1.json'));
+    } catch {
+      return; // Symlinks sind ohne Rechte nicht anlegbar (Windows).
+    }
+    write('session-s1.json', record({ sessionId: 's1', event: 'Stop' }));
+    const snapshot = await source()();
+    expect(snapshot.active[0]?.needsUser).toBeUndefined();
+    expect(snapshot.errors).toEqual([]);
   });
 
   it('(T-5) does not follow symlinked files', async () => {

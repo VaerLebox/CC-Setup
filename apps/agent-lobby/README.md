@@ -40,6 +40,24 @@ Hinweis: Die Figur wird in ganzzahligem Maßstab gezeichnet. Bei Windows-Anzeige
 125 % oder 150 % kann sie dadurch leicht weich wirken, weil ein Bildpunkt nicht genau auf einen
 Bildschirmpunkt fällt; bei 100 % und 200 % ist sie gestochen scharf.
 
+## Fragen-Board (Alarm „wartet auf dich“)
+
+Der Alarm (orange mit Ausrufezeichen, Ton) hängt am Fragen-Board der Moderator-Sitzung, nicht an
+Vermutungen. Der Moderator legt offene Fragen an Marc auf das Board und nimmt sie herunter, wenn
+Marc geantwortet hat:
+
+```
+node scripts/lobby-board.mjs add <id> "<kurztext>"   # id: A-Z a-z 0-9 _ -, höchstens 24 Zeichen; Text höchstens 60 Zeichen
+node scripts/lobby-board.mjs done <id>
+node scripts/lobby-board.mjs list
+node scripts/lobby-board.mjs clear
+```
+
+Die Sitzung erkennt das Kommando selbst (`CLAUDE_CODE_SESSION_ID`). Solange das Board einen Eintrag
+hat (höchstens 4 h alt), steht der Alarm-Stil; der Text zeigt weiter, was der Moderator tut. Der
+Ton erklingt nur bei einer neuen Eintrags-ID. Erlaubnis-Abfragen alarmieren unverändert direkt.
+Siehe ADR 0009 (Nachtrag) und das Bedrohungsmodell.
+
 ## Aufbau
 
 - `src/` – Oberfläche und Logik (TypeScript, getestet mit Vitest): strenge Prüfung der

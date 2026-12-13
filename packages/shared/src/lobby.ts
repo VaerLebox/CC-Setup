@@ -1,6 +1,8 @@
 import type { AgentInfo } from './dashboard-types.js';
 import {
   LOBBY_COMMAND_KINDS,
+  LOBBY_BOARD_MAX_ENTRIES,
+  LOBBY_BOARD_VERSION,
   LOBBY_ERRORS,
   LOBBY_HOOK_EVENTS,
   LOBBY_MARKERS,
@@ -20,6 +22,8 @@ import {
   LOBBY_USAGE_VERSION,
   LOBBY_WAITING_ON,
   type LobbyActivity,
+  type LobbyBoard,
+  type LobbyBoardEntry,
   type LobbyMember,
   type LobbyMemberRecord,
   type LobbySnapshot,
@@ -31,6 +35,9 @@ import {
 const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const AGENT_TYPE = /^[A-Za-z0-9:_-]{1,64}$/;
+const BOARD_ID = /^[A-Za-z0-9_-]{1,24}$/; // LOBBY_BOARD_MAX_ID_CHARS
+// Kurztext: Buchstaben, Ziffern, Leerzeichen und einfache Zeichensetzung; keine Steuerzeichen, keine <>.
+const BOARD_TEXT = /^[\p{L}\p{N} .,:;!?()/'"+_#-]{1,60}$/u; // LOBBY_BOARD_MAX_TEXT_CHARS
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 type Fields = Record<string, unknown>;
@@ -103,7 +110,6 @@ function parseOptionals(raw: Fields): Partial<LobbyMemberRecord> | null {
 function isConsistent(event: string, o: Partial<LobbyMemberRecord>): boolean {
   if (event === 'SubagentStop') return o.marker === 'agent-gone' && o.agentId !== undefined;
   if (o.marker === 'agent-gone') return false;
-  if (o.marker === 'needs-user' && (event !== 'Stop' || o.agentId !== undefined)) return false;
   return o.waitingOn === undefined || event === 'Stop';
 }
 
@@ -233,17 +239,57 @@ function isUsable(record: LobbyMemberRecord, now: Date): number | null {
   return time !== null && isInWindow(time, now) ? time : null;
 }
 
-/** Sitzungen mit gültiger, nicht veralteter Merkdatei „braucht Marc“. */
-function needyEntries(records: readonly LobbyMemberRecord[], now: Date): Set<string> {
-  const sessions = new Set<string>();
-  for (const record of records) {
-    if (record.marker !== 'needs-user') continue;
-    const time = isUsable(record, now);
-    if (time !== null && now.getTime() - time <= LOBBY_STALE_WAITING_MS) {
-      sessions.add(record.sessionId);
-    }
+function parseBoardEntry(raw: unknown): LobbyBoardEntry | null {
+  if (!isFields(raw) || !matches(raw['id'], BOARD_ID) || !matches(raw['text'], BOARD_TEXT)) {
+    return null;
   }
-  return sessions;
+  const time = parseTime(raw['ts']);
+  if (time === null) return null;
+  return { id: raw['id'], text: raw['text'], ts: raw['ts'] as string };
+}
+
+/** Prüft den Inhalt einer Board-Datei (Typ, Größe, Format, eindeutige IDs); ungültig → null. */
+export function parseLobbyBoard(text: string): LobbyBoard | null {
+  if (typeof text !== 'string' || new TextEncoder().encode(text).length > LOBBY_MAX_RECORD_BYTES) {
+    return null;
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (
+    !isFields(raw) ||
+    raw['v'] !== LOBBY_BOARD_VERSION ||
+    !matches(raw['sessionId'], SESSION_ID)
+  ) {
+    return null;
+  }
+  const list = raw['entries'];
+  if (!Array.isArray(list) || list.length > LOBBY_BOARD_MAX_ENTRIES) return null;
+  const entries: LobbyBoardEntry[] = [];
+  for (const item of list as unknown[]) {
+    const entry = parseBoardEntry(item);
+    if (entry === null || entries.some((e) => e.id === entry.id)) return null;
+    entries.push(entry);
+  }
+  return { v: LOBBY_BOARD_VERSION, sessionId: raw['sessionId'], entries };
+}
+
+/** Sitzung → IDs der offenen Board-Einträge (nicht älter als LOBBY_STALE_WAITING_MS). */
+function openQuestions(boards: readonly LobbyBoard[], now: Date): Map<string, string[]> {
+  const open = new Map<string, string[]>();
+  for (const board of boards) {
+    const ids = board.entries
+      .filter((entry) => {
+        const age = now.getTime() - Date.parse(entry.ts);
+        return age <= LOBBY_STALE_WAITING_MS && age >= -LOBBY_MAX_FUTURE_MS;
+      })
+      .map((entry) => entry.id);
+    if (ids.length > 0) open.set(board.sessionId, ids);
+  }
+  return open;
 }
 
 /** Agenten mit Grabstein: nie anzeigen, unabhängig von Zeitstempeln. */
@@ -333,15 +379,16 @@ export function parseLobbyUsage(text: string, now: Date): LobbyUsageRecord | nul
   return isCurrentUsage(record, now) ? record : null;
 }
 
-/** Reine Funktion: gültige Zustandsdateien + Agentenliste + Uhrzeit → Snapshot. */
+/** Reine Funktion: gültige Zustandsdateien + Fragen-Boards + Agentenliste + Uhrzeit → Snapshot. */
 export function buildLobbySnapshot(
   records: readonly LobbyMemberRecord[],
   agents: readonly AgentInfo[],
   now: Date,
   usage?: LobbyUsageRecord | null,
+  boards: readonly LobbyBoard[] = [],
 ): LobbySnapshot {
   const entries = liveEntries(records, now);
-  const needy = needyEntries(records, now);
+  const needy = openQuestions(boards, now);
   const errors: LobbySnapshot['errors'] = [];
   if (entries.length > LOBBY_MAX_RECORDS) {
     // Die neuesten behalten.
@@ -381,7 +428,11 @@ export function buildLobbySnapshot(
         member.waitingFor = waitingFor;
       }
     }
-    if (member.role === 'moderator' && needy.has(entry.record.sessionId)) member.needsUser = true;
+    const questionIds = member.role === 'moderator' ? needy.get(entry.record.sessionId) : undefined;
+    if (questionIds !== undefined) {
+      member.needsUser = true;
+      member.questionIds = questionIds;
+    }
     return { entry, member };
   });
   members.sort(
