@@ -1,0 +1,253 @@
+#!/usr/bin/env node
+// Lobby-Hook: schreibt den aktuellen Zustand eines Mitglieds (Sitzung oder Subagent) in eine kleine
+// Datei. Schreibt NIE auf stdout/stderr und endet IMMER mit Exit 0 (Bedrohungsmodell T-1): Ausgabe
+// kann bei PermissionRequest/PreToolUse als Entscheidung und bei SessionStart als Kontext gelten.
+// Es werden nur Werte aus festen Listen und geprüfte IDs geschrieben, nie Freitext (T-3, I-1).
+// Die Listen unten spiegeln packages/shared/src/lobby-types.ts; ein Test in packages/shared prüft,
+// dass die Dateien von parseLobbyMemberRecord akzeptiert werden.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const RECORD_VERSION = 1;
+export const MAX_STDIN_BYTES = 64 * 1024;
+export const STDIN_TIMEOUT_MS = 1000;
+const MAX_RECORD_BYTES = 1024;
+const MAX_FILE_AGE_MS = 24 * 60 * 60_000;
+
+const WRITE_EVENTS = [
+  'SessionStart',
+  'UserPromptSubmit',
+  'PreToolUse',
+  'PostToolUse',
+  'PostToolUseFailure',
+  'PermissionRequest',
+  'Notification',
+  'SubagentStart',
+  'Stop',
+  'StopFailure',
+  'Interrupt',
+];
+const TOOL_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest'];
+const TOOLS = [
+  'Bash',
+  'PowerShell',
+  'Edit',
+  'Write',
+  'NotebookEdit',
+  'Read',
+  'Grep',
+  'Glob',
+  'WebSearch',
+  'WebFetch',
+  'Agent',
+  'AskUserQuestion',
+];
+const NOTIFICATIONS = ['permission_prompt', 'elicitation_dialog', 'agent_needs_input'];
+const ERRORS = [
+  'rate_limit',
+  'authentication_failed',
+  'oauth_org_not_allowed',
+  'account_on_hold',
+  'billing_error',
+  'invalid_request',
+  'model_not_found',
+  'server_error',
+  'max_output_tokens',
+  'cloud_credential_error',
+];
+
+const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
+const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const AGENT_TYPE = /^[A-Za-z0-9:_-]{1,64}$/;
+const SESSION_FILE = /^session-[A-Za-z0-9-]{1,64}\.json$/;
+const AGENT_FILE = /^agent-[A-Za-z0-9_-]{1,64}\.json$/;
+const TEMP_FILE = /^\.tmp-/;
+// Feste Testbefehl-Liste (nur der Anfang des Befehls, ohne verschachtelte Wiederholungen).
+const TEST_COMMAND =
+  /^(?:(?:pnpm|npm) (?:run )?(?:test|verify)(?::[a-z-]{1,20})?|(?:pnpm exec |npx )?vitest|node --test)(?: |$)/;
+
+const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
+
+/** Zustandsordner nur aus XDG_STATE_HOME (absolut) oder HOME, nie aus Eingabefeldern (T-2). */
+export function resolveLobbyDir(env) {
+  const xdg = env.XDG_STATE_HOME;
+  if (typeof xdg === 'string' && path.isAbsolute(xdg)) return path.join(xdg, 'cc-setup', 'lobby');
+  const home = env.HOME;
+  if (typeof home !== 'string' || home === '' || !path.isAbsolute(home)) return null;
+  return path.join(home, '.local', 'state', 'cc-setup', 'lobby');
+}
+
+function toolName(raw) {
+  if (typeof raw !== 'string') return 'other';
+  if (raw.startsWith('mcp__')) return 'mcp';
+  return TOOLS.includes(raw) ? raw : 'other';
+}
+
+function commandKind(input) {
+  const command = isObject(input.tool_input) ? input.tool_input.command : undefined;
+  if (typeof command !== 'string') return 'other';
+  return TEST_COMMAND.test(command.slice(0, 200).trimStart()) ? 'test' : 'other';
+}
+
+/** Baut den Datensatz aus einem neuen Objekt; unbekannte Eingabefelder gehen nie hinein. */
+export function buildRecord(input, event, now) {
+  const record = { v: RECORD_VERSION, ts: now.toISOString(), event, sessionId: input.session_id };
+  if (input.agent_id !== undefined) {
+    record.agentId = input.agent_id;
+    // 'moderator' ist für die Hauptsession reserviert, ungültige Namen entfallen.
+    if (matches(input.agent_type, AGENT_TYPE) && input.agent_type !== 'moderator') {
+      record.agentType = input.agent_type;
+    }
+  }
+  if (TOOL_EVENTS.includes(event)) {
+    record.tool = toolName(input.tool_name);
+    if (record.tool === 'Bash' || record.tool === 'PowerShell') {
+      record.commandKind = commandKind(input);
+    }
+  }
+  if (event === 'Notification') record.notification = input.notification_type;
+  if (event === 'StopFailure') {
+    record.error = ERRORS.includes(input.error) ? input.error : 'unknown';
+  }
+  return record;
+}
+
+function ensureDir(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const stat = fs.lstatSync(dir);
+  const ownUser = process.getuid === undefined || stat.uid === process.getuid();
+  if (!stat.isDirectory() || !ownUser) return false;
+  if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) fs.chmodSync(dir, 0o700);
+  return true;
+}
+
+/** Atomar ersetzen: Temp-Datei im selben Ordner (O_EXCL, O_NOFOLLOW, 0600), dann rename. */
+function replaceFile(dir, name, content) {
+  const flags =
+    fs.constants.O_WRONLY |
+    fs.constants.O_CREAT |
+    fs.constants.O_EXCL |
+    (fs.constants.O_NOFOLLOW ?? 0);
+  const temp = path.join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2, 10)}`);
+  let fd;
+  try {
+    fd = fs.openSync(temp, flags, 0o600);
+    fs.writeSync(fd, content);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.renameSync(temp, path.join(dir, name));
+  } catch (error) {
+    if (fd !== undefined) fs.closeSync(fd);
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+}
+
+function removeFile(dir, name) {
+  fs.rmSync(path.join(dir, name), { force: true });
+}
+
+/** Liest nur die sessionId einer agent-Datei: O_NOFOLLOW, reguläre Datei, höchstens 1 KiB (T-5). */
+function readSessionIdOf(dir, name) {
+  let fd;
+  try {
+    fd = fs.openSync(path.join(dir, name), fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_RECORD_BYTES) return null;
+    // Puffer mit 1 Byte Reserve: wächst die Datei nach fstat, wird sie verworfen.
+    const buffer = Buffer.alloc(MAX_RECORD_BYTES + 1);
+    const length = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    if (length > MAX_RECORD_BYTES) return null;
+    const parsed = JSON.parse(buffer.toString('utf8', 0, length));
+    return isObject(parsed) && matches(parsed.sessionId, SESSION_ID) ? parsed.sessionId : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+function removeSessionFiles(dir, sessionId) {
+  removeFile(dir, `session-${sessionId}.json`);
+  for (const name of fs.readdirSync(dir)) {
+    if (AGENT_FILE.test(name) && readSessionIdOf(dir, name) === sessionId) removeFile(dir, name);
+  }
+}
+
+function removeOldFiles(dir, nowMs) {
+  for (const name of fs.readdirSync(dir)) {
+    if (!SESSION_FILE.test(name) && !AGENT_FILE.test(name) && !TEMP_FILE.test(name)) continue;
+    try {
+      const stat = fs.lstatSync(path.join(dir, name));
+      if (stat.isFile() && nowMs - stat.mtimeMs > MAX_FILE_AGE_MS) removeFile(dir, name);
+    } catch {
+      // Datei ist inzwischen weg (anderer Hook): nichts zu tun.
+    }
+  }
+}
+
+/** Verarbeitet ein Ereignis. Wirft bei Fehlern; der Aufrufer fängt sie. */
+export function processEvent(input, env, now = new Date()) {
+  if (!isObject(input) || !matches(input.session_id, SESSION_ID)) return;
+  if (input.agent_id !== undefined && !matches(input.agent_id, AGENT_ID)) return;
+  const dir = resolveLobbyDir(env);
+  if (dir === null || !ensureDir(dir)) return;
+  const event = input.hook_event_name;
+  if (event === 'SessionEnd') return removeSessionFiles(dir, input.session_id);
+  if (event === 'SubagentStop') {
+    return input.agent_id === undefined
+      ? undefined
+      : removeFile(dir, `agent-${input.agent_id}.json`);
+  }
+  if (!WRITE_EVENTS.includes(event)) return;
+  if (event === 'Notification' && !NOTIFICATIONS.includes(input.notification_type)) return;
+  if (event === 'SessionStart') removeOldFiles(dir, now.getTime());
+  const content = JSON.stringify(buildRecord(input, event, now));
+  if (Buffer.byteLength(content) > MAX_RECORD_BYTES) return;
+  const name =
+    input.agent_id === undefined
+      ? `session-${input.session_id}.json`
+      : `agent-${input.agent_id}.json`;
+  replaceFile(dir, name, content);
+}
+
+/** Liest stdin bis Ende, höchstens 64 KiB und 1 s; sonst null (Ereignis entfällt, D-1). */
+function readInput() {
+  return new Promise((resolve) => {
+    const chunks = [];
+    let size = 0;
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      process.stdin.destroy();
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), STDIN_TIMEOUT_MS);
+    process.stdin.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_STDIN_BYTES) return finish(null);
+      chunks.push(chunk);
+    });
+    process.stdin.on('end', () => finish(Buffer.concat(chunks).toString('utf8')));
+    process.stdin.on('error', () => finish(null));
+  });
+}
+
+async function main() {
+  process.on('uncaughtException', () => process.exit(0));
+  try {
+    const text = await readInput();
+    if (text !== null) processEvent(JSON.parse(text), process.env);
+  } catch {
+    // Bewusst still: der Hook darf Claude Code nie stören (T-1).
+  }
+  process.exit(0);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}
