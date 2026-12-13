@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { LOBBY_ACTIVITIES, type AgentInfo, type LobbyMemberRecord } from '@cc-setup/shared';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOBBY_MAX_SCANNED, createLobbySource, lobbyDir, lobbyEtag } from './lobby-source.js';
 
 const NOW = new Date('2026-12-12T10:00:00.000Z');
@@ -47,7 +47,32 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+type EnvTable = Record<string, string | undefined>;
+
 describe('lobbyDir', () => {
+  it('uses an absolute XDG_STATE_HOME even when HOME is missing', () => {
+    expect(lobbyDir({ XDG_STATE_HOME: '/x/state' })).toBe(
+      path.join('/x/state', 'cc-setup', 'lobby'),
+    );
+  });
+
+  it('(#177) matches resolveLobbyDir of the hook for every XDG_STATE_HOME x HOME case', async () => {
+    const hookUrl = new URL('../../../../.claude/hooks/lobby-event.mjs', import.meta.url).href;
+    const hook = (await import(/* @vite-ignore */ hookUrl)) as {
+      resolveLobbyDir: (env: EnvTable) => string | null;
+    };
+    const xdgCases: (string | undefined)[] = [undefined, '/x/state', 'relative', ''];
+    const homeCases: (string | undefined)[] = [undefined, 'relative', '', '/h'];
+    for (const XDG_STATE_HOME of xdgCases) {
+      for (const HOME of homeCases) {
+        const env: EnvTable = {};
+        if (XDG_STATE_HOME !== undefined) env.XDG_STATE_HOME = XDG_STATE_HOME;
+        if (HOME !== undefined) env.HOME = HOME;
+        expect(lobbyDir(env), JSON.stringify(env)).toBe(hook.resolveLobbyDir(env));
+      }
+    }
+  });
+
   it('(T-5) uses XDG_STATE_HOME when absolute, else HOME/.local/state', () => {
     expect(lobbyDir({ XDG_STATE_HOME: '/x/state', HOME: '/h' })).toBe(
       path.join('/x/state', 'cc-setup', 'lobby'),
@@ -56,11 +81,51 @@ describe('lobbyDir', () => {
     expect(lobbyDir({ XDG_STATE_HOME: 'relative', HOME: '/h' })).toBe(
       path.join('/h', '.local', 'state', 'cc-setup', 'lobby'),
     );
-    expect(lobbyDir({})).toBe(path.join(os.homedir(), '.local', 'state', 'cc-setup', 'lobby'));
+  });
+
+  it('returns null without an absolute HOME (#177)', () => {
+    expect(lobbyDir({})).toBeNull();
+    expect(lobbyDir({ HOME: 'relative' })).toBeNull();
+    expect(lobbyDir({ HOME: '' })).toBeNull();
+    expect(lobbyDir({ XDG_STATE_HOME: 'relative' })).toBeNull();
   });
 });
 
 describe('reading the lobby folder', () => {
+  it('(#177) does nothing without an absolute HOME: empty snapshot, no error', async () => {
+    vi.stubEnv('XDG_STATE_HOME', '');
+    vi.stubEnv('HOME', '');
+    try {
+      const logs: string[] = [];
+      const snapshot = await createLobbySource({
+        now: () => NOW.getTime(),
+        readAgentList: () => Promise.resolve({ agents: [AGENT], unreadable: 0 }),
+        log: (m) => logs.push(m),
+      })();
+      expect(snapshot.active).toEqual([]);
+      expect(snapshot.errors).toEqual([]);
+      expect(logs).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('options.dir takes precedence over lobbyDir(process.env)', async () => {
+    const stateHome = path.join(root, 'state');
+    fs.mkdirSync(path.join(stateHome, 'cc-setup', 'lobby'), { recursive: true });
+    fs.writeFileSync(
+      path.join(stateHome, 'cc-setup', 'lobby', 'session-abc-1.json'),
+      JSON.stringify(record()),
+    );
+    vi.stubEnv('XDG_STATE_HOME', stateHome);
+    try {
+      const snapshot = await source()();
+      expect(snapshot.active).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('returns members with a category from LOBBY_ACTIVITIES and does not modify the folder', async () => {
     write('session-abc-1.json', record());
     write('agent-a1.json', record({ agentId: 'a1', agentType: 'security', event: 'PreToolUse' }));

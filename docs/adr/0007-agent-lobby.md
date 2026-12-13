@@ -177,6 +177,14 @@ form-action 'none'`. Offen und in #160 per Test zu klären: ob `connect-src` zus
   läuft IPC über `http://ipc.localhost`; ist das blockiert, weicht Tauri auf einen langsameren
   `postMessage`-Weg aus. #160 prüft mit `play_alert`, `minimize()` und Ziehen, ob IPC ohne die
   Einträge sauber funktioniert (ohne CSP-Verstöße in der Konsole), und nimmt sie sonst auf.
+- **Umsetzung in #160 (Stand nach Review):** (1) Der Abruf mit `If-None-Match`/`304` läuft
+  über den Rust-Befehl `fetch_lobby` (kleiner HTTP-Client auf `127.0.0.1:4317`, ohne neue
+  Crate), weil die Webview keinen Header setzen darf, der einen Preflight auslöst (der Dienst
+  antwortet auf `OPTIONS` mit 405). Dadurch gibt es **zwei** eigene Befehle (`play_alert`,
+  `fetch_lobby`) und Rechte `allow-play-alert`, `allow-fetch-lobby`; die Webview selbst ruft
+  keine URL mehr auf. (2) `connect-src` ist deshalb `ipc: http://ipc.localhost` (R9) ohne
+  `http://127.0.0.1:4317`. (3) Die CORS-Freigabe für `http://tauri.localhost` wird von der
+  App nicht gebraucht.
 - **Build:** nur in CI auf `windows-latest` (`tauri build --no-bundle`, kein Installer), plus
   `cargo fmt --check` und `cargo clippy -- -D warnings`. Das Turborepo-`build` des Pakets
   baut lokal nur die Oberfläche (Vite) – `pnpm verify` in WSL braucht kein Rust.
