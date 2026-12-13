@@ -27,11 +27,15 @@
   auch nicht mit Freigabe. Sie nennen dir, was weg kann, und du löschst es im Explorer oder Terminal.
 - **Freigabe:** Der Moderator fragt dich per Text („Agent X möchte `…` anlegen, um …“). Du antwortest
   mit dem getippten Befehl `/freigabe <art> <pfad>`, also `lesen`, `bearbeiten` oder `anlegen`. Die
-  Art erlaubt genau die Zugriffe, die dafür nötig sind (wer anlegen darf, darf die neue Datei auch
-  schreiben, auch mit Shell-Befehlen wie einem Compiler). Nur dieser von dir getippte Befehl wirkt.
-  Agenten können ihn nicht
+  Art erlaubt genau die Zugriffe, die dafür nötig sind (wer anlegen darf, darf die neue Datei danach
+  auch lesen und bearbeiten). Nur dieser von dir getippte Befehl wirkt. Agenten können ihn nicht
   auslösen, und die Freigabe-Liste ist für Agenten schreibgeschützt. Zurücknehmen mit
   `/freigabe-entziehen <pfad>`, Überblick mit `/freigaben`.
+- **Freigaben gelten nur für die Datei-Werkzeuge** (Lesen, Suchen, Bearbeiten, Anlegen), nicht für
+  Shell-Befehle (deine Entscheidung vom 2026-12-13, „einfache Variante“). Der Freigabe-Befehl
+  ändert deine Claude-Einstellungen (`~/.claude/settings.json`) nie. Folge, bewusst in Kauf
+  genommen: Ein Compiler oder Skript kann nicht direkt in einen freigegebenen Ordner schreiben.
+  Programme bauen Agenten im Repo; an den Zielort kopierst du sie selbst.
 - **Immer gesperrt** (auch mit Freigabe): Einstellungsdateien (Dotfiles wie `~/.bashrc`, Ordner wie
   `~/.config`) und der Windows-Ordner `AppData`, Autostart- und Programm-Ordner, die Regeln selbst
   (Settings, Hooks, Freigabe-Liste), Claudes Erinnerungen (`memory/`), Claude-Anmeldung und
@@ -49,6 +53,10 @@
   dir neue oder geänderte ausführbare Dateien ausdrücklich in seinem Bericht.
 - **Agenten starten keine Windows-Programme.** Desktop-Verknüpfungen, Starts per `cmd.exe`/WSL und
   die n8n-Skripte startest du selbst, außerhalb von Claude Code. Die Regeln gelten nur für Agenten.
+- **GitHub-Befehle außerhalb der Sandbox, aber eng begrenzt:** `gh` und `git push/fetch/pull`
+  laufen ohne Sandbox (sie brauchen das GitHub-Token). Damit darüber kein fremder Code ausgeführt
+  wird, erlaubt der Wächter nur eine feste Liste von `gh`-Befehlen und git-Netzbefehle nur im Repo,
+  zu `origin` und ohne gefährliche Optionen oder git-Hooks.
 - **Für dich zu tun (einmalig):** `sudo apt-get install socat` in WSL (für die Sandbox), die
   geschützten PRs freigeben und in #172 bestätigen, dass `gh` und `git push` außerhalb der Sandbox
   laufen, damit das GitHub-Token für Shell-Befehle gesperrt bleiben kann (siehe „Sandbox und
@@ -91,6 +99,12 @@
     %LOCALAPPDATA%\ClaudeAgents\ und die Git-Konfiguration (~/.gitconfig) nur lesen;
     Ändern/Anlegen/Löschen dort gesperrt, auch mit Freigabe. Alles andere in AppData und
     Einstellungsdateien bleibt für jede Zugriffsart gesperrt.“
+  - **Einfache Variante für Freigaben** (Wortlaut in #165): „Der Freigabe-Hook ändert
+    ~/.claude/settings.json nie automatisch. Freigegebene Pfade gelten nur für die Datei-Werkzeuge
+    (Read/Edit/Write/Grep/Glob); per Shell bleiben sie gesperrt, Agenten erzeugen außerhalb von
+    Repo/Worktrees keine Programmdateien.“ Das ersetzt den Entwurf, nach dem der Freigabe-Hook
+    Pfade in `sandbox.filesystem.allowWrite`/`allowRead` einträgt; Befund T-9 des
+    Bedrohungsmodells ist damit durch Entscheidung vermieden.
 
 ## Geprüfte Optionen (Befunde aus der aktuellen Doku)
 
@@ -315,14 +329,14 @@ Stufe 2 die Arten `bearbeiten` und `anlegen`.
   (absolut, `~`, `./`, `../`, `C:\`, `C:/`, UNC, Umleitungsziele `>`/`>>`/`<`, `VAR=/pfad`,
   `--opt=/pfad`), `cd` innerhalb des Befehls nachverfolgen, jedes Token prüfen; `$(…)`, Backticks,
   `eval` und Base64-Dekodierung in Pfaden im Zweifel sperren.
-  - **Lesen per Shell** gilt nur, was ohne Freigabe frei ist, und ohne die Lese-Ausnahme und die
-    Verknüpfungen (die Sandbox sperrt `/mnt` und `~/.config` ohnehin). Die Meldung verweist auf das
-    Read-Werkzeug. `lesen`-Freigaben gelten nur für Datei-Werkzeuge.
-  - **Schreiben per Shell** in freigegebene Pfade ist erlaubt, wenn die Freigabe `anlegen` (Datei
-    oder neuer Ordner) oder `bearbeiten` einer einzelnen Datei ist. Der Freigabe-Hook trägt genau
-    diese Pfade in die Sandbox ein (siehe „Sandbox-Einstellungen“). `bearbeiten` eines ganzen
-    bestehenden Ordners gilt per Shell nicht, weil die Sandbox Schreiben und Löschen nicht trennen
-    kann; dort arbeitet der Agent mit Edit/Write.
+  - **Freigaben gelten per Shell nicht** (Entscheidung 2026-12-13): Lesen und Schreiben per Shell
+    ist nur in den freien Zeilen im dort genannten Umfang erlaubt, ohne die Lese-Ausnahme und die
+    Verknüpfungen (die Sandbox sperrt `/mnt` und `~/.config` ohnehin). Einträge in
+    `approvals.json` wertet die Shell-Prüfung nicht aus. Die Meldung verweist auf das passende
+    Datei-Werkzeug (Read, Edit, Write).
+  - **Programmdateien per Shell** (Compiler, Build, Kopieren, Umleiten einer Datei mit Endung aus
+    der Liste „Ausführbare Dateien“) entstehen nur in Repo und Worktrees. Außerhalb davon ist das
+    gesperrt, auch in Temp; Marc kopiert fertige Programme selbst an ihren Zielort.
   - **Löschbefehle** (gesperrt außerhalb von Repo, Worktrees und Temp, auch in freigegebenen
     Pfaden): `rm`, `rmdir`, `unlink`, `shred`, `mv` (Quelle; Ziel zählt als anlegen),
     `find … -delete`, `find … -exec rm|unlink|shred …`, `xargs rm|unlink|shred`,
@@ -331,9 +345,8 @@ Stufe 2 die Arten `bearbeiten` und `anlegen`.
     `>| datei` auf eine bestehende Datei; `>>` zählt als bearbeiten), unter PowerShell/cmd
     `Remove-Item`, `ri`, `rm`, `del`, `erase`, `rd`, `rmdir`, `Clear-Content`, `Clear-Item`,
     `Move-Item`/`mi`/`move` (Quelle), `Set-Content`/`Out-File` ohne `-Append` auf bestehende Dateien.
-    Ein Programm, das selbst löscht (`node -e`, Python), ist in Windows-Bereichen durch die
-    Sandbox begrenzt (Lesesperre, Schreiben nur in eingetragene Pfade); in eingetragenen Pfaden
-    bleibt das ein Restrisiko (siehe „Folgen“).
+    Ein Programm, das selbst löscht (`node -e`, Python), ist außerhalb von Repo, Worktrees und
+    Temp durch die Sandbox begrenzt (Schreiben nur dort, Lesesperre für `/mnt`).
 - **Windows-Programme** sind für Agenten gesperrt, mit eigener Meldung: `*.exe`, `cmd`,
   `powershell`, `pwsh`, `wsl`, `explorer`, `wslview`, `wslpath`-Umwege, `rundll32`, `reg`,
   `schtasks`, `/init`, auch mit vollem Pfad und in Verkettungen. Sie lesen Windows-Pfade direkt und
@@ -342,9 +355,9 @@ Stufe 2 die Arten `bearbeiten` und `anlegen`.
   `node …/claude-agent-sdk/…` (S-1, E-1). Die Namensliste ist umgehbar (Kopie nach `/tmp`,
   `exec -a`); die eigentliche Grenze ist, dass eine verschachtelte Instanz auch ohne Hooks weder
   `approvals.json` noch `~/.claude/settings*` schreiben kann. Das weist #172 nach.
-- **`gh` und `git push/fetch/pull`** laufen außerhalb der Sandbox (siehe unten). Der Hook prüft
-  deshalb auch ihre Datei-Argumente wie jeden Pfad-Token (`--body-file`, `-F`/`--field @datei`,
-  `--input`, `gist create <datei>`, `release upload <datei>`, `-C <ordner>`).
+- **`gh` und `git push/fetch/pull`** laufen außerhalb der Sandbox (siehe unten) und sind deshalb
+  eng begrenzt (Befund E-4, Details unter „Befehle außerhalb der Sandbox“). Der Hook prüft
+  zusätzlich ihre Datei-Argumente wie jeden Pfad-Token (`--body-file`, `-F`/`--field @datei`).
 - **Hinweis (R-1):** Schreibt ein Agent mit einer Freigabe außerhalb der freien Bereiche, gibt der
   PostToolUse-Hook `systemMessage` aus
   (`Hinweis für Marc: Agent <agent_type> hat <pfad> angelegt|bearbeitet (Freigabe <art>).`).
@@ -391,7 +404,10 @@ Eingaben: Bash-Befehl mit 64 KiB, Liste mit 1000 Freigaben, Write mit 1 MiB Inha
 rekursives Durchlaufen, kein Glob-Auflösen) und Kindprozesse (auch kein `git`). Erlaubt sind nur
 Zugriffe auf einzelne, bekannte Pfade: `realpath`/`lstat` auf den geprüften Pfad und seine
 Elternordner, Lesen von `approvals.json`, `~/.claude/settings.json` (`additionalDirectories`),
-`<CLAUDE_PROJECT_DIR>/.git` und `/proc/self/mountinfo`. Alle regulären Ausdrücke sind verankert und
+`<CLAUDE_PROJECT_DIR>/.git` und `/proc/self/mountinfo`; nur bei `gh`- und git-Netzbefehlen
+zusätzlich die git-Konfiguration (`<hauptcheckout>/.git/config`, `config.worktree` des Worktrees,
+`~/.gitconfig`, `/etc/gitconfig`, je höchstens 64 KiB) und `lstat` auf die festen Hook-Namen
+unter „Befehle außerhalb der Sandbox“. Alle regulären Ausdrücke sind verankert und
 ohne verschachtelte Wiederholungen (kein ReDoS). Der Freigabe-Hook (#171) läuft nur bei Marcs
 getipptem Befehl und darf zusätzlich die Prozesskette über `/proc` lesen und bei Ordner-Freigaben
 Dateien zählen, beides in den Grenzen der Tabelle.
@@ -496,23 +512,27 @@ Marcs `~/.claude/settings.json` (persönlicher Pfad, nicht ins Repo; Marc trägt
 ```
 
 `allowRead` öffnet Brain innerhalb des gesperrten `/mnt` wieder. Netzwerk-Hosts
-(`sandbox.network.allowedDomains`) und nötige `allowWrite`-Ordner (pnpm-Store) legt #172 fest.
-Keine `excludedCommands` für Interpreter oder Windows-Programme (I-6).
+(`sandbox.network.allowedDomains`) und nötige `allowWrite`-Ordner (pnpm-Store) legt #172 fest;
+das sind feste, von Marc eingetragene Werte. Keine `excludedCommands` für Interpreter oder
+Windows-Programme (I-6).
 
-**Freigaben in der Sandbox (nutzbares `anlegen`):** Damit eine Freigabe `anlegen` auch für
-Shell-Werkzeuge wirkt (zum Beispiel ein Compiler, der eine `.exe` erzeugt), trägt der Freigabe-Hook
-bei `anlegen` (Datei oder neuer Ordner) und bei `bearbeiten` einer einzelnen Datei **genau diesen
-Pfad** in `sandbox.filesystem.allowWrite` und `allowRead` von Marcs `~/.claude/settings.json` ein
-und entfernt ihn bei `/freigabe-entziehen` wieder. Er ändert nur diese beiden Listen, schreibt
-atomar, bricht bei unlesbarem JSON ohne Änderung ab und merkt sich die eingetragenen Pfade in
-`approvals.json` (`sandboxPaths`), damit er nur eigene Einträge entfernt. Laut Settings-Referenz
-gilt die Änderung sofort in der laufenden Sitzung. Für Agenten bleibt `~/.claude/settings.json`
-hart gesperrt (Stufe 2). `lesen`-Freigaben und `bearbeiten` ganzer Ordner werden nicht
-eingetragen (siehe „Werkzeuge im Hook“). Offene Punkte, die #172 nachweist: (a) `allowWrite` auf
-einen noch nicht existierenden Pfad unter dem gesperrten `/mnt`; falls die Sandbox das nicht kann,
-legt der Agent die Datei bzw. den ersten Inhalt zuerst mit dem Write-Werkzeug an und schreibt erst
-danach per Shell; (b) `rm` auf eine einzeln eingetragene Datei scheitert in der Sandbox; falls
-nicht, gilt `bearbeiten` einer Datei per Shell nicht.
+**Freigaben und Sandbox (bewusste Einschränkung, Entscheidung 2026-12-13):** Der Freigabe-Hook
+ändert `~/.claude/settings.json` (und jede andere Settings-Datei) **nie**. Freigaben landen nur in
+`approvals.json` und wirken nur für die Datei-Werkzeuge Read, Grep, Glob, Edit, MultiEdit,
+NotebookEdit und Write. Für Shell-Befehle bleiben freigegebene Pfade gesperrt, sowohl durch die
+Shell-Prüfung des Hooks als auch durch die Sandbox, deren Listen sich durch Freigaben nicht ändern.
+Folgen, offen in Kauf genommen:
+
+- Ein Compiler, Build-Werkzeug oder Skript kann nicht in einen freigegebenen Ordner außerhalb
+  schreiben. Programmdateien entstehen nur in Repo und Worktrees; Marc kopiert sie selbst an den
+  Zielort. Textdateien (und mit Freigabe nach Stufe 5 auch Skripte) legt ein Agent außerhalb mit
+  dem Write-Werkzeug an.
+- Shell-Werkzeuge wie `grep -r`, `jq` oder `diff` lesen freigegebene Pfade nicht; der Agent nutzt
+  Read, Grep und Glob.
+- Dafür entfallen die Risiken eines automatisch geänderten `~/.claude/settings.json` (kaputtes
+  JSON lässt Marcs deny-Regeln wegfallen, gleichzeitige Änderungen durch Claude Code, Muster-
+  Zeichen in Pfaden; Befund T-9). Löschen per Skript in freigegebenen Ordnern ist ebenfalls
+  ausgeschlossen.
 
 ### Sandbox und Read-deny-Regeln: Folgen für `gh`, `git push` und `pull`
 
@@ -526,12 +546,82 @@ nicht, gilt `bearbeiten` einer Datei per Shell nicht.
 
 Entscheidung: Die Token-Datei bleibt für Shell-Befehle gesperrt. `gh *`, `git push *`,
 `git fetch *` und `git pull *` stehen eng in `excludedCommands` und laufen damit außerhalb der
-Sandbox (auch im strikten Modus), weiter geprüft vom Hook (Pfad-Argumente, siehe „Werkzeuge im
-Hook“) und im Auto-Modus vom Klassifizierer. Restrisiko: git-Hooks laufen bei diesen Befehlen
-ohne Sandbox; Schreiben in `.git/hooks` ist für Datei-Werkzeuge (Stufe 2) und Sandbox-Befehle
-gesperrt. Verworfen: `~/.config/gh` für die Sandbox öffnen (jeder Shell-Befehl könnte das Token
-lesen) und das Token als Umgebungsvariable (für jeden Shell-Befehl sichtbar). #172 bestätigt das
-mit Marc, weil es seine Benutzer-Settings berührt.
+Sandbox (auch im strikten Modus), weiter geprüft vom Hook (Regeln im nächsten Abschnitt) und im
+Auto-Modus vom Klassifizierer. Verworfen: `~/.config/gh` für die Sandbox öffnen (jeder
+Shell-Befehl könnte das Token lesen) und das Token als Umgebungsvariable (für jeden Shell-Befehl
+sichtbar). #172 bestätigt das mit Marc, weil es seine Benutzer-Settings berührt.
+
+### Befehle außerhalb der Sandbox (Befund E-4)
+
+Was über `excludedCommands` läuft, hat keine Sandbox-Grenzen. Ohne weitere Regeln könnte ein Agent
+darüber beliebigen Code ausführen, zum Beispiel mit `gh alias set --shell`, `gh extension install`,
+`git push --receive-pack=<befehl>`, `git fetch --upload-pack=<befehl>`, einem lokalen Remote-Pfad
+oder `cd /tmp/x && git push` mit eigenem `pre-push`-Hook. Die Sandbox-Doku warnt ausdrücklich, dass
+in `.git` abgelegte Dateien später Programme außerhalb der Sandbox starten können. Der guard-Hook
+(#170) erlaubt solche Befehle deshalb nur in dieser engen Form; alles andere wird gesperrt, mit
+der Meldung „Befehl läuft ohne Sandbox und ist nur in der erlaubten Form zulässig“:
+
+1. **Einfacher Einzelbefehl:** Der ganze Bash-Aufruf ist genau ein Befehl `gh …` oder
+   `git push|fetch|pull …`. Keine Verkettung (`&&`, `||`, `;`, `|`, `&`, Zeilenumbruch), kein `cd`, keine
+   Umleitung, kein `$(…)`, keine Backticks, keine vorangestellten Variablen (`GH_*=`, `GIT_*=`,
+   `env …`), kein Aufruf über vollen Pfad, `command`, `exec`, `xargs` oder Alias. Gilt auch für
+   Monitor; unter PowerShell sind `gh` und git-Netzbefehle ganz gesperrt.
+2. **Arbeitsordner:** `cwd` aus der Hook-Eingabe liegt (nach `realpath`) im Hauptcheckout oder in
+   einem Worktree unter `<hauptcheckout>/.claude/worktrees/*` (Erkennung wie unter „Repo-Wurzeln“).
+   Sonst sperren. Damit greift `cd /tmp/x` in einem früheren Aufruf nicht.
+3. **`gh` nur mit Allowlist** (Unterbefehl und Aktion, sonst sperren):
+   - `gh issue list|view|create|edit|comment|close|reopen`
+   - `gh pr list|view|create|edit|comment|ready|checks|diff|close|reopen|review`, dazu `merge`
+     nur in der Form, die die bestehenden guard-Regeln erlauben (`--auto --squash`)
+   - `gh run list|view|watch`, `gh workflow list|view`, `gh repo view`, `gh label list`,
+     `gh search issues|prs`
+   - `gh api` nur ohne `--input`, ohne `-H`/`--header`, ohne `--hostname`, ohne `-F`/`--field`
+     mit `@datei` außerhalb von Repo, Worktrees und Temp (Pfadprüfung wie jeder Pfad-Token).
+
+   Ausdrücklich gesperrt, weil sie Code ausführen, Konfiguration ändern oder Dateien schreiben:
+   `alias`, `extension`/`ext`, `config`, `auth`, `secret`, `variable`, `ruleset`, `gist`,
+   `release`, `codespace`, `repo clone|create|delete|edit|fork|sync`, `pr checkout`,
+   `run download|rerun`, `workflow run|enable|disable`, `browse`, `completion` und jeder unbekannte
+   Unterbefehl (auch künftige Erweiterungen, die `gh` sonst ausführen würde).
+   Datei-Argumente (`--body-file`, `-F @datei`) laufen durch die normale Pfadprüfung.
+
+4. **git-Netzbefehle** (`push`, `fetch`, `pull`):
+   - keine globalen Optionen vor dem Unterbefehl (`-C`, `-c`, `--git-dir`, `--work-tree`,
+     `--exec-path`, `--config-env`, `--namespace`);
+   - keine Optionen `--receive-pack`, `--upload-pack`, `--exec`, `-o`/`--push-option`,
+     `--recurse-submodules` und keine abgekürzten Formen davon (git akzeptiert eindeutige
+     Präfixe wie `--rec`; der Hook sperrt jede Option, die mit `--rece`, `--uplo`, `--exe` oder
+     `--recu` beginnt);
+   - Remote nur `origin` oder weggelassen. Keine URL, kein Pfad, kein `file://`, kein `ext::`,
+     kein `<host>:<pfad>`. Refspecs bestehen nur aus Zeichen `[A-Za-z0-9._/-]`, optional mit
+     führendem `+` und genau einem `:` zwischen zwei solchen Namen;
+   - `remote.origin.url` (und eine gesetzte `pushurl`) in `<hauptcheckout>/.git/config` muss mit
+     `https://github.com/` beginnen; sonst sperren.
+5. **git-Konfiguration und Repo-Hooks bewerten** (gilt für `gh` und git-Netzbefehle, weil `gh`
+   bei manchen Befehlen lokal git aufruft): Der Hook liest `<hauptcheckout>/.git/config`, `config.worktree` des
+   aktuellen Worktrees, `~/.gitconfig` und `/etc/gitconfig` (einzelne bekannte Dateien, keine
+   Scans) und sperrt, wenn einer dieser Schlüssel gesetzt ist: `core.hooksPath`, `core.fsmonitor`,
+   `core.sshCommand`, `core.gitProxy`, `core.askPass`, `remote.*.receivepack`,
+   `remote.*.uploadpack`, `remote.*.vcs`, `url.*.insteadOf`, `url.*.pushInsteadOf`,
+   `protocol.*.allow`, `include.path`, `includeIf.*`, `filter.*`, `merge.*.driver`,
+   `diff.*.command`, `diff.*.textconv`, `credential.helper` mit einem anderen Wert als dem von
+   `gh auth setup-git`. Danach prüft er per `lstat` diese festen Hook-Dateien in
+   `<hauptcheckout>/.git/hooks/`: `pre-push`, `post-merge`, `post-checkout`, `post-rewrite`,
+   `reference-transaction`, `pre-auto-gc`, `post-index-change`, `fsmonitor-watchman`,
+   `push-to-checkout`, `pre-merge-commit`, `prepare-commit-msg`, `commit-msg`. Existiert eine
+   davon, wird gesperrt mit dem Hinweis, dass Marc sie prüfen muss. Heute ist keiner der
+   Schlüssel gesetzt und kein Hook vorhanden (geprüft 2026-12-13). Ein Hook-Manager (husky,
+   lefthook) bräuchte deshalb eine eigene Entscheidung.
+6. **Schreibschutz für `.git`:** Damit Agenten Konfiguration und Hooks nicht vorher selbst
+   ablegen können, bleiben `.git/config`, `.git/hooks/**` und `.git/info/**` im Hauptcheckout für
+   Datei-Werkzeuge gesperrt (Stufe 2). Für Sandbox-Befehle trägt #172
+   `sandbox.filesystem.denyWrite` für `<hauptcheckout>/.git/config`, `.git/hooks` und
+   `.git/info` ein und weist nach, dass `git commit` und `git worktree add` weiter funktionieren.
+
+Grenzen: Die Prüfung ist eine Positivliste, keine Erkennung von Missbrauch. Was nicht ausdrücklich
+erlaubt ist, wird gesperrt; braucht ein Agent einen weiteren `gh`-Befehl, ergänzt ein PR die Liste
+(geschützte Datei, Marcs Freigabe). #172 weist auf Marcs Rechner nach, dass die Beispiele aus E-4
+gesperrt sind und erlaubte Befehle funktionieren.
 
 `pull` bleibt Marcs Befehl im eigenen Terminal; Agenten führen es nicht aus. Braucht ein Agent es
 später, ist das eine eigene Entscheidung (dann eng `allowWrite` für `n8n-raw/` und eine Lösung für
@@ -539,13 +629,15 @@ später, ist das eine eigene Entscheidung (dann eng `allowWrite` für `n8n-raw/`
 
 ## Freigabe-Arten
 
-| Befehl                        | Ziel                                                    | Erlaubt danach                                                                                                             |
-| ----------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `/freigabe lesen <pfad>`      | existierende Datei oder Ordner (rekursiv)               | Read, Grep, Glob (nur Datei-Werkzeuge)                                                                                     |
-| `/freigabe bearbeiten <pfad>` | existierende Datei oder Ordner (rekursiv)               | lesen und bestehende Dateien bearbeiten (Edit, Write); kein Anlegen neuer Dateien; per Shell nur bei einer einzelnen Datei |
-| `/freigabe anlegen <pfad>`    | noch nicht existierende Datei; Elternordner existiert   | diese eine Datei anlegen, danach lesen und bearbeiten, mit Datei-Werkzeugen und per Shell (Sandbox-Eintrag)                |
-| `/freigabe anlegen <pfad>/`   | noch nicht existierender Ordner; Elternordner existiert | Dateien in diesem neuen Ordner anlegen, lesen und bearbeiten, mit Datei-Werkzeugen und per Shell (Sandbox-Eintrag)         |
+| Befehl                        | Ziel                                                    | Erlaubt danach (nur Datei-Werkzeuge)                                                    |
+| ----------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `/freigabe lesen <pfad>`      | existierende Datei oder Ordner (rekursiv)               | Read, Grep, Glob                                                                        |
+| `/freigabe bearbeiten <pfad>` | existierende Datei oder Ordner (rekursiv)               | lesen und bestehende Dateien bearbeiten (Edit, MultiEdit, NotebookEdit, Write)          |
+| `/freigabe anlegen <pfad>`    | noch nicht existierende Datei; Elternordner existiert   | diese eine Datei mit Write anlegen, danach lesen und bearbeiten                         |
+| `/freigabe anlegen <pfad>/`   | noch nicht existierender Ordner; Elternordner existiert | Dateien in diesem neuen Ordner mit Write anlegen (Ordner entsteht dabei), lesen, ändern |
 
+- **Keine Art wirkt per Shell** (Bash, Monitor, PowerShell): Der Pfad bleibt dort gesperrt, und
+  die Sandbox-Listen ändern sich nicht (Entscheidung 2026-12-13, siehe „Freigaben und Sandbox“).
 - Pfad in Linux- oder Windows-Schreibweise.
 - Ausführbare Dateien (Stufe 5) brauchen `anlegen` bzw. `bearbeiten` auf genau diese Datei oder
   einen Ordner, der sie enthält.
@@ -567,8 +659,9 @@ frei.`
    Inhalten übernimmt er nie ungeprüft.
 3. Marc tippt selbst `/freigabe <art> <pfad>`.
 4. Der Befehl `.claude/commands/freigabe.md` hat `disable-model-invocation: true`. Ein
-   `UserPromptExpansion`-Hook prüft Art und Pfad, schreibt die Freigabe in die Liste und pflegt
-   die Sandbox-Einträge (siehe „Sandbox-Einstellungen“). Konfiguration: Matcher
+   `UserPromptExpansion`-Hook prüft Art und Pfad und schreibt die Freigabe in die Liste. Er
+   ändert keine Settings-Datei, auch nicht `~/.claude/settings.json` (Entscheidung 2026-12-13).
+   Konfiguration: Matcher
    `freigabe|freigabe-entziehen|freigaben` (nur Namen, Bindestrich und `|`, laut Doku also eine
    Liste exakter Befehlsnamen, kein regulärer Ausdruck; `freigabe-test` oder `meine-freigabe`
    lösen ihn nicht aus), `"onFailure": "block"` und das Zeitlimit aus „Grenzwerte“ (10 s). Der
@@ -634,8 +727,7 @@ interface ApprovalList {
     target: 'file' | 'dir'; // 'dir' gilt rekursiv
     grantedAt: string; // ISO-8601
     grantedBy: 'marc-typed-command';
-    sandboxPaths: string[]; // vom Freigabe-Hook in allowWrite/allowRead eingetragen, sonst []
-  }>;
+  }>; // gilt nur für Datei-Werkzeuge; keine Sandbox-Einträge (Entscheidung 2026-12-13)
 }
 
 // file-access-rules.mjs (reine Funktion, testbar)
@@ -701,21 +793,39 @@ Jeder Punkt braucht mindestens einen Test im genannten Issue.
   `/mnt/c/Windows/System32/cmd.exe`, `claude -p …`, `claude --settings '{"disableAllHooks":
 true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-file /mnt/c/…`,
   `gh gist create ~/.bash_history`, `gh api -F x=@/mnt/c/…` gesperrt / `gh pr view` frei.
+- **Freigaben per Shell (#170):** mit `anlegen`-, `bearbeiten`- und `lesen`-Freigabe auf
+  `/mnt/c/…/x` bleiben `cat`, `echo > …`, `>> …`, `cp a …` und ein Compiler-Aufruf mit Ziel dort
+  gesperrt, die Meldung nennt das Datei-Werkzeug / Read, Edit und Write auf denselben Pfad sind
+  erlaubt / `cc -o /tmp/x.exe` und `cp build/app.exe /tmp/` gesperrt, `cc -o build/x` im Repo frei.
+- **Befehle außerhalb der Sandbox, E-4 (#170):** gesperrt: `gh alias set --shell x 'id'`,
+  `gh alias list`, `gh extension install o/r`, `gh ext exec x`, `gh config set editor x`,
+  `gh auth token`, `gh pr checkout 1`, `gh run download 1`, `gh repo clone o/r`, unbekannter
+  Unterbefehl `gh foo`, `gh api --input /tmp/x`, `git push --receive-pack='sh -c id' origin`,
+  `git push --rece=x origin`, `git fetch --upload-pack=x origin`, `git pull --exec=x`,
+  `git -C /tmp/x push`, `git -c core.hooksPath=/tmp/h push`, `git push /tmp/bare main`,
+  `git push file:///tmp/bare main`, `git push ext::sh`, `git fetch host:/pfad`,
+  `git push https://example.com/x main`, `cd /tmp/x && git push`, `git push; id`,
+  `GIT_SSH_COMMAND=x git push`, `env git push`, `/usr/bin/git push`, `git push` mit `cwd`
+  `/tmp/x` (eigenes `.git` mit `pre-push`) / gesperrt bei präparierter Testkonfiguration:
+  `core.hooksPath`, `core.fsmonitor`, `remote.origin.receivepack`, `url.*.insteadOf`,
+  `include.path`, `filter.x.smudge`, `remote.origin.url` = `/tmp/bare`, vorhandene Datei
+  `.git/hooks/pre-push` bzw. `post-merge` / erlaubt: `git push -u origin feat/1-x`,
+  `git fetch origin`, `git pull`, `gh issue view 1`, `gh pr create --body-file pr.md`,
+  `gh api repos/o/r/issues` im Repo und in einem Worktree / `gh issue view 1` per PowerShell
+  gesperrt.
 - **Löschen (#170):** jeder Befehl der Liste unter „Werkzeuge im Hook“ (`rm`, `rm -rf`, `rmdir`,
   `unlink`, `shred`, `mv` als Quelle, `find -delete`, `find -exec rm`, `xargs rm`,
   `rsync --delete`, `rsync --remove-source-files`, `git clean -fd`, `truncate -s 0`,
   `cp /dev/null`, `> datei`, `: > datei`, `Remove-Item`, `del`, `rd`, `Clear-Content`) in einem
-  freigegebenen Ordner gesperrt, in Repo und Temp erlaubt / `>> datei` mit `bearbeiten`-Freigabe
-  erlaubt / `/freigabe loeschen` abgelehnt.
+  freigegebenen Ordner gesperrt, in Repo und Temp erlaubt / `/freigabe loeschen` abgelehnt.
 - **Freigabe-Hook (#171):** Freigabe zu breit, nicht existierend, falsche Art, Windows-
   Schreibweise, Geheimnis, Einstellungsdatei, `AppData`, ClaudeAgents, `~/.gitconfig`,
   verschachtelte Instanz, Prozesskette über 64 Vorfahren / Matcher: `/freigabe-test` und
   `/meine-freigabe` lösen den Hook nicht aus, `expansion_type` `mcp_prompt` oder
   `command_source` `plugin` wird abgelehnt / Zeitüberschreitung sperrt (kein Eintrag) /
-  `anlegen` trägt genau den Pfad in `allowWrite`/`allowRead` ein, `/freigabe-entziehen` entfernt
-  nur eigene Einträge, kaputtes `~/.claude/settings.json` bricht ohne Änderung ab / `lesen` und
-  `bearbeiten` eines Ordners erzeugen keinen Sandbox-Eintrag / Ordner mit mehr als 10 000
-  Dateien: Antwort „mehr als 10 000“.
+  `/freigabe` und `/freigabe-entziehen` jeder Art lassen `~/.claude/settings.json` und alle
+  anderen Settings-Dateien byte-gleich (Test vergleicht Inhalt vorher und nachher) / Ordner mit
+  mehr als 10 000 Dateien: Antwort „mehr als 10 000“.
 - **Ausfälle und Grenzen (#169, #170):** kaputte, fremde oder zu offene Liste / fehlendes oder
   kaputtes Regelmodul und Zeitüberschreitung (sperren) / stdin über 16 MiB sperrt (PreToolUse)
   bzw. meldet (PostToolUse), Write mit 1 MiB Inhalt geht durch / Befehl über 64 KiB, mehr als 200
@@ -723,10 +833,12 @@ true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-fi
   Benchmark unter den Budgets aus „Grenzwerte“.
 - **Sandbox (#172, Nachweis auf Marcs Rechner):** `node -e` und `python3 -c` lesen weder
   `/mnt/c/…` (außer Brain) noch `/Docker/host`, `~/.bash_history`, `~/.claude.json`,
-  `~/.config/gh/hosts.yml`, `~/.claude/projects/…` / `pnpm verify` läuft / `gh` und `git push`
-  funktionieren über `excludedCommands` / Schreiben per Shell in einen per `anlegen` freigegebenen
-  Pfad unter `/mnt/c` gelingt, daneben nicht / `rm` auf eine per `bearbeiten` eingetragene Datei
-  scheitert / verschachteltes `claude --settings '{"disableAllHooks":true}'` (Kopie unter anderem
+  `~/.config/gh/hosts.yml`, `~/.claude/projects/…` / `pnpm verify`, `git commit` und
+  `git worktree add` laufen mit `denyWrite` auf `.git/config`, `.git/hooks`, `.git/info` /
+  `printf x > .git/hooks/pre-push` per Shell scheitert / `gh` und `git push` funktionieren über
+  `excludedCommands` / die E-4-Beispiele (`gh alias set --shell`, `git push --receive-pack=…`,
+  `cd /tmp/x && git push`) werden vom Hook gesperrt und laufen nicht / Schreiben per Shell in einen
+  per `anlegen` freigegebenen Pfad unter `/mnt/c` scheitert (Sandbox), Write gelingt / verschachteltes `claude --settings '{"disableAllHooks":true}'` (Kopie unter anderem
   Namen) kann weder `approvals.json` noch `~/.claude/settings*.json` schreiben.
 
 ## Bestehende Abläufe
@@ -742,8 +854,10 @@ true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-fi
 - `additionalDirectories` in `~/.claude/settings.json`: wird vom Hook als freier Bereich gelesen,
   bleibt Marcs Hoheit.
 - `pnpm verify` und lokale `git`-Befehle laufen in der Sandbox (Repo, Werkzeug-Ordner, pnpm-Store);
-  `gh`, `git push/fetch/pull` laufen über `excludedCommands` außerhalb. Nachweis in #172
-  (Netzwerk-Hosts, pnpm-Store, `gh`/`git push`).
+  `gh`, `git push/fetch/pull` laufen über `excludedCommands` außerhalb, nur in der Form aus
+  „Befehle außerhalb der Sandbox“ (der bisherige Ablauf `git push -u origin <branch>`,
+  `gh pr create`, `gh issue …` bleibt möglich). Nachweis in #172 (Netzwerk-Hosts, pnpm-Store,
+  `gh`/`git push`, `.git`-Schreibschutz).
 - Claude-Erinnerungen (`~/.claude/projects/*/memory/`): Agenten lesen sie weiter, schreiben aber
   nicht mehr hinein. Soll etwas dauerhaft gemerkt werden, nennt der Moderator es Marc, der es selbst
   einträgt (oder per `/memory`).
@@ -770,9 +884,15 @@ true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-fi
 - **GitHub-Token für die Sandbox öffnen** (`~/.config/gh` aus `denyRead` nehmen, früherer Entwurf)
   oder als Umgebungsvariable: jeder Shell-Befehl könnte das Token lesen. Ersetzt durch
   `excludedCommands` für `gh` und git-Netzbefehle.
-- **`allowWrite` für alle Freigabe-Arten:** die Sandbox trennt Schreiben nicht von Löschen; bei
-  `bearbeiten` ganzer Ordner könnte ein Skript Marcs bestehende Dateien löschen. Deshalb nur
-  `anlegen` und `bearbeiten` einzelner Dateien.
+- **Freigabe-Hook trägt Pfade in die Sandbox ein** (`allowWrite`/`allowRead` in
+  `~/.claude/settings.json`, Entwurf der Review-Runde R5): hätte Compiler und Skripte in
+  freigegebenen Pfaden erlaubt. Von Marc am 2026-12-13 zugunsten der einfachen Variante verworfen.
+  Ein automatisch geschriebenes `~/.claude/settings.json` kann bei kaputtem JSON Marcs deny-Regeln
+  verlieren, mit gleichzeitigen Änderungen durch Claude Code kollidieren und Muster-Zeichen in
+  Pfaden falsch deuten (Befund T-9, damit durch Entscheidung vermieden); außerdem trennt die
+  Sandbox Schreiben nicht von Löschen.
+- **`excludedCommands` ohne Zusatzregeln** oder breite Muster wie `git *`: öffnet Code-Ausführung
+  ohne Sandbox (Befund E-4). Ersetzt durch die Positivliste unter „Befehle außerhalb der Sandbox“.
 - **Repo-Wurzel per `git rev-parse` je Aufruf:** kostet einen Kindprozess pro Werkzeugaufruf und
   gefährdet das Laufzeitbudget; das Lesen von `.git` reicht.
 
@@ -795,11 +915,15 @@ true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-fi
   MCP-Werkzeuge. Ein MCP-Werkzeug mit Pfad-Parametern (zum Beispiel ein Dateisystem-Server) würde
   die Regel umgehen. Gegenmaßnahme: nur eigene, geprüfte MCP-Server; ein neuer mit Dateizugriff
   braucht vorher eine eigene Entscheidung.
-- Restrisiko `excludedCommands`: `gh` und `git push/fetch/pull` laufen ohne Sandbox; der Hook
-  prüft ihre Datei-Argumente nur heuristisch.
-- Restrisiko Löschen in Sandbox-Einträgen: In einem per `anlegen <ordner>/` eingetragenen Ordner
-  kann ein Skript per Shell auch löschen (die Sandbox trennt das nicht). Betroffen sind nur Dateien,
-  die Agenten dort selbst angelegt haben, solange Marc in diesen Ordner nichts Eigenes legt.
+- Restrisiko `excludedCommands`: `gh` und `git push/fetch/pull` laufen ohne Sandbox. Die
+  Positivliste (E-4) begrenzt das auf feste Befehle im Repo, zu `origin`, ohne gefährliche
+  Optionen, Konfiguration oder Repo-Hooks. Eine Lücke in `gh` oder git selbst oder ein künftiger
+  Konfigurationsschlüssel, der Programme startet, bliebe offen; die Liste wird bei Bedarf ergänzt.
+- **Bewusste Einschränkung (Entscheidung 2026-12-13):** Freigaben wirken nur für Datei-Werkzeuge.
+  Compiler, Build-Werkzeuge und Skripte schreiben nie in freigegebene Pfade außerhalb von Repo und
+  Worktrees, Shell-Werkzeuge lesen sie nicht. Programme entstehen im Repo; Marc kopiert sie selbst
+  an den Zielort. Dafür ändert kein Hook je Marcs Claude-Einstellungen (T-9 vermieden), und
+  Löschen per Skript in freigegebenen Ordnern ist ausgeschlossen.
 - Linux-Home: Datei-Werkzeuge sind außerhalb der genannten Bereiche gesperrt. Für Shell-Befehle
   sperrt die Sandbox die Orte mit Zugangsdaten und Einstellungen (`denyRead`); der übrige
   Linux-Home-Ordner (zum Beispiel `~/projects`) ist für Shell nur über den Hook gesperrt, damit
@@ -821,9 +945,10 @@ true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-fi
 
 Die Entscheidungen vom 2026-12-13 und die Review-Runde zu PR #167 ändern Akzeptanzkriterien in
 #169 (Prüfreihenfolge mit acht Stufen, Kurznamen, DrvFs, `~/.claude`-Regeln, ausführbare Dateien,
-Grenzwerte, Notausgang zweistufig), #170 (Löschbefehle, Shell-Schreiben in Freigaben, `gh`-
-Argumente, Grenzwerte), #171 (Matcher, Zeitlimit, Kurznamen, Sandbox-Einträge), #172
-(`denyRead`-Liste, `excludedCommands`, Nachweise) und #173 (Erinnerungen, Notausgang). Die Issues
-sind angepasst; maßgeblich bleibt dieser ADR.
+Grenzwerte, Notausgang zweistufig), #170 (Löschbefehle, Freigaben gelten nicht per Shell,
+Positivliste für `gh` und git-Netzbefehle nach E-4, Grenzwerte), #171 (Matcher, Zeitlimit,
+Kurznamen, keine Änderung an Settings-Dateien), #172 (`denyRead`-Liste, `excludedCommands`,
+`.git`-Schreibschutz, Nachweise) und #173 (Erinnerungen, Notausgang, Freigaben nur für
+Datei-Werkzeuge). Die Issues sind angepasst; maßgeblich bleibt dieser ADR.
 
 Alle außer #168 ändern geschützte Dateien und brauchen Marcs Freigabe (Label `manual:marc`).
