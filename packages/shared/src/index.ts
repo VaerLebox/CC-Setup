@@ -26,4 +26,5 @@ export {
   deriveLobbyActivity,
   deriveLobbyState,
   parseLobbyMemberRecord,
+  parseLobbyUsage,
 } from './lobby.js';

@@ -15,6 +15,8 @@ import {
   LOBBY_STALE_ACTIVE_MS,
   LOBBY_STALE_WAITING_MS,
   LOBBY_TOOLS,
+  LOBBY_USAGE_MAX_AHEAD_MS,
+  LOBBY_USAGE_VERSION,
   LOBBY_WAITING_ON,
   type LobbyActivity,
   type LobbyMember,
@@ -22,6 +24,7 @@ import {
   type LobbySnapshot,
   type LobbyState,
   type LobbyTool,
+  type LobbyUsageRecord,
 } from './lobby-types.js';
 
 const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -293,11 +296,46 @@ function compareAge(a: Entry, b: Entry): number {
   return a.time - b.time || a.key.localeCompare(b.key);
 }
 
+function isCurrentUsage(usage: LobbyUsageRecord, now: Date): boolean {
+  const resetMs = usage.resetsAt * 1000;
+  return resetMs > now.getTime() && resetMs <= now.getTime() + LOBBY_USAGE_MAX_AHEAD_MS;
+}
+
+/** Prüft usage-5h.json streng (genau drei Felder) und verwirft veraltete oder unplausible Werte. */
+export function parseLobbyUsage(text: string, now: Date): LobbyUsageRecord | null {
+  if (typeof text !== 'string' || new TextEncoder().encode(text).length > LOBBY_MAX_RECORD_BYTES) {
+    return null;
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isFields(raw) || Object.keys(raw).length !== 3 || raw['v'] !== LOBBY_USAGE_VERSION) {
+    return null;
+  }
+  const { fiveHourPercent, resetsAt } = raw;
+  if (
+    typeof fiveHourPercent !== 'number' ||
+    !Number.isInteger(fiveHourPercent) ||
+    fiveHourPercent < 0 ||
+    fiveHourPercent > 100 ||
+    typeof resetsAt !== 'number' ||
+    !Number.isSafeInteger(resetsAt)
+  ) {
+    return null;
+  }
+  const record: LobbyUsageRecord = { v: LOBBY_USAGE_VERSION, fiveHourPercent, resetsAt };
+  return isCurrentUsage(record, now) ? record : null;
+}
+
 /** Reine Funktion: gültige Zustandsdateien + Agentenliste + Uhrzeit → Snapshot. */
 export function buildLobbySnapshot(
   records: readonly LobbyMemberRecord[],
   agents: readonly AgentInfo[],
   now: Date,
+  usage?: LobbyUsageRecord | null,
 ): LobbySnapshot {
   const entries = liveEntries(records, now);
   const needy = needyEntries(records, now);
@@ -351,11 +389,18 @@ export function buildLobbySnapshot(
     .slice(0, LOBBY_MAX_RECORDS)
     .map((a) => (a.color === undefined ? { name: a.name } : { name: a.name, color: a.color }));
 
-  return {
+  const snapshot: LobbySnapshot = {
     version: LOBBY_SNAPSHOT_VERSION,
     generatedAt: now.toISOString(),
     active: members.map(({ member }) => member),
     idle,
     errors,
   };
+  if (usage != null && isCurrentUsage(usage, now)) {
+    snapshot.usage = {
+      fiveHourPercent: usage.fiveHourPercent,
+      resetsAt: new Date(usage.resetsAt * 1000).toISOString(),
+    };
+  }
+  return snapshot;
 }

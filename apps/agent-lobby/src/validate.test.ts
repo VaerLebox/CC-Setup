@@ -111,3 +111,38 @@ describe('needsUser', () => {
     expect(parse(snapshot({ active: [m] }))?.active[0]).toEqual(m);
   });
 });
+
+describe('parseLobbyResponse usage (ADR 0010)', () => {
+  const usage = { fiveHourPercent: 23, resetsAt: '2026-12-12T12:30:00.000Z' };
+
+  it('keeps a valid usage and omits it when absent', () => {
+    expect(parse(snapshot({ usage }))?.usage).toEqual(usage);
+    expect(parse(snapshot())).not.toHaveProperty('usage');
+  });
+
+  it('drops only an invalid usage field, the snapshot stays valid', () => {
+    const bad: unknown[] = [
+      { ...usage, fiveHourPercent: 101 },
+      { ...usage, fiveHourPercent: -1 },
+      { ...usage, fiveHourPercent: 23.5 },
+      { ...usage, fiveHourPercent: '23' },
+      { ...usage, resetsAt: 'tomorrow' },
+      { ...usage, resetsAt: 1765630800 },
+      { fiveHourPercent: 23 },
+      '<script>',
+      null,
+      [],
+    ];
+    for (const value of bad) {
+      const view = parse({ ...snapshot(), usage: value });
+      expect(view, JSON.stringify(value)).toEqual({
+        active: [member()],
+        idle: ['backend', 'security'],
+      });
+    }
+  });
+
+  it('ignores additional fields inside usage', () => {
+    expect(parse(snapshot({ usage: { ...usage, html: '<b>' } as never }))?.usage).toEqual(usage);
+  });
+});
