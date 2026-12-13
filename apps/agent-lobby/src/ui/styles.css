@@ -139,8 +139,16 @@ ul {
   max-height: 6rem;
   overflow-y: auto;
 }
-.idle li + li {
-  margin-left: -0.75rem;
+.idle .idle-avatar {
+  box-sizing: border-box;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-right: -0.625rem;
+  padding: 1px;
+  overflow: hidden;
+  border: 3px solid #1e1e24;
+  border-radius: 50%;
+  background: #1e1e24;
 }
 .notice {
   margin: 0.5rem;
