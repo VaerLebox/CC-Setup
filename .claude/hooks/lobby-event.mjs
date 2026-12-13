@@ -19,17 +19,22 @@ const GONE_MARKER_MS = 10 * 60_000;
 const MAX_BACKGROUND_TASKS = 50;
 const MAX_COMMAND_CHARS = 300;
 const MAX_PROMPT_PREFIX_CHARS = 100;
+const QUESTION_TAIL_CHARS = 500;
 // Feste Liste automatischer Eingaben, die kein Mensch getippt hat (ADR 0009, Abschnitt 2). Die
 // Präfixe stammen aus Beobachtung (Transkript der Moderator-Sitzung, Test-Sitzung mit Hook), nicht
 // aus offizieller Doku: Task-Benachrichtigungen beginnen mit <task-notification>. Agenten-
 // Rückmeldungen stehen in der Warteschlange als <agent-message from=...>; "Another Claude session
 // sent a message:" ist die Darstellung davon im Transkript. <system-reminder> sind eingeschobene
-// Systemhinweise. Ohne Treffer gilt die Eingabe als Marc (Rückfall: Alarm endet früher, nie länger).
+// Systemhinweise. Seit #236: Hand-back-Rumpf und Fortsetzung nach dem Nutzungslimit (Transkript:
+// origin.kind auto-continuation; die Hook-Eingabe hat kein origin-Feld, belegt per Mitschnitt).
+// Ohne Treffer gilt die Eingabe als Marc (Rückfall: Alarm endet früher, nie länger).
 export const AUTOMATIC_PROMPT_PREFIXES = [
   '<task-notification>',
   'Another Claude session sent a message:',
   '<agent-message',
   '<system-reminder>',
+  '[Subagent hand-back]',
+  'Your claude.ai usage limit has reset.',
 ];
 
 const WRITE_EVENTS = [
@@ -140,6 +145,47 @@ export function isAutomaticPrompt(prompt) {
   const start = prompt.slice(0, MAX_PROMPT_PREFIX_CHARS * 2).trimStart();
   const head = start.slice(0, MAX_PROMPT_PREFIX_CHARS);
   return AUTOMATIC_PROMPT_PREFIXES.some((prefix) => head.startsWith(prefix));
+}
+
+const TRAILING_MARKUP = new Set([
+  ' ',
+  '\t',
+  '\r',
+  '\n',
+  '*',
+  '_',
+  ')',
+  '"',
+  "'",
+  '`',
+  '\u201D',
+  '\u201C',
+  '\u00BB',
+]);
+
+function trimTrailingMarkup(text) {
+  let end = text.length;
+  while (end > 0 && TRAILING_MARKUP.has(text[end - 1])) end -= 1;
+  return text.slice(0, end);
+}
+
+/**
+ * Endet die letzte Antwort mit einer Frage an Marc? Nur die letzten 500 Zeichen, nur der letzte
+ * Absatz (nach der letzten Leerzeile) und dessen Ende; nichts davon wird gespeichert. Markdown,
+ * Anführungszeichen und Klammern am Ende zählen nicht; eine Klammergruppe ohne "?" nach dem "?"
+ * (z. B. "(ja/nein)") ist erlaubt.
+ */
+export function endsWithQuestion(message) {
+  if (typeof message !== 'string') return false;
+  const tail = message.slice(-QUESTION_TAIL_CHARS).trimEnd();
+  const blank = tail.lastIndexOf('\n\n');
+  const paragraph = blank < 0 ? tail : tail.slice(blank + 2);
+  const core = trimTrailingMarkup(paragraph);
+  if (core.endsWith('?')) return true;
+  const open = paragraph.lastIndexOf('(');
+  if (open < 0 || !paragraph.trimEnd().endsWith(')')) return false;
+  if (paragraph.slice(open).includes('?')) return false;
+  return trimTrailingMarkup(paragraph.slice(0, open)).endsWith('?');
 }
 
 /** Baut den Datensatz aus einem neuen Objekt; unbekannte Eingabefelder gehen nie hinein. */
@@ -317,7 +363,11 @@ export function processEvent(input, env, now = new Date()) {
   const name = isMain ? `session-${input.session_id}.json` : `agent-${input.agent_id}.json`;
   replaceFile(dir, name, content);
   if (event === 'Stop' && isMain) {
-    if (classifyBackgroundTasks(input.background_tasks) === null) writeNeedsUser(dir, input, now);
+    // Ohne Hintergrund-Aufgaben immer Alarm; mit ihnen nur, wenn die Antwort mit einer Frage endet.
+    const alarm =
+      classifyBackgroundTasks(input.background_tasks) === null ||
+      endsWithQuestion(input.last_assistant_message);
+    if (alarm) writeNeedsUser(dir, input, now);
     removeOldGraves(dir, now.getTime());
   }
 }

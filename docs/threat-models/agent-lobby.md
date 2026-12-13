@@ -153,11 +153,12 @@ Kennungen werden in den Akzeptanzkriterien der Teil-Issues referenziert.
 
 Neue Eingaben des Hooks, alle nur gegen feste Muster geprüft und **nie gespeichert**:
 
-| Eingabe                             | Genutzt für                                             | Grenzen                                                                    |
-| ----------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `background_tasks` (nur bei `Stop`) | `waitingOn` (`agents`/`checks`) oder Merkdatei          | höchstens 50 Einträge, nur `type` und die ersten 300 Zeichen von `command` |
-| `prompt` (bei `UserPromptSubmit`)   | Marc oder Automatik, nur der Anfang (erste 100 Zeichen) | Vergleich mit fester Präfixliste, kein Speichern, kein Protokoll           |
-| `description`, `agent_type` (Tasks) | nichts                                                  | werden nicht gelesen                                                       |
+| Eingabe                                                                        | Genutzt für                                                                        | Grenzen                                                                             |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `background_tasks` (nur bei `Stop`)                                            | `waitingOn` (`agents`/`checks`) oder Merkdatei                                     | höchstens 50 Einträge, nur `type` und die ersten 300 Zeichen von `command`          |
+| `prompt` (bei `UserPromptSubmit`)                                              | Marc oder Automatik, nur der Anfang (erste 100 Zeichen)                            | Vergleich mit fester Präfixliste, kein Speichern, kein Protokoll                    |
+| `last_assistant_message` (nur bei `Stop`, Moderator, mit Hintergrund-Aufgaben) | Frage an Marc: endet der letzte Absatz mit „?“, Merkdatei trotz laufender Aufgaben | nur die letzten 500 Zeichen, nur Endzeichen geprüft, kein Speichern, kein Protokoll |
+| `description`, `agent_type` (Tasks)                                            | nichts                                                                             | werden nicht gelesen                                                                |
 
 Neue Dateien im Zustandsordner (gleiche Schutzmaßnahmen wie bisher: Ordner `0700`, Dateien `0600`,
 höchstens 1 KiB, atomar ersetzt, Dienst begrenzt auf 50 Dateien und 24 h):
@@ -193,7 +194,10 @@ Bedrohungen und Gegenmaßnahmen (Tests in `.claude/hooks/lobby-event.test.mjs`):
   Eintrag aus `AUTOMATIC_PROMPT_PREFIXES` beginnt; Startwerte `<task-notification>` (Task-
   Benachrichtigungen) und `Another Claude session sent a message:` (Rückmeldungen von
   Hintergrund-Agenten, danach `<agent-message from=…>`), seit #232 auch `<agent-message` (so
-  steht die Rückmeldung in der Warteschlange) und `<system-reminder>`. Die Präfixe stammen aus Beobachtung der
+  steht die Rückmeldung in der Warteschlange) und `<system-reminder>`, seit #236 auch
+  `[Subagent hand-back]` und `Your claude.ai usage limit has reset.` (Fortsetzung nach dem Limit).
+  Beleg #236: Die Hook-Eingabe von `UserPromptSubmit` hat nur `session_id`, `transcript_path`, `cwd`,
+  `prompt_id`, `permission_mode`, `hook_event_name`, `prompt`; kein `origin`-Feld (Mitschnitt). Die Präfixe stammen aus Beobachtung der
   Moderator-Sitzung, nicht aus offizieller Doku; es sind keine dokumentierten Eigenschaften von
   Claude Code. Veraltet es, gilt
   jede Automatik-Eingabe als Marc: Der Alarm endet früher, es entsteht nie ein Dauer-Alarm. Ein

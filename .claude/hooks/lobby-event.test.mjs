@@ -557,6 +557,67 @@ describe('Stop: waitingOn und Merkdatei (ADR 0009, Abschnitte 1 und 3)', () => {
     assert.ok(existsSync(path.join(lobbyDir, NEEDS)));
   });
 
+  describe('Frage an Marc bei laufenden Hintergrund-Aufgaben', () => {
+    const agents = [{ type: 'subagent' }];
+    const ask = (text) => stopWith(agents, { last_assistant_message: text });
+    const hasMarker = () => existsSync(path.join(lobbyDir, NEEDS));
+
+    it('letzter Absatz endet mit "?": Merkdatei, waitingOn bleibt', () => {
+      run(ask('Ergebnis steht.\n\nSoll ich mergen?'));
+      assert.ok(hasMarker());
+      assert.equal(readRecord(`session-${SESSION}.json`).waitingOn, 'agents');
+    });
+    it('Leerraum nach dem Fragezeichen und lange Antwort: Frage zählt', () => {
+      run(ask(`${'x'.repeat(5000)}\n\nWeiter so?  \n`));
+      assert.ok(hasMarker());
+    });
+    it('Frage nur im vorletzten Absatz, Ende ohne Fragezeichen: keine Merkdatei', () => {
+      run(ask('Soll ich mergen?\n\nIch warte auf den Agenten.'));
+      assert.ok(!hasMarker());
+    });
+    it('Frage nur weit vor den letzten 500 Zeichen: keine Merkdatei', () => {
+      run(ask(`Frage?\n\n${'x'.repeat(600)}`));
+      assert.ok(!hasMarker());
+    });
+    for (const text of [
+      'Ok.\n\n**Soll ich mergen?**',
+      'Ok.\n\nSoll ich mergen? (ja/nein)',
+      'Ok.\n\nSoll ich "mergen?"',
+      'Ok.\n\nSoll ich `mergen?`',
+      'Ok.\n\n_Soll ich mergen?_',
+      '(Soll ich mergen?)',
+      'Ok.\n\nSoll ich \u201Cmergen?\u201D',
+      'Ok.\n\nErste Zeile\nzweite Zeile, mergen?',
+      `Ok.\n\n${'x'.repeat(600)} mergen?`,
+    ]) {
+      it(`Frage erkannt: ${JSON.stringify(text.slice(-30))}`, () => {
+        run(ask(text));
+        assert.ok(hasMarker());
+      });
+    }
+    it('"Fertig." ist keine Frage', () => {
+      run(ask('Ok.\n\nFertig.'));
+      assert.ok(!hasMarker());
+    });
+    it('kein oder kaputtes last_assistant_message: keine Merkdatei', () => {
+      run(stopWith(agents));
+      assert.ok(!hasMarker());
+      run(ask(42));
+      assert.ok(!hasMarker());
+    });
+    it('Frage ohne Hintergrund-Aufgaben: Merkdatei wie bisher', () => {
+      run(stopWith([], { last_assistant_message: 'Fertig.' }));
+      assert.ok(hasMarker());
+    });
+    it('Text wird nie gespeichert', () => {
+      run(ask('Geheimer Satz?'));
+      assert.ok(!readFileSync(path.join(lobbyDir, NEEDS), 'utf8').includes('Geheimer'));
+      assert.ok(
+        !readFileSync(path.join(lobbyDir, `session-${SESSION}.json`), 'utf8').includes('Geheimer'),
+      );
+    });
+  });
+
   it('nur die ersten 50 Einträge zählen', () => {
     const tasks = Array.from({ length: 50 }, () => ({ type: 'shell', command: 'sleep 1' }));
     run(stopWith([...tasks, { type: 'subagent' }]));
@@ -633,6 +694,9 @@ describe('Merkdatei löschen und behalten (ADR 0009, Abschnitt 2)', () => {
     'Another Claude session sent a message:\n<agent-message from="reviewer">ok</agent-message>',
     '<agent-message from="a7a01b49dbd7e617b">\n[Subagent hand-back] text',
     '<system-reminder>\nhinweis',
+    // Mitschnitt (Transkript origin.kind): Hand-back-Rumpf ohne Rahmen, Fortsetzung nach dem Limit.
+    '[Subagent hand-back] The text below is the final report of a subagent',
+    'Your claude.ai usage limit has reset. Continue the task you were working on',
   ];
   for (const prompt of automatic) {
     it(`Automatik-Präfix ${JSON.stringify(prompt)} lässt sie stehen`, () => {

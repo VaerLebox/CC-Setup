@@ -598,7 +598,7 @@ describe('ADR 0009: markers, waitingOn, needsUser, tombstones', () => {
       const m = moderator(rec('PreToolUse', { tool: 'Bash' }));
       expect(m).toMatchObject({ needsUser: true, activity: 'running-command' });
     });
-    it('running agent frontend: needsUser and waiting-for-agents', () => {
+    it('running agent frontend: needsUser wins over waiting-for-agents', () => {
       const records = [
         needy(),
         rec('Stop'),
@@ -607,16 +607,16 @@ describe('ADR 0009: markers, waitingOn, needsUser, tombstones', () => {
       const m = buildLobbySnapshot(records, [], NOW).active.find((x) => x.role === 'moderator');
       expect(m).toMatchObject({
         needsUser: true,
-        activity: 'waiting-for-agents',
-        waitingFor: ['frontend'],
+        activity: 'waiting',
       });
+      expect(m?.waitingFor).toBeUndefined();
     });
     it('Stop without anything running: needsUser and waiting', () => {
       expect(moderator(rec('Stop'))).toMatchObject({ needsUser: true, activity: 'waiting' });
     });
-    it('Stop with waitingOn checks: needsUser and waiting-for-checks', () => {
+    it('Stop with waitingOn checks: needsUser wins, shown as waiting', () => {
       const m = moderator(rec('Stop', { waitingOn: 'checks' }));
-      expect(m).toMatchObject({ needsUser: true, state: 'paused', activity: 'waiting-for-checks' });
+      expect(m).toMatchObject({ needsUser: true, state: 'paused', activity: 'waiting' });
     });
     it('Stop with waitingOn agents but nothing running falls back to waiting', () => {
       expect(moderator(rec('Stop', { waitingOn: 'agents' }))?.activity).toBe('waiting');
