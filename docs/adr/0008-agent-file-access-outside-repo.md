@@ -1221,8 +1221,8 @@ true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-fi
   schreiben, aber keine Einstellungen, Secrets, Rulesets, Workflows oder Gists. Weil CC-Setup
   öffentlich ist, kann ein Befehl alles, was er lesen darf (auch Brain), als Issue-Kommentar
   veröffentlichen (I-5, war mit `gh` außerhalb der Sandbox ebenso möglich; technisch nicht lösbar).
-  **Dieses Restrisiko ist von Marc zu bestätigen**, es gilt erst mit seiner ausdrücklichen
-  Zustimmung als akzeptiert. Dass der Proxy das Token nur in der Anmeldung einsetzt, ist nicht
+  **Dieses Restrisiko ist von Marc am 13.12.2026 akzeptiert (#165)**, weil der Brain-Vault eine
+  reine Claude-Arbeitsumgebung ohne persönliche Inhalte ist. Dass der Proxy das Token nur in der Anmeldung einsetzt, ist nicht
   dokumentiert und Aktivierungsbedingung 3 (S12). TLS-Aufbruch ist laut
   Doku experimentell; fällt er aus, scheitern GitHub-Befehle (sicher), statt das Token
   preiszugeben. Mit Marcs heutigem Konto-Token wäre das Risiko deutlich höher, deshalb erst nach
