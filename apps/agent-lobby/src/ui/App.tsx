@@ -5,10 +5,12 @@ import {
   ACTIVITY_TEXT,
   STATE_CLASS,
   STATE_TEXT,
-  avatarLetter,
   idleLabel,
   memberLabels,
+  sortByAttention,
+  waitsForUser,
 } from '../display.js';
+import { Mascot } from './Mascot.js';
 import { callBackend, closeWindow, hideWindow, playAlert } from '../tauri.js';
 import type { LobbyView } from '../validate.js';
 
@@ -29,16 +31,22 @@ export function Header({ onHide, onClose }: { onHide: () => void; onClose: () =>
 }
 
 function ActiveList({ members }: { members: LobbyView['active'] }) {
-  const labels = memberLabels(members);
+  const sorted = sortByAttention(members);
+  const labels = memberLabels(sorted);
   return (
     <ul className="active">
-      {members.map((m, index) => (
+      {sorted.map((m, index) => (
         <li
           key={m.key}
           className={m.state === 'permission' || m.state === 'question' ? 'alert' : ''}
         >
           <span className="avatar">
-            {avatarLetter(m.agentName)}
+            <Mascot name={m.agentName} />
+            {waitsForUser(m) && (
+              <span className="badge" role="img" aria-label="wartet auf dich">
+                !
+              </span>
+            )}
             <span
               className={`dot ${STATE_CLASS[m.state]}`}
               role="img"
@@ -70,7 +78,7 @@ export function Lobby({ view, connected }: { view: LobbyView | null; connected: 
             className="avatar idle-avatar"
             title={idleLabel(name)}
           >
-            {avatarLetter(name)}
+            <Mascot name={name} idle />
           </li>
         ))}
       </ul>
