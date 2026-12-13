@@ -15,6 +15,16 @@ describe('needsAttention', () => {
     expect(needsAttention(view(working), view(question), null, NOW)).toBe(true);
   });
 
+  it('does not beep for waiting-for-agents', () => {
+    const waiting = member({
+      key: 'session:s',
+      state: 'paused',
+      activity: 'waiting-for-agents',
+      waitingFor: ['qa'],
+    });
+    expect(needsAttention(view(working), view(waiting), null, NOW)).toBe(false);
+  });
+
   it('beeps for a member that appears directly in permission', () => {
     expect(needsAttention(view(), view(permission), null, NOW)).toBe(true);
   });

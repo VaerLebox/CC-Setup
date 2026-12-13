@@ -88,6 +88,23 @@ describe('Lobby', () => {
     expect(html(view([]))).not.toContain('badge');
   });
 
+  it('shows "wartet auf <agent>" without badge for waiting-for-agents', () => {
+    const out = html(
+      view([
+        member({
+          key: 'session:s1',
+          role: 'moderator',
+          agentName: 'moderator',
+          state: 'paused',
+          activity: 'waiting-for-agents',
+          waitingFor: ['frontend', 'reviewer'],
+        }),
+      ]),
+    );
+    expect(out).toContain('wartet auf frontend, reviewer');
+    expect(out).not.toContain('badge');
+  });
+
   it('numbers duplicate agent types', () => {
     const out = html(
       view([

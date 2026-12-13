@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { pollLobby } from '../client.js';
 import { startLobbyController } from '../controller.js';
 import {
-  ACTIVITY_TEXT,
+  activityText,
   STATE_CLASS,
   STATE_TEXT,
   idleLabel,
@@ -54,7 +54,7 @@ function ActiveList({ members }: { members: LobbyView['active'] }) {
             />
           </span>
           <span className="name">{labels[index]}</span>
-          <span className="activity">{ACTIVITY_TEXT[m.activity]}</span>
+          <span className="activity">{activityText(m)}</span>
         </li>
       ))}
     </ul>
