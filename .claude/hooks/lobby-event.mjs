@@ -19,6 +19,7 @@ const GONE_MARKER_MS = 10 * 60_000;
 const MAX_BACKGROUND_TASKS = 50;
 const MAX_COMMAND_CHARS = 300;
 const MAX_PROMPT_PREFIX_CHARS = 100;
+const QUESTION_TAIL_CHARS = 500;
 // Feste Liste automatischer Eingaben, die kein Mensch getippt hat (ADR 0009, Abschnitt 2). Die
 // Präfixe stammen aus Beobachtung (Transkript der Moderator-Sitzung, Test-Sitzung mit Hook), nicht
 // aus offizieller Doku: Task-Benachrichtigungen beginnen mit <task-notification>. Agenten-
@@ -143,6 +144,17 @@ export function isAutomaticPrompt(prompt) {
   const start = prompt.slice(0, MAX_PROMPT_PREFIX_CHARS * 2).trimStart();
   const head = start.slice(0, MAX_PROMPT_PREFIX_CHARS);
   return AUTOMATIC_PROMPT_PREFIXES.some((prefix) => head.startsWith(prefix));
+}
+
+/**
+ * Endet die letzte Antwort mit einer Frage an Marc? Nur die letzten 500 Zeichen, nur der letzte
+ * Absatz (nach der letzten Leerzeile) und dessen Ende; nichts davon wird gespeichert.
+ */
+export function endsWithQuestion(message) {
+  if (typeof message !== 'string') return false;
+  const tail = message.slice(-QUESTION_TAIL_CHARS).trimEnd();
+  const paragraph = tail.slice(tail.lastIndexOf('\n\n') + 1);
+  return paragraph.endsWith('?');
 }
 
 /** Baut den Datensatz aus einem neuen Objekt; unbekannte Eingabefelder gehen nie hinein. */
@@ -320,7 +332,11 @@ export function processEvent(input, env, now = new Date()) {
   const name = isMain ? `session-${input.session_id}.json` : `agent-${input.agent_id}.json`;
   replaceFile(dir, name, content);
   if (event === 'Stop' && isMain) {
-    if (classifyBackgroundTasks(input.background_tasks) === null) writeNeedsUser(dir, input, now);
+    // Ohne Hintergrund-Aufgaben immer Alarm; mit ihnen nur, wenn die Antwort mit einer Frage endet.
+    const alarm =
+      classifyBackgroundTasks(input.background_tasks) === null ||
+      endsWithQuestion(input.last_assistant_message);
+    if (alarm) writeNeedsUser(dir, input, now);
     removeOldGraves(dir, now.getTime());
   }
 }

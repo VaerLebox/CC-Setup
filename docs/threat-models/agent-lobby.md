@@ -153,11 +153,12 @@ Kennungen werden in den Akzeptanzkriterien der Teil-Issues referenziert.
 
 Neue Eingaben des Hooks, alle nur gegen feste Muster geprüft und **nie gespeichert**:
 
-| Eingabe                             | Genutzt für                                             | Grenzen                                                                    |
-| ----------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `background_tasks` (nur bei `Stop`) | `waitingOn` (`agents`/`checks`) oder Merkdatei          | höchstens 50 Einträge, nur `type` und die ersten 300 Zeichen von `command` |
-| `prompt` (bei `UserPromptSubmit`)   | Marc oder Automatik, nur der Anfang (erste 100 Zeichen) | Vergleich mit fester Präfixliste, kein Speichern, kein Protokoll           |
-| `description`, `agent_type` (Tasks) | nichts                                                  | werden nicht gelesen                                                       |
+| Eingabe                                                                        | Genutzt für                                                                        | Grenzen                                                                             |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `background_tasks` (nur bei `Stop`)                                            | `waitingOn` (`agents`/`checks`) oder Merkdatei                                     | höchstens 50 Einträge, nur `type` und die ersten 300 Zeichen von `command`          |
+| `prompt` (bei `UserPromptSubmit`)                                              | Marc oder Automatik, nur der Anfang (erste 100 Zeichen)                            | Vergleich mit fester Präfixliste, kein Speichern, kein Protokoll                    |
+| `last_assistant_message` (nur bei `Stop`, Moderator, mit Hintergrund-Aufgaben) | Frage an Marc: endet der letzte Absatz mit „?“, Merkdatei trotz laufender Aufgaben | nur die letzten 500 Zeichen, nur Endzeichen geprüft, kein Speichern, kein Protokoll |
+| `description`, `agent_type` (Tasks)                                            | nichts                                                                             | werden nicht gelesen                                                                |
 
 Neue Dateien im Zustandsordner (gleiche Schutzmaßnahmen wie bisher: Ordner `0700`, Dateien `0600`,
 höchstens 1 KiB, atomar ersetzt, Dienst begrenzt auf 50 Dateien und 24 h):
