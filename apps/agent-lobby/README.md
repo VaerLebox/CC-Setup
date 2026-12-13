@@ -36,6 +36,9 @@ Jeder Agent ist das nachgebaute Claude-Code-Maskottchen als Inline-Pixel-SVG, je
 fester Farbe (Tabelle in `display.ts`, unbekannte Namen grau). Wer auf dich wartet (Erlaubnis,
 Rückfrage), steht oben und trägt ein rotes „!“-Abzeichen an der Figur. Der Moderator steht immer
 ganz oben, nie in der Reihe der nicht arbeitenden Agenten; ohne Sitzung zeigt er „schläft…“.
+Hinweis: Die Figur wird in ganzzahligem Maßstab gezeichnet. Bei Windows-Anzeigeskalierung von
+125 % oder 150 % kann sie dadurch leicht weich wirken, weil ein Bildpunkt nicht genau auf einen
+Bildschirmpunkt fällt; bei 100 % und 200 % ist sie gestochen scharf.
 
 ## Aufbau
 

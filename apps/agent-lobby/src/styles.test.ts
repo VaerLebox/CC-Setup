@@ -58,3 +58,20 @@ describe('lobby layout', () => {
     expect(rule('.active')).toMatch(/padding: [\d.]+rem [\d.]+rem/);
   });
 });
+
+describe('mascot sizing', () => {
+  it('centres the whole-pixel mascot at whole-pixel offsets', () => {
+    const scale = 3;
+    const width = 11 * scale;
+    const height = 6 * scale;
+    for (const selector of ['.avatar', '.idle .idle-avatar']) {
+      const block = rule(selector);
+      const inset = selector === '.avatar' ? 0 : 8; // Rand 3px + Padding 1px je Seite
+      const w = rem(block, 'width') * 16 - inset;
+      const h = rem(block, 'height') * 16 - inset;
+      expect((w - width) % 2).toBe(0);
+      expect((h - height) % 2).toBe(0);
+    }
+    expect(rule('.mascot')).not.toMatch(/%/);
+  });
+});
