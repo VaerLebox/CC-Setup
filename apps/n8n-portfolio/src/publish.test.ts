@@ -3,9 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ALLOWED_PNG_CHUNKS } from './png.js';
 import { PNG_SIGNATURE, chunk, ihdr, makePng, metadataChunks } from './png.test-helper.js';
+
+// Jeder Test startet mehrere git-/node-Prozesse; auf Windows-CI dauert das deutlich
+// laenger als die 5000 ms Standard (#185). Gilt nur fuer diese Datei.
+vi.setConfig({ testTimeout: 60_000 });
 
 const scriptPath = path.resolve(import.meta.dirname, '..', 'publish', 'assemble-release.mjs');
 const BOT_NAME = 'github-actions[bot]';
