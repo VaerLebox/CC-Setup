@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DashboardSnapshot } from '@cc-setup/shared';
+import type { DashboardSnapshot, LobbySnapshot } from '@cc-setup/shared';
 import { parsePort } from './config.js';
+import { createLobbySource } from './lobby-source.js';
 import { createSnapshotSource } from './snapshot-source.js';
 import { startDashboard, type RunningDashboard } from './server.js';
 
@@ -18,10 +19,12 @@ export async function launch(
   error: (message: string) => void,
   staticDir: string = STATIC_DIR,
   getSnapshot: () => Promise<DashboardSnapshot> = createSnapshotSource({ log: error }),
+  getLobby: () => Promise<LobbySnapshot> = createLobbySource({ log: error }),
 ): Promise<{ exitCode: 0 | 1; dashboard?: RunningDashboard }> {
   try {
     const dashboard = await startDashboard({
       getSnapshot,
+      getLobby,
       staticDir,
       port: parsePort(env['DASHBOARD_PORT']),
       log,

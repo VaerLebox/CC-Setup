@@ -1,11 +1,14 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { DashboardSnapshot } from '@cc-setup/shared';
+import type { DashboardSnapshot, LobbySnapshot } from '@cc-setup/shared';
+import { lobbyEtag } from './lobby-source.js';
 import { readStaticFile } from './static-files.js';
 
 export const BIND_ADDRESS = '127.0.0.1';
 const MAX_URL_LENGTH = 2048;
 const REQUEST_TIMEOUT_MS = 10_000;
+const MAX_LOBBY_BYTES = 64 * 1024;
+const LOBBY_ORIGIN = 'http://tauri.localhost';
 
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; " +
@@ -16,6 +19,8 @@ export interface DashboardOptions {
   getSnapshot: () => Promise<DashboardSnapshot>;
   /** Fester Ordner mit dem Oberflächen-Build, nie aus einer Anfrage abgeleitet. */
   staticDir: string;
+  /** Liefert den Lobby-Zustand (#159); ohne Angabe gibt es `/api/lobby` nicht. */
+  getLobby?: () => Promise<LobbySnapshot>;
   port: number;
   log: (message: string) => void;
 }
@@ -50,6 +55,38 @@ async function handleSnapshot(res: http.ServerResponse, options: DashboardOption
   }
 }
 
+/** `If-None-Match` trifft, wenn `*` oder ein Eintrag (schwach oder stark) dem ETag entspricht. */
+function matchesEtag(header: string | undefined, etag: string): boolean {
+  if (header === undefined) return false;
+  return header.split(',').some((part) => {
+    const value = part.trim();
+    return value === '*' || value.replace(/^W\//, '') === etag;
+  });
+}
+
+async function handleLobby(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  getLobby: () => Promise<LobbySnapshot>,
+) {
+  try {
+    const snapshot = await getLobby();
+    const body = JSON.stringify(snapshot);
+    if (Buffer.byteLength(body) > MAX_LOBBY_BYTES) throw new Error('response too large');
+    const etag = lobbyEtag(snapshot);
+    res.setHeader('ETag', etag);
+    if (matchesEtag(req.headers['if-none-match'], etag)) {
+      res.writeHead(304);
+      res.end();
+      return;
+    }
+    send(res, 200, 'application/json; charset=utf-8', body);
+  } catch {
+    // Absichtlich ohne Details (I-3).
+    send(res, 500, 'application/json; charset=utf-8', '{"error":"internal error"}');
+  }
+}
+
 async function handle(
   req: http.IncomingMessage,
   res: http.ServerResponse,
@@ -80,12 +117,23 @@ async function handle(
   }
 
   if (isApi) {
+    const isLobby = pathname === '/api/lobby' && options.getLobby !== undefined;
+    if (isLobby) res.setHeader('Vary', 'Origin');
+    // CORS nur für GET /api/lobby und genau diesen Ursprung (S-1); die Host-Prüfung kam schon.
+    const corsAllowed = isLobby && req.headers.origin === LOBBY_ORIGIN;
     const site = req.headers['sec-fetch-site'];
-    if (site !== undefined && site !== 'same-origin' && site !== 'none') {
+    const siteAllowed =
+      site === undefined ||
+      site === 'same-origin' ||
+      site === 'none' ||
+      (corsAllowed && site === 'cross-site');
+    if (!siteAllowed) {
       sendText(res, 403);
       return;
     }
+    if (corsAllowed) res.setHeader('Access-Control-Allow-Origin', LOBBY_ORIGIN);
     if (pathname === '/api/snapshot') await handleSnapshot(res, options);
+    else if (isLobby && options.getLobby) await handleLobby(req, res, options.getLobby);
     else sendText(res, 404);
     return;
   }
