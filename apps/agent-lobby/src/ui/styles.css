@@ -35,7 +35,8 @@ main {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 0.5rem;
+  --edge: 0.5rem;
+  padding: var(--edge);
 }
 ul {
   list-style: none;
@@ -123,6 +124,7 @@ ul {
   align-items: center;
   gap: var(--ring-gap);
   padding: var(--ring-gap);
+  margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge));
   border-top: 1px solid #3b3b47;
 }
 .idle {

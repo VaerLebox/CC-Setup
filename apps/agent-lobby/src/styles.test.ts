@@ -134,6 +134,10 @@ describe('mascot sizing', () => {
     expect(footer).toContain('padding: var(--ring-gap)');
     expect(footer).toContain('gap: var(--ring-gap)');
     expect(footer).not.toMatch(/padding: [\d.]+rem/);
+    // Footer sits flush: its negative margin cancels the main padding (same variable),
+    // and the margin-free top keeps the divider across the full window width.
+    expect(rule('main')).toContain('padding: var(--edge)');
+    expect(footer).toContain('margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge))');
   });
 
   it('lets the idle list fill the free width and wrap before the ring', () => {
