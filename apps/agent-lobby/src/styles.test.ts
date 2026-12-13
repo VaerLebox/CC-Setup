@@ -118,7 +118,9 @@ describe('mascot sizing', () => {
 
   it('lays the usage ring out in the footer row instead of fixing it over the content', () => {
     const usage = rule('.usage');
-    expect(usage).not.toMatch(/position: fixed|position: absolute|bottom:|right:|top:|animation|transition/);
+    expect(usage).not.toMatch(
+      /position: fixed|position: absolute|bottom:|right:|top:|animation|transition/,
+    );
     expect(usage).toContain('flex: none');
     const footer = rule('.lobby-footer');
     expect(footer).toContain('display: flex');
