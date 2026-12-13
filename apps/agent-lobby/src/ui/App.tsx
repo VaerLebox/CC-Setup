@@ -19,10 +19,14 @@ export function WindowControls({ onHide, onClose }: { onHide: () => void; onClos
   return (
     <aside className="controls" data-tauri-drag-region>
       <button type="button" className="round" aria-label="Lobby schließen" onClick={onClose}>
-        ×
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
+          <path d="M2 2L10 10M10 2L2 10" stroke="currentColor" strokeWidth="1.5" fill="none" />
+        </svg>
       </button>
       <button type="button" className="round" aria-label="Lobby verstecken" onClick={onHide}>
-        −
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
+          <path d="M2 6H10" stroke="currentColor" strokeWidth="1.5" fill="none" />
+        </svg>
       </button>
     </aside>
   );

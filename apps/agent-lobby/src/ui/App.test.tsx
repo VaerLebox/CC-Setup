@@ -3,7 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { member } from '../fixtures.test-helper.js';
 import type { LobbyView } from '../validate.js';
+import pixels from '../mascot-pixels.json' with { type: 'json' };
 import { Lobby, WindowControls } from './App.js';
+import { Mascot, MASCOT_SCALE } from './Mascot.js';
 
 const view = (active: LobbyView['active'], idle: string[] = []): LobbyView => ({ active, idle });
 const html = (v: LobbyView | null, connected = true) =>
@@ -176,8 +178,13 @@ describe('WindowControls', () => {
     const controls = WindowControls({ onHide, onClose });
     const out = renderToStaticMarkup(controls);
     expect(out.indexOf('Lobby schließen')).toBeLessThan(out.indexOf('Lobby verstecken'));
-    expect(out).toMatch(/<button[^>]*aria-label="Lobby schließen"[^>]*>×<\/button>/);
-    expect(out).toMatch(/<button[^>]*aria-label="Lobby verstecken"[^>]*>−<\/button>/);
+    expect(out).toMatch(
+      /<button[^>]*aria-label="Lobby schließen"[^>]*><svg[^>]*viewBox="0 0 12 12"[^>]*>.*<\/svg><\/button>/,
+    );
+    expect(out).toMatch(
+      /<button[^>]*aria-label="Lobby verstecken"[^>]*><svg[^>]*viewBox="0 0 12 12"[^>]*>.*<\/svg><\/button>/,
+    );
+    expect(out).not.toMatch(/[×−]/);
     const buttons = allButtons(controls);
     expect(buttons).toHaveLength(2);
     buttons[0]?.props.onClick();
@@ -193,5 +200,39 @@ describe('WindowControls', () => {
     );
     expect(out).toMatch(/^<aside[^>]*data-tauri-drag-region/);
     expect(out).not.toMatch(/<button[^>]*data-tauri-drag-region/);
+  });
+});
+
+describe('Mascot', () => {
+  const mirror = (rects: number[][]) =>
+    rects.map(([x, y, w, h]) => [pixels.width - (x ?? 0) - (w ?? 0), y, w, h].join()).sort();
+
+  it('has mirror-symmetric pixel data', () => {
+    const cells = [...pixels.body, ...pixels.eyes];
+    for (const group of [pixels.body, pixels.eyes]) {
+      const filled = (rects: number[][]) => {
+        const set = new Set<string>();
+        for (const [x = 0, y = 0, w = 0, h = 0] of rects)
+          for (let i = x; i < x + w; i += 1)
+            for (let j = y; j < y + h; j += 1) set.add(`${String(i)},${String(j)}`);
+        return set;
+      };
+      const mirrored = new Set(
+        [...filled(group)].map((c) => {
+          const [x = 0, y = 0] = c.split(',').map(Number);
+          return `${String(pixels.width - 1 - x)},${String(y)}`;
+        }),
+      );
+      expect(mirrored).toEqual(filled(group));
+    }
+    expect(mirror(cells)).toHaveLength(cells.length);
+  });
+
+  it('renders with an integer scale and crisp edges', () => {
+    const out = renderToStaticMarkup(<Mascot name="a" />);
+    expect(Number.isInteger(MASCOT_SCALE)).toBe(true);
+    expect(out).toContain(`width="${String(pixels.width * MASCOT_SCALE)}"`);
+    expect(out).toContain(`height="${String(pixels.height * MASCOT_SCALE)}"`);
+    expect(out).toContain('shape-rendering="crispEdges"');
   });
 });
