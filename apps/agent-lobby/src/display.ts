@@ -142,3 +142,8 @@ export function usageDisplay(usage: LobbyUsage): { text: string; label: string }
     label: `5-Stunden-Nutzung ${percent} %, zurückgesetzt um ${time}`,
   };
 }
+
+/** Dasharray des Nutzungsrings, Wert auf 0-100 begrenzt. */
+export function ringFill(percent: number): string {
+  return `${String(Math.min(100, Math.max(0, percent)))} 100`;
+}

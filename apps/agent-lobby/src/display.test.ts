@@ -13,6 +13,7 @@ import {
   contentKey,
   idleLabel,
   memberLabels,
+  ringFill,
 } from './display.js';
 import { member } from './fixtures.test-helper.js';
 
@@ -145,5 +146,16 @@ describe('attention order', () => {
     const mod = member({ key: 'm', role: 'moderator', agentName: 'moderator' });
     expect(sortByAttention([a, b, mod]).map((m) => m.key)).toEqual(['m', 'b', 'a']);
     expect(sortByAttention([a, c]).map((m) => m.key)).toEqual(['a', 'c']);
+  });
+});
+
+describe('ringFill', () => {
+  it.each([
+    [-5, '0 100'],
+    [0, '0 100'],
+    [100, '100 100'],
+    [150, '100 100'],
+  ])('clamps %d to %s', (percent, expected) => {
+    expect(ringFill(percent)).toBe(expected);
   });
 });
