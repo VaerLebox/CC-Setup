@@ -20,9 +20,14 @@ const MAX_BACKGROUND_TASKS = 50;
 const MAX_COMMAND_CHARS = 300;
 const MAX_PROMPT_PREFIX_CHARS = 100;
 // Feste Liste automatischer Eingaben, die kein Mensch getippt hat (ADR 0009, Abschnitt 2). Das
-// Präfix ist ANGENOMMEN (Hintergrund-Agent meldet sich per <task-notification>), nicht
-// dokumentiert; ohne Treffer gilt die Eingabe als Marc (Rückfall: Alarm endet früher, nie länger).
-export const AUTOMATIC_PROMPT_PREFIXES = ['<task-notification>'];
+// Beide Präfixe stammen aus Beobachtung der Moderator-Sitzung, nicht aus offizieller Doku:
+// Task-Benachrichtigungen erscheinen als <task-notification>..., Agenten-Rückmeldungen als
+// "Another Claude session sent a message:". Ohne Treffer gilt die Eingabe als Marc (Rückfall:
+// Alarm endet früher, nie länger).
+export const AUTOMATIC_PROMPT_PREFIXES = [
+  '<task-notification>',
+  'Another Claude session sent a message:',
+];
 
 const WRITE_EVENTS = [
   'SessionStart',

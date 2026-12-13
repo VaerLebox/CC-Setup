@@ -626,7 +626,12 @@ describe('Merkdatei löschen und behalten (ADR 0009, Abschnitt 2)', () => {
     assert.equal(needs(), false);
   });
 
-  const automatic = ['<task-notification>x', '  \n<task-notification> y'];
+  // Beide Präfixe stammen aus Beobachtung der Moderator-Sitzung, nicht aus offizieller Doku.
+  const automatic = [
+    '<task-notification>x',
+    '  \n<task-notification> y',
+    'Another Claude session sent a message:\n<agent-message from="reviewer">ok</agent-message>',
+  ];
   for (const prompt of automatic) {
     it(`Automatik-Präfix ${JSON.stringify(prompt)} lässt sie stehen`, () => {
       run(sample('UserPromptSubmit', { prompt }));

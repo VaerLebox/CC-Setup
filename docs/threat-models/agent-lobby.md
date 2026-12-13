@@ -190,9 +190,11 @@ Bedrohungen und Gegenmaßnahmen (Tests in `.claude/hooks/lobby-event.test.mjs`):
   statt „wartet auf GitHub-Prüfungen“, also zu laut, nie zu leise.
 - **Präfixliste für Automatik-Eingaben:** `UserPromptSubmit` unterscheidet Marc und Automatik nicht
   per Feld. Der Hook prüft nur, ob der Prompt (nach `trimStart`, erste 100 Zeichen) mit einem
-  Eintrag aus `AUTOMATIC_PROMPT_PREFIXES` beginnt; Startwert `<task-notification>`. Dieses Präfix
-  ist **angenommen** (Benachrichtigung eines Hintergrund-Agenten) und wurde nicht an einer echten
-  Sitzung bestätigt; es ist keine dokumentierte Eigenschaft von Claude Code. Veraltet es, gilt
+  Eintrag aus `AUTOMATIC_PROMPT_PREFIXES` beginnt; Startwerte `<task-notification>` (Task-
+  Benachrichtigungen) und `Another Claude session sent a message:` (Rückmeldungen von
+  Hintergrund-Agenten, danach `<agent-message from=…>`). Beide Präfixe stammen aus Beobachtung der
+  Moderator-Sitzung, nicht aus offizieller Doku; es sind keine dokumentierten Eigenschaften von
+  Claude Code. Veraltet es, gilt
   jede Automatik-Eingabe als Marc: Der Alarm endet früher, es entsteht nie ein Dauer-Alarm. Ein
   falscher Treffer (Marc beginnt seinen Text mit dem Präfix) hält den Alarm nur bis zur nächsten
   Eingabe ohne Präfix.
