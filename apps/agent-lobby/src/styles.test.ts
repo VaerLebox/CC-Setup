@@ -59,6 +59,17 @@ describe('lobby layout', () => {
   });
 });
 
+describe('lobby height', () => {
+  it('fills the window height so the idle list stays at the bottom', () => {
+    const main = rule('main');
+    // Ohne Flex-Elternelement (#root) wirkt flex: 1 nicht; die Höhe muss explizit gesetzt sein.
+    expect(main).toContain('height: 100%');
+    expect(main).toContain('box-sizing: border-box');
+    expect(main).toContain('flex-direction: column');
+    expect(rule('.active')).toContain('flex: 1');
+  });
+});
+
 describe('mascot sizing', () => {
   it('centres the whole-pixel mascot at whole-pixel offsets', () => {
     const scale = 3;

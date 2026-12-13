@@ -29,7 +29,8 @@ button:focus-visible {
   outline-offset: 2px;
 }
 main {
-  flex: 1;
+  height: 100%;
+  box-sizing: border-box;
   min-width: 0;
   min-height: 0;
   display: flex;
