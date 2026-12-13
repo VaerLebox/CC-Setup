@@ -196,7 +196,27 @@ aside.expanded button.collapsible {
   position: fixed;
   bottom: 0.25rem;
   right: 0.5rem;
-  font-size: 0.7rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  display: grid;
+  place-items: center;
+  font-size: 0.5rem;
   color: #cfcfd6;
   user-select: none;
+}
+.usage-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke-width: 3;
+}
+.usage-track {
+  stroke: #3a3a44;
+}
+.usage-arc {
+  stroke: #cfcfd6;
+  stroke-linecap: round;
 }

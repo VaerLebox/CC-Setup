@@ -138,7 +138,7 @@ export function usageDisplay(usage: LobbyUsage): { text: string; label: string }
   });
   const percent = String(usage.fiveHourPercent);
   return {
-    text: `5h ${percent} %`,
+    text: `${percent} %`,
     label: `5-Stunden-Nutzung ${percent} %, zurückgesetzt um ${time}`,
   };
 }
