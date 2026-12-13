@@ -11,8 +11,12 @@
 
 - **Alarm, bis du antwortest:** Endet die Runde des Moderators und läuft nichts mehr im
   Hintergrund, legt der Hook eine kleine Merkdatei „braucht Marc“ an. Solange sie existiert,
-  zeigt die Lobby rotes „!“ und spielt beim Erscheinen einen Ton. Nur deine eigene Eingabe
-  (oder Esc/Neustart der Sitzung) löscht sie, spätere Werkzeug-Ereignisse nicht.
+  bleiben orange Box und rotes „!“, beim Erscheinen spielt einmal ein Ton. Nur deine eigene
+  Eingabe (oder Esc/Neustart der Sitzung) löscht sie, spätere Werkzeug-Ereignisse nicht.
+- **Text läuft weiter:** Der Alarm ist ein eigenes Merkmal (`needsUser`), unabhängig vom
+  Tätigkeitstext. Arbeitet der Moderator weiter, zeigt die Box z. B. „tippt Befehle“ oder
+  „wartet auf frontend“; „wartet auf dich“ nur, wenn sonst nichts zutrifft. Kein neuer Ton bei
+  Textwechseln.
 - **„wartet auf GitHub-Prüfungen“:** Claude Code verrät dem `Stop`-Hook direkt, welche
   Hintergrund-Aufgaben noch laufen. Ist darunter `gh pr checks … --watch` oder `gh run watch`,
   zeigt die Lobby diesen Text ohne Alarm.
@@ -95,26 +99,46 @@ Regulärer Ausdruck auf die ersten 300 Zeichen von `command` (ohne Verschachtelu
   kommen nach Sekunden, nicht Minuten). `SessionEnd` löscht alle Grabsteine der Sitzung, die
   24-h-Alterung bei `SessionStart` erfasst die neuen Dateimuster mit.
 
-### 5. Zustandstabelle Moderator (ersetzt für die Hauptsitzung die Regel 2 aus ADR 0007, Abschnitt 3)
+### 5. Alarm und Tätigkeitstext getrennt (ersetzt für die Hauptsitzung die Regel 2 aus ADR 0007, Abschnitt 3)
 
-Erste passende Zeile gewinnt. „Laufende Agenten“ = Agentendatensätze derselben Sitzung in
-`working`/`thinking`, nicht veraltet, ohne Grabstein.
+Marcs Präzisierung in #210: Der Alarm (orange Box, „!“, Sortierung, Ton) bleibt, solange die
+Merkdatei existiert; der **Tätigkeitstext folgt dagegen weiter dem letzten Ereignis**. Deshalb
+zwei unabhängige Ableitungen:
 
-| Merkdatei | Letztes Ereignis der Sitzung                                        | `state`    | `activity`           | „!“/oben | Ton              |
-| --------- | ------------------------------------------------------------------- | ---------- | -------------------- | -------- | ---------------- |
-| egal      | `PermissionRequest`, `Notification`, `PreToolUse` `AskUserQuestion` | wie bisher | wie bisher           | ja       | ja (bisher)      |
-| egal      | `StopFailure`                                                       | `paused`   | `error`              | nein     | nein             |
-| ja        | alles andere (`Stop`, Werkzeuge, Automatik-`UserPromptSubmit`, …)   | `question` | `waiting`            | ja       | ja, beim Wechsel |
-| nein      | `Stop` mit `waitingOn: 'agents'` **oder** laufende Agenten          | `paused`   | `waiting-for-agents` | nein     | nein             |
-| nein      | `Stop` mit `waitingOn: 'checks'`                                    | `paused`   | `waiting-for-checks` | nein     | nein             |
-| nein      | `Stop` ohne `waitingOn` (alter Hook), `SessionStart`, `Interrupt`   | `paused`   | `waiting`            | ja       | nein (bisher)    |
-| nein      | alles andere                                                        | wie bisher | wie bisher           | –        | –                |
+**a) Alarm-Merkmal `needsUser` (neues boolesches Feld am `LobbyMember`):**
+`needsUser = true` genau dann, wenn für die Sitzung eine gültige, nicht veraltete Merkdatei
+existiert (nur Moderator; Agenten haben nie `needsUser`). Sonst fehlt das Feld (= `false`).
 
-- Ton: unverändert über `needsAttention` in `apps/agent-lobby/src/attention.ts` (Wechsel in
-  `question`), d. h. ein Ton je neuem Alarm, höchstens einmal je 30 s, keine Schleife.
-- Sortierung: Alarm-Mitglieder nach oben, aber unterhalb der Regel „Moderator oben“ aus #206.
-- Neue Tätigkeit `waiting-for-checks`, Text „wartet auf GitHub-Prüfungen“; zählt nicht zu den
-  wartenden Tätigkeiten (`waitsForUser`), also kein „!“.
+**b) `state`/`activity` aus dem letzten Ereignis, wie bisher, mit diesen Zeilen für den Moderator**
+(erste passende Zeile gewinnt; „laufende Agenten“ = Agentendatensätze derselben Sitzung in
+`working`/`thinking`, nicht veraltet, ohne Grabstein; die Merkdatei spielt hier **keine** Rolle):
+
+| Letztes Ereignis der Sitzung                                        | `state`    | `activity`                           |
+| ------------------------------------------------------------------- | ---------- | ------------------------------------ |
+| `PermissionRequest`, `Notification`, `PreToolUse` `AskUserQuestion` | wie bisher | wie bisher                           |
+| `StopFailure`                                                       | `paused`   | `error`                              |
+| `Stop` mit `waitingOn: 'agents'` **oder** laufende Agenten          | `paused`   | `waiting-for-agents` + `waitingFor`  |
+| `Stop` mit `waitingOn: 'checks'`                                    | `paused`   | `waiting-for-checks`                 |
+| `Stop` ohne `waitingOn`, `SessionStart`, `Interrupt`                | `paused`   | `waiting` („wartet auf dich“)        |
+| alles andere (Werkzeuge, Automatik-`UserPromptSubmit`, …)           | wie bisher | wie bisher (z. B. `running-command`) |
+
+Beispiele: Merkdatei + späteres `PreToolUse` Bash → `needsUser: true`, „tippt Befehle“.
+Merkdatei + Agent `frontend` läuft → `needsUser: true`, „wartet auf frontend“. Merkdatei +
+`Stop` ohne Laufendes → `needsUser: true`, „wartet auf dich“. Merkdatei + `StopFailure` →
+`needsUser: true`, „hat sich verschluckt“.
+
+**Lobby-Regeln stützen sich auf `needsUser`:**
+
+- „!“ und orange Box: `waitsForUser(m)` = `m.needsUser === true` **oder** wie bisher
+  (`permission`/`question` bzw. wartende Tätigkeit). `waiting-for-checks` und
+  `waiting-for-agents` allein zählen nicht.
+- Ton: `needsAttention` in `apps/agent-lobby/src/attention.ts` meldet zusätzlich einen Ton, wenn
+  `needsUser` eines Mitglieds von `false`/fehlend auf `true` wechselt (bisherige Regel für
+  `permission`/`question` bleibt). Wechsel des Tätigkeitstexts bei bleibendem `needsUser` lösen
+  keinen Ton aus; weiterhin höchstens ein Ton je 30 s, kein Ton beim ersten Laden.
+- Sortierung: `needsUser`-Mitglieder nach oben (über `sortByAttention`), aber unterhalb der Regel
+  „Moderator oben“ aus #206.
+- Neue Tätigkeit `waiting-for-checks`, Text „wartet auf GitHub-Prüfungen“.
 - „Erkennung endet nachvollziehbar“: `waitingOn` hängt am `Stop`-Datensatz; das nächste Ereignis
   der Sitzung (Weiterarbeit nach der Benachrichtigung) überschreibt ihn; sonst Alterung nach 4 h.
 
@@ -127,6 +151,14 @@ export const LOBBY_WAITING_ON = ['agents', 'checks'] as const;
 export type LobbyWaitingOn = (typeof LOBBY_WAITING_ON)[number];
 export const LOBBY_MARKERS = ['needs-user', 'agent-gone'] as const;
 export type LobbyMarker = (typeof LOBBY_MARKERS)[number];
+
+interface LobbyMember {
+  // … bisherige Felder …
+  /** true ⇔ gültige Merkdatei „braucht Marc“ der Sitzung (nur role 'moderator'); sonst weggelassen.
+   *  Unabhängig von state/activity: steuert „!“, orange Box, Sortierung und Ton. */
+  needsUser?: true;
+}
+// LOBBY_SNAPSHOT_VERSION bleibt 1 (optionales Feld; ältere Lobby ignoriert es)
 
 interface LobbyMemberRecord {
   // … bisherige Felder …
@@ -159,12 +191,15 @@ export const LOBBY_GONE_MARKER_MS = 10 * 60_000; // Aufräumgrenze im Hook (Kons
   ist die Laufzeit des Hook-Prozesses, nicht der Ereigniszeitpunkt; bei Überholung unzuverlässig.
 - **Hooks synchron statt async:** beseitigt Rennen, verlangsamt aber jeden Werkzeugaufruf und
   widerspricht T-1 (Hook darf Claude Code nie stören). Verworfen.
+- **Alarm als `state: 'question'` mit fester Tätigkeit `waiting`:** verworfen (Marcs Präzisierung
+  in #210), weil der Text dann „wartet auf dich“ einfriert, obwohl der Moderator weiterarbeitet.
 - **Alle `UserPromptSubmit` als Marc werten:** Hintergrund-Agenten würden den Alarm stillschweigend
   beenden. Verworfen zugunsten der Präfixliste mit sicherem Rückfall.
 
 ## Folgen
 
-- Positiv: Ton bei jeder echten Wartesituation; Alarm bleibt bis zur Antwort; keine Geister;
+- Positiv: Ton bei jeder echten Wartesituation; Alarm bleibt bis zur Antwort, der Text zeigt
+  trotzdem, was der Moderator gerade tut; keine Geister;
   einfache, rennfreie Dateioperationen ohne neue Abhängigkeiten.
 - Negativ: Zwei neue Dateiarten; die Präfixliste ist eine beobachtete, nicht dokumentierte
   Eigenschaft von Claude Code und kann bei Updates veralten (Rückfall: Alarm endet zu früh).
