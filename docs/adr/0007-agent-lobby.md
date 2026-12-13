@@ -309,6 +309,11 @@ nötig):
   Ableitung durch die reine Funktion `deriveLobbyActivity`, erste passende Regel gewinnt:
   1. `permission` → `needs-you` („braucht dich“); `question` → `has-question` („hat eine Frage“).
   2. `StopFailure` → `error` („hat sich verschluckt“); `paused` → `waiting` („wartet auf dich“).
+     Ausnahme (#200): Ist der Moderator `paused` (nicht `error`) und laufen zur selben `sessionId`
+     noch Unter-Agenten (`working`/`thinking`, nicht veraltet), wird daraus `waiting-for-agents`
+     („wartet auf frontend, reviewer“) ohne „!“, Sortierung nach oben und Ton. Das optionale
+     Snapshot-Feld `waitingFor` enthält 1 bis 5 deduplizierte, validierte Agentennamen und ist
+     nur bei dieser Tätigkeit erlaubt; die Lobby validiert es streng und zeigt es nur als Text.
   3. Agententyp: `security` → `analyzing-security` („analysiert Sicherheit“), `architect` →
      `designing` („entwirft Ideen“).
   4. `working` nach Werkzeug: `Bash`/`PowerShell` mit `commandKind: 'test'` → `testing`

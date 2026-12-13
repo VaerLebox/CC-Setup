@@ -98,6 +98,7 @@ export const LOBBY_ACTIVITIES = [
   'has-question',
   'error',
   'waiting',
+  'waiting-for-agents',
   'analyzing-security',
   'designing',
   'testing',
@@ -118,6 +119,7 @@ export const LOBBY_ACTIVITY_LABELS: Readonly<Record<LobbyActivity, string>> = {
   'has-question': 'hat eine Frage',
   error: 'hat sich verschluckt',
   waiting: 'wartet auf dich',
+  'waiting-for-agents': 'wartet auf Agenten',
   'analyzing-security': 'analysiert Sicherheit',
   designing: 'entwirft Ideen',
   testing: 'testet',
@@ -142,6 +144,8 @@ export interface LobbyMember {
   state: LobbyState;
   /** Nur ein Schlüssel aus LOBBY_ACTIVITIES, nie Freitext */
   activity: LobbyActivity;
+  /** Nur bei `waiting-for-agents`: Namen der laufenden Unter-Agenten, 1 bis LOBBY_MAX_WAITING_FOR, ohne Duplikate */
+  waitingFor?: string[];
   /** ISO 8601, Zeit des letzten Ereignisses */
   since: string;
 }
@@ -166,5 +170,7 @@ export const LOBBY_STALE_WAITING_MS = 4 * 60 * 60_000;
 export const LOBBY_MAX_RECORD_AGE_MS = 24 * 60 * 60_000;
 export const LOBBY_MAX_FUTURE_MS = 60_000;
 export const LOBBY_MAX_RECORDS = 50;
+/** Höchstens so viele Namen in `waitingFor`. */
+export const LOBBY_MAX_WAITING_FOR = 5;
 /** Weitere Grenzen: Hook-stdin ≤ 64 KiB, Snapshot-Antwort ≤ 64 KiB. */
 export const LOBBY_MAX_RECORD_BYTES = 1024;

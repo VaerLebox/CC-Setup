@@ -9,6 +9,23 @@ describe('parseLobbyResponse (T-4)', () => {
     expect(parse(snapshot())).toEqual({ active: [member()], idle: ['backend', 'security'] });
   });
 
+  it('accepts waiting-for-agents with valid names and rejects every other waitingFor', () => {
+    const ok = member({ activity: 'waiting-for-agents', waitingFor: ['frontend', 'plugin:x'] });
+    expect(parse(snapshot({ active: [ok] }))?.active[0]).toEqual(ok);
+    const bad = (m: Record<string, unknown>) =>
+      parse(snapshot({ active: [{ ...member(), ...m }] }));
+    const wa = { activity: 'waiting-for-agents' };
+    expect(bad(wa)).toBeNull();
+    expect(bad({ ...wa, waitingFor: [] })).toBeNull();
+    expect(bad({ ...wa, waitingFor: ['a', 'a'] })).toBeNull();
+    expect(bad({ ...wa, waitingFor: ['a', 'b', 'c', 'd', 'e', 'f'] })).toBeNull();
+    expect(bad({ ...wa, waitingFor: ['<b>x</b>'] })).toBeNull();
+    expect(bad({ ...wa, waitingFor: [1] })).toBeNull();
+    expect(bad({ ...wa, waitingFor: 'frontend' })).toBeNull();
+    expect(bad({ ...wa, waitingFor: ['moderator'] })).toBeNull();
+    expect(bad({ activity: 'waiting', waitingFor: ['frontend'] })).toBeNull();
+  });
+
   it('rejects text that is not JSON or not an object', () => {
     expect(parseLobbyResponse('nope')).toBeNull();
     expect(parseLobbyResponse('[]')).toBeNull();

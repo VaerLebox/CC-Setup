@@ -2,6 +2,7 @@ import {
   AGENT_COLORS,
   LOBBY_ACTIVITIES,
   LOBBY_MAX_RECORDS,
+  LOBBY_MAX_WAITING_FOR,
   LOBBY_SNAPSHOT_VERSION,
   type LobbyMember,
 } from '@cc-setup/shared';
@@ -37,6 +38,16 @@ function matches(value: unknown, pattern: RegExp): value is string {
   return typeof value === 'string' && pattern.test(value);
 }
 
+/** `waitingFor` gehört genau zu `waiting-for-agents`: 1 bis 5 Agentennamen, ohne Duplikate. */
+function parseWaitingFor(raw: unknown, activity: string): string[] | null | undefined {
+  if (raw === undefined) return activity === 'waiting-for-agents' ? null : undefined;
+  if (activity !== 'waiting-for-agents') return null;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > LOBBY_MAX_WAITING_FOR) return null;
+  const names = raw as unknown[];
+  if (!names.every((n) => matches(n, NAME) && n !== 'moderator')) return null;
+  return new Set(names).size === names.length ? (names as string[]) : null;
+}
+
 function parseMember(raw: unknown): LobbyMember | null {
   if (!isFields(raw)) return null;
   const { key, role, agentName, instance, state, activity, since } = raw;
@@ -56,7 +67,10 @@ function parseMember(raw: unknown): LobbyMember | null {
   }
   // Der Moderator nur über Rolle und exakten Namen, nie über Präfix oder Schreibweise.
   if ((role === 'moderator') !== (agentName === 'moderator')) return null;
-  return { key, role, agentName, instance, state, activity, since };
+  const waitingFor = parseWaitingFor(raw['waitingFor'], activity);
+  if (waitingFor === null) return null;
+  const base = { key, role, agentName, instance, state, activity, since };
+  return waitingFor === undefined ? base : { ...base, waitingFor };
 }
 
 function parseIdleName(raw: unknown): string | null {

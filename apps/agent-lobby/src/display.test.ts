@@ -2,6 +2,7 @@ import { LOBBY_ACTIVITIES } from '@cc-setup/shared';
 import { describe, expect, it } from 'vitest';
 import {
   ACTIVITY_TEXT,
+  activityText,
   STATE_CLASS,
   STATE_TEXT,
   AGENT_COLORS,
@@ -103,6 +104,20 @@ describe('attention order', () => {
     }
     expect(waitsForUser(member({ state: 'paused', activity: 'error' }))).toBe(false);
     expect(waitsForUser(member({ state: 'working', activity: 'testing' }))).toBe(false);
+  });
+
+  it('does not count waiting-for-agents as waiting for the user', () => {
+    const m = member({ state: 'paused', activity: 'waiting-for-agents', waitingFor: ['qa'] });
+    expect(waitsForUser(m)).toBe(false);
+    expect(sortByAttention([m, member({ key: 'b', state: 'permission' })])[0]?.key).toBe('b');
+  });
+
+  it('shows the names as plain text', () => {
+    const m = { activity: 'waiting-for-agents', waitingFor: ['frontend', 'reviewer'] } as const;
+    expect(activityText({ ...m, waitingFor: [...m.waitingFor] })).toBe(
+      'wartet auf frontend, reviewer',
+    );
+    expect(activityText({ activity: 'waiting' })).toBe('wartet auf dich');
   });
 
   it('sorts waiting members first and keeps the order inside both groups', () => {

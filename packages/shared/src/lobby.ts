@@ -5,6 +5,7 @@ import {
   LOBBY_HOOK_EVENTS,
   LOBBY_MAX_FUTURE_MS,
   LOBBY_MAX_RECORDS,
+  LOBBY_MAX_WAITING_FOR,
   LOBBY_MAX_RECORD_AGE_MS,
   LOBBY_MAX_RECORD_BYTES,
   LOBBY_NOTIFICATIONS,
@@ -223,6 +224,18 @@ function agentNameOf(record: LobbyMemberRecord): string {
   return record.agentId === undefined ? 'moderator' : (record.agentType ?? 'agent');
 }
 
+/** Namen der laufenden (arbeitenden/denkenden) Unter-Agenten genau dieser Sitzung, dedupliziert. */
+function runningAgentNames(entries: readonly Entry[], sessionId: string): string[] {
+  const names = new Set<string>();
+  for (const e of [...entries].sort(compareAge)) {
+    const running = e.state === 'working' || e.state === 'thinking';
+    if (e.record.agentId !== undefined && e.record.sessionId === sessionId && running) {
+      names.add(agentNameOf(e.record));
+    }
+  }
+  return [...names].slice(0, LOBBY_MAX_WAITING_FOR);
+}
+
 function compareAge(a: Entry, b: Entry): number {
   return a.time - b.time || a.key.localeCompare(b.key);
 }
@@ -260,6 +273,13 @@ export function buildLobbySnapshot(
       activity: deriveLobbyActivity(entry.record),
       since: new Date(entry.time).toISOString(),
     };
+    if (member.role === 'moderator' && member.activity === 'waiting') {
+      const waitingFor = runningAgentNames(entries, entry.record.sessionId);
+      if (waitingFor.length > 0) {
+        member.activity = 'waiting-for-agents';
+        member.waitingFor = waitingFor;
+      }
+    }
     return { entry, member };
   });
   members.sort(

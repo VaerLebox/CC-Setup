@@ -277,6 +277,63 @@ describe('deriveLobbyActivity', () => {
   });
 });
 
+describe('buildLobbySnapshot waiting-for-agents', () => {
+  const moderator = (): LobbyMemberRecord => rec('Stop');
+  const sub = (id: string, type: string, extra: Partial<LobbyMemberRecord> = {}) =>
+    rec('PreToolUse', { agentId: id, agentType: type, tool: 'Read', ...extra });
+  const modOf = (records: LobbyMemberRecord[]) =>
+    buildLobbySnapshot(records, [], NOW).active.find((m) => m.role === 'moderator');
+
+  it('lists running sub-agents of the same session, deduplicated', () => {
+    const m = modOf([moderator(), sub('a1', 'frontend'), sub('a2', 'frontend'), sub('a3', 'qa')]);
+    expect(m?.activity).toBe('waiting-for-agents');
+    expect(m?.state).toBe('paused');
+    expect(m?.waitingFor).toEqual(['frontend', 'qa']);
+  });
+
+  it('ignores sub-agents of another session', () => {
+    const m = modOf([
+      moderator(),
+      sub('a1', 'frontend', { sessionId: 's2' }),
+      rec('Stop', { sessionId: 's2' }),
+    ]);
+    expect(m?.activity).toBe('waiting');
+    expect(m?.waitingFor).toBeUndefined();
+  });
+
+  it('ignores stale sub-agents', () => {
+    const m = modOf([
+      moderator(),
+      sub('a1', 'frontend', { ts: iso(-LOBBY_STALE_ACTIVE_MS - MIN) }),
+    ]);
+    expect(m?.activity).toBe('waiting');
+  });
+
+  it('keeps waiting without sub-agents and leaves permission/question/error alone', () => {
+    expect(modOf([moderator()])?.activity).toBe('waiting');
+    expect(modOf([rec('PermissionRequest'), sub('a1', 'qa')])?.activity).toBe('needs-you');
+    expect(modOf([rec('PreToolUse', { tool: 'AskUserQuestion' }), sub('a1', 'qa')])?.activity).toBe(
+      'has-question',
+    );
+    expect(modOf([rec('StopFailure'), sub('a1', 'qa')])?.activity).toBe('error');
+  });
+
+  it('does not change a working moderator or sub-agents', () => {
+    const snap = buildLobbySnapshot(
+      [rec('PreToolUse', { tool: 'Edit' }), sub('a1', 'qa')],
+      [],
+      NOW,
+    );
+    expect(snap.active.every((m) => m.waitingFor === undefined)).toBe(true);
+  });
+
+  it('limits the names to 5', () => {
+    const records = [moderator()];
+    for (let i = 0; i < 8; i += 1) records.push(sub(`a${String(i)}`, `t${String(i)}`));
+    expect(modOf(records)?.waitingFor).toHaveLength(5);
+  });
+});
+
 describe('buildLobbySnapshot', () => {
   it('builds members from records with key, role and name', () => {
     const snap = buildLobbySnapshot(
