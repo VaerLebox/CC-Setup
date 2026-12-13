@@ -21,10 +21,12 @@ Starten: Doppelklick auf „Agenten-Lobby“. Das startet bei Bedarf den Dashboa
 und danach die Lobby. Ein zweiter Doppelklick startet keine zweite Lobby. Fehlt die Lobby,
 erscheint der Hinweis, `pnpm lobby:install` auszuführen.
 
-- **Verstecken / zurückholen:** Fenster minimieren; zurückholen über die Taskleiste.
+- **Verstecken / zurückholen:** die Knöpfe × und − in der schmalen Spalte rechts; − minimiert das Fenster;
+  zurückholen über die Taskleiste.
 - **Lautstärke:** Windows-Lautstärkemixer (Rechtsklick auf den Lautsprecher, „Lautstärkemixer“),
   Regler von `agent-lobby.exe`.
-- **Beenden:** Schließen über den ×-Knopf oben rechts. Die Größe lässt sich per Rand oder
+- **Beenden:** Schließen über den ×-Knopf oben rechts. Das Fenster hat keine Kopfzeile; ziehen lässt es sich
+  an freien Flächen. Die Größe lässt sich per Rand oder
   Ecke ziehen (Mindestgröße 320×240); sie wird nicht gemerkt. Der
   Dashboard-Dienst läuft weiter; beenden mit der Verknüpfung „Claude Agents beenden“.
 
@@ -32,7 +34,8 @@ erscheint der Hinweis, `pnpm lobby:install` auszuführen.
 
 Jeder Agent ist das nachgebaute Claude-Code-Maskottchen als Inline-Pixel-SVG, je Agent in
 fester Farbe (Tabelle in `display.ts`, unbekannte Namen grau). Wer auf dich wartet (Erlaubnis,
-Rückfrage), steht oben und trägt ein rotes „!“-Abzeichen an der Figur.
+Rückfrage), steht oben und trägt ein rotes „!“-Abzeichen an der Figur. Der Moderator steht immer
+ganz oben, nie in der Reihe der nicht arbeitenden Agenten; ohne Sitzung zeigt er „schläft…“.
 
 ## Aufbau
 
@@ -42,6 +45,10 @@ Rückfrage), steht oben und trägt ein rotes „!“-Abzeichen an der Figur.
 - `src-tauri/` – Rust-Hülle: Fensterkonfiguration, genau eine Capability, zwei Befehle:
   `fetch_lobby` (bedingte Abfrage mit ETag/304 gegen `127.0.0.1:4317`) und `play_alert`
   (eingebettete WAV per `PlaySoundW`, höchstens alle 5 s).
+- App-Icon: `src-tauri/icons/icon.ico` zeigt das Maskottchen und wird aus `src/mascot-pixels.json`
+  (gemeinsame Quelle mit `Mascot.tsx`) erzeugt: `node scripts/generate-icon.mjs`. Nach einem Update
+  `pnpm lobby:install` und `scripts/install-dashboard-shortcuts.cmd` erneut ausführen. Zeigt Windows
+  kurz noch das alte Symbol, liegt das am Icon-Cache; Verknüpfung neu anlegen oder neu anmelden.
 - Die App speichert nichts (kein `localStorage`, keine Dateien).
 
 ## Befehle

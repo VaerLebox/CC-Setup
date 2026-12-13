@@ -3,6 +3,7 @@ import {
   LOBBY_COMMAND_KINDS,
   LOBBY_ERRORS,
   LOBBY_HOOK_EVENTS,
+  LOBBY_MARKERS,
   LOBBY_MAX_FUTURE_MS,
   LOBBY_MAX_RECORDS,
   LOBBY_MAX_WAITING_FOR,
@@ -14,6 +15,7 @@ import {
   LOBBY_STALE_ACTIVE_MS,
   LOBBY_STALE_WAITING_MS,
   LOBBY_TOOLS,
+  LOBBY_WAITING_ON,
   type LobbyActivity,
   type LobbyMember,
   type LobbyMemberRecord,
@@ -82,7 +84,23 @@ function parseOptionals(raw: Fields): Partial<LobbyMemberRecord> | null {
     // Unbekannte Fehlerarten verwerfen nicht die Datei, sie werden 'unknown'.
     out.error = oneOf(LOBBY_ERRORS, raw['error']) ? raw['error'] : 'unknown';
   }
+  if (raw['waitingOn'] !== undefined) {
+    if (!oneOf(LOBBY_WAITING_ON, raw['waitingOn'])) return null;
+    out.waitingOn = raw['waitingOn'];
+  }
+  if (raw['marker'] !== undefined) {
+    if (!oneOf(LOBBY_MARKERS, raw['marker'])) return null;
+    out.marker = raw['marker'];
+  }
   return out;
+}
+
+/** Widersprüchliche Kombinationen aus Ereignis, Marker, agentId und waitingOn (ADR 0009). */
+function isConsistent(event: string, o: Partial<LobbyMemberRecord>): boolean {
+  if (event === 'SubagentStop') return o.marker === 'agent-gone' && o.agentId !== undefined;
+  if (o.marker === 'agent-gone') return false;
+  if (o.marker === 'needs-user' && (event !== 'Stop' || o.agentId !== undefined)) return false;
+  return o.waitingOn === undefined || event === 'Stop';
 }
 
 /** Prüft den Inhalt einer Zustandsdatei (Typ, Größe, Format); ungültig → null. Zusatzfelder entfallen. */
@@ -105,6 +123,7 @@ export function parseLobbyMemberRecord(text: string, now: Date): LobbyMemberReco
   if (optionals === null) return null;
   // Eine Notification ohne bekannten Typ hat keine Bedeutung für die Anzeige.
   if (event === 'Notification' && optionals.notification === undefined) return null;
+  if (!isConsistent(event, optionals)) return null;
   return {
     v: LOBBY_RECORD_VERSION,
     ts: raw['ts'] as string,
@@ -121,6 +140,7 @@ export function deriveLobbyState(record: LobbyMemberRecord): LobbyState {
     case 'Stop':
     case 'StopFailure':
     case 'Interrupt':
+    case 'SubagentStop':
       return 'paused';
     case 'PreToolUse':
       return record.tool === 'AskUserQuestion' ? 'question' : 'working';
@@ -167,6 +187,7 @@ export function deriveLobbyActivity(record: LobbyMemberRecord): LobbyActivity {
   if (state === 'permission') return 'needs-you';
   if (state === 'question') return 'has-question';
   if (record.event === 'StopFailure') return 'error';
+  if (record.event === 'Stop' && record.waitingOn === 'checks') return 'waiting-for-checks';
   if (state === 'paused') return 'waiting';
   const byType =
     record.agentType === undefined ? undefined : AGENT_TYPE_ACTIVITY.get(record.agentType);
@@ -201,12 +222,44 @@ const STATE_ORDER: Record<LobbyState, number> = {
   paused: 4,
 };
 
-/** Frische, nicht verwaiste Einträge; je Mitglied gewinnt der neueste. */
+function isUsable(record: LobbyMemberRecord, now: Date): number | null {
+  const time = parseTime(record.ts);
+  return time !== null && isInWindow(time, now) ? time : null;
+}
+
+/** Sitzungen mit gültiger, nicht veralteter Merkdatei „braucht Marc“. */
+function needyEntries(records: readonly LobbyMemberRecord[], now: Date): Set<string> {
+  const sessions = new Set<string>();
+  for (const record of records) {
+    if (record.marker !== 'needs-user') continue;
+    const time = isUsable(record, now);
+    if (time !== null && now.getTime() - time <= LOBBY_STALE_WAITING_MS) {
+      sessions.add(record.sessionId);
+    }
+  }
+  return sessions;
+}
+
+/** Agenten mit Grabstein: nie anzeigen, unabhängig von Zeitstempeln. */
+function goneAgents(records: readonly LobbyMemberRecord[], now: Date): Set<string> {
+  const gone = new Set<string>();
+  for (const record of records) {
+    if (record.marker === 'agent-gone' && record.agentId !== undefined && isUsable(record, now)) {
+      gone.add(record.agentId);
+    }
+  }
+  return gone;
+}
+
+/** Frische, nicht verwaiste Zustandseinträge (ohne Marker, ohne Grabstein-Agenten); je Mitglied gewinnt der neueste. */
 function liveEntries(records: readonly LobbyMemberRecord[], now: Date): Entry[] {
+  const gone = goneAgents(records, now);
   const newest = new Map<string, Entry>();
   for (const record of records) {
-    const time = parseTime(record.ts);
-    if (time === null || !isInWindow(time, now)) continue;
+    if (record.marker !== undefined || record.event === 'SubagentStop') continue;
+    if (record.agentId !== undefined && gone.has(record.agentId)) continue;
+    const time = isUsable(record, now);
+    if (time === null) continue;
     const key = keyOf(record);
     const known = newest.get(key);
     if (known === undefined || known.time < time) {
@@ -247,6 +300,7 @@ export function buildLobbySnapshot(
   now: Date,
 ): LobbySnapshot {
   const entries = liveEntries(records, now);
+  const needy = needyEntries(records, now);
   const errors: LobbySnapshot['errors'] = [];
   if (entries.length > LOBBY_MAX_RECORDS) {
     // Die neuesten behalten.
@@ -273,13 +327,17 @@ export function buildLobbySnapshot(
       activity: deriveLobbyActivity(entry.record),
       since: new Date(entry.time).toISOString(),
     };
-    if (member.role === 'moderator' && member.activity === 'waiting') {
+    if (
+      member.role === 'moderator' &&
+      (member.activity === 'waiting' || member.activity === 'waiting-for-checks')
+    ) {
       const waitingFor = runningAgentNames(entries, entry.record.sessionId);
       if (waitingFor.length > 0) {
         member.activity = 'waiting-for-agents';
         member.waitingFor = waitingFor;
       }
     }
+    if (member.role === 'moderator' && needy.has(entry.record.sessionId)) member.needsUser = true;
     return { entry, member };
   });
   members.sort(

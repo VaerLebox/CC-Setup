@@ -8,6 +8,7 @@ export const ACTIVITY_TEXT: Readonly<Record<LobbyActivity, string>> = {
   error: 'hat sich verschluckt',
   waiting: 'wartet auf dich',
   'waiting-for-agents': 'wartet auf Agenten',
+  'waiting-for-checks': 'wartet auf GitHub-Prüfungen',
   'analyzing-security': 'analysiert Sicherheit',
   designing: 'entwirft Ideen',
   testing: 'testet',
@@ -47,7 +48,7 @@ export const STATE_CLASS: Readonly<Record<LobbyState, string>> = {
 
 const MODERATOR_NAME = 'moderator';
 
-function isModerator(member: LobbyMember): boolean {
+export function isModerator(member: Pick<LobbyMember, 'role' | 'agentName'>): boolean {
   return member.role === 'moderator' && member.agentName === MODERATOR_NAME;
 }
 
@@ -98,16 +99,30 @@ const WAITING_ACTIVITIES: ReadonlySet<LobbyActivity> = new Set([
   'waiting',
 ]);
 
-/** Wartet das Mitglied auf Marc (Erlaubnis, Rückfrage oder entsprechende Aktivität)? */
-export function waitsForUser(member: Pick<LobbyMember, 'state' | 'activity'>): boolean {
-  return WAITING_STATES.has(member.state) || WAITING_ACTIVITIES.has(member.activity);
+/**
+ * Wartet das Mitglied auf Marc (Merkdatei `needsUser`, Erlaubnis, Rückfrage oder entsprechende
+ * Aktivität)? `waiting-for-agents`/`waiting-for-checks` allein zählen nicht.
+ */
+export function waitsForUser(
+  member: Pick<LobbyMember, 'state' | 'activity'> & { needsUser?: true },
+): boolean {
+  return (
+    member.needsUser === true ||
+    WAITING_STATES.has(member.state) ||
+    WAITING_ACTIVITIES.has(member.activity)
+  );
 }
 
-/** Wartende zuerst; innerhalb der Gruppen bleibt die bisherige Reihenfolge (stabil). */
-export function sortByAttention<T extends Pick<LobbyMember, 'state' | 'activity'>>(
-  members: readonly T[],
-): T[] {
-  return [...members.filter(waitsForUser), ...members.filter((m) => !waitsForUser(m))];
+/** Moderator zuerst, dann Wartende, dann der Rest; innerhalb der Gruppen bleibt die Reihenfolge (stabil). */
+export function sortByAttention<
+  T extends Pick<LobbyMember, 'state' | 'activity' | 'role' | 'agentName' | 'needsUser'>,
+>(members: readonly T[]): T[] {
+  const rest = members.filter((m) => !isModerator(m));
+  return [
+    ...members.filter(isModerator),
+    ...rest.filter(waitsForUser),
+    ...rest.filter((m) => !waitsForUser(m)),
+  ];
 }
 
 /** Vergleichsschlüssel: gleiche Anzeige → gleicher Schlüssel (ohne `generatedAt`). */

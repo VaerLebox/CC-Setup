@@ -1,19 +1,8 @@
 import { IDLE_COLOR, agentColor } from '../display.js';
+import pixels from '../mascot-pixels.json' with { type: 'json' };
 
-// Pixelraster (11 x 7): Körper, Arme, vier Beine. Augen separat in dunkel.
-const BODY = [
-  [1, 0, 9, 3],
-  [0, 2, 11, 1],
-  [1, 3, 9, 1],
-  [2, 4, 1, 2],
-  [4, 4, 1, 2],
-  [6, 4, 1, 2],
-  [8, 4, 1, 2],
-] as const;
-const EYES = [
-  [3, 1, 1, 1],
-  [7, 1, 1, 1],
-] as const;
+// Pixelraster (11 x 6) aus der gemeinsamen Quelle, die auch das App-Icon-Skript nutzt.
+const { body: BODY, eyes: EYES, eyeColor: EYE_COLOR } = pixels;
 
 /** Nachgebautes Maskottchen als Inline-SVG; Farbe nur aus der festen Tabelle. */
 export function Mascot({ name, idle = false }: { name: string; idle?: boolean }) {
@@ -30,7 +19,7 @@ export function Mascot({ name, idle = false }: { name: string; idle?: boolean })
         <rect key={`b${String(x)}-${String(y)}`} x={x} y={y} width={w} height={h} fill={color} />
       ))}
       {EYES.map(([x, y, w, h]) => (
-        <rect key={`e${String(x)}`} x={x} y={y} width={w} height={h} fill="#1e1e24" />
+        <rect key={`e${String(x)}`} x={x} y={y} width={w} height={h} fill={EYE_COLOR} />
       ))}
     </svg>
   );

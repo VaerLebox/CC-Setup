@@ -14,23 +14,7 @@ body,
 }
 #root {
   display: flex;
-  flex-direction: column;
-}
-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.25rem 0.5rem;
-  background: #2d2d36;
-  user-select: none;
-}
-header button + button {
-  margin-left: 0.5rem;
-}
-header .title {
-  flex: 1;
-  padding: 0.25rem 0;
-  font-weight: 600;
+  flex-direction: row;
 }
 button {
   font: inherit;
@@ -47,6 +31,7 @@ button:focus-visible {
 }
 main {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -61,17 +46,19 @@ ul {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  padding: 0.125rem 0.25rem;
 }
 .active li {
   display: flex;
   align-items: center;
   gap: 0.75rem;
   padding: 0.25rem 0.5rem;
+  border: 2px solid transparent;
   border-radius: 0.5rem;
 }
 .active li.alert {
   background: #4a2a2a;
-  outline: 2px solid #ff8a80;
+  border-color: #ff8a80;
 }
 .avatar {
   position: relative;
@@ -153,4 +140,26 @@ ul {
 .notice {
   margin: 0.5rem;
   color: #cfcfd6;
+}
+aside.controls {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  box-sizing: border-box;
+  width: 2.75rem;
+  padding: 0.5rem 0;
+  border-left: 1px solid #3b3b47;
+  user-select: none;
+}
+button.round {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border-radius: 50%;
+  line-height: 1;
+}
+button.round:hover {
+  background: #55556a;
 }
