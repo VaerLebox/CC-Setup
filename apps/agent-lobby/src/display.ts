@@ -47,7 +47,7 @@ export const STATE_CLASS: Readonly<Record<LobbyState, string>> = {
 
 const MODERATOR_NAME = 'moderator';
 
-function isModerator(member: LobbyMember): boolean {
+export function isModerator(member: Pick<LobbyMember, 'role' | 'agentName'>): boolean {
   return member.role === 'moderator' && member.agentName === MODERATOR_NAME;
 }
 
@@ -103,11 +103,16 @@ export function waitsForUser(member: Pick<LobbyMember, 'state' | 'activity'>): b
   return WAITING_STATES.has(member.state) || WAITING_ACTIVITIES.has(member.activity);
 }
 
-/** Wartende zuerst; innerhalb der Gruppen bleibt die bisherige Reihenfolge (stabil). */
-export function sortByAttention<T extends Pick<LobbyMember, 'state' | 'activity'>>(
-  members: readonly T[],
-): T[] {
-  return [...members.filter(waitsForUser), ...members.filter((m) => !waitsForUser(m))];
+/** Moderator zuerst, dann Wartende, dann der Rest; innerhalb der Gruppen bleibt die Reihenfolge (stabil). */
+export function sortByAttention<
+  T extends Pick<LobbyMember, 'state' | 'activity' | 'role' | 'agentName'>,
+>(members: readonly T[]): T[] {
+  const rest = members.filter((m) => !isModerator(m));
+  return [
+    ...members.filter(isModerator),
+    ...rest.filter(waitsForUser),
+    ...rest.filter((m) => !waitsForUser(m)),
+  ];
 }
 
 /** Vergleichsschlüssel: gleiche Anzeige → gleicher Schlüssel (ohne `generatedAt`). */
