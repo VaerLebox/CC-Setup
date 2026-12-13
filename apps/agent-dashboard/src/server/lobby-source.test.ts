@@ -47,7 +47,32 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+type EnvTable = Record<string, string | undefined>;
+
 describe('lobbyDir', () => {
+  it('uses an absolute XDG_STATE_HOME even when HOME is missing', () => {
+    expect(lobbyDir({ XDG_STATE_HOME: '/x/state' })).toBe(
+      path.join('/x/state', 'cc-setup', 'lobby'),
+    );
+  });
+
+  it('(#177) matches resolveLobbyDir of the hook for every XDG_STATE_HOME x HOME case', async () => {
+    const hookUrl = new URL('../../../../.claude/hooks/lobby-event.mjs', import.meta.url).href;
+    const hook = (await import(/* @vite-ignore */ hookUrl)) as {
+      resolveLobbyDir: (env: EnvTable) => string | null;
+    };
+    const xdgCases: (string | undefined)[] = [undefined, '/x/state', 'relative', ''];
+    const homeCases: (string | undefined)[] = [undefined, 'relative', '', '/h'];
+    for (const XDG_STATE_HOME of xdgCases) {
+      for (const HOME of homeCases) {
+        const env: EnvTable = {};
+        if (XDG_STATE_HOME !== undefined) env.XDG_STATE_HOME = XDG_STATE_HOME;
+        if (HOME !== undefined) env.HOME = HOME;
+        expect(lobbyDir(env), JSON.stringify(env)).toBe(hook.resolveLobbyDir(env));
+      }
+    }
+  });
+
   it('(T-5) uses XDG_STATE_HOME when absolute, else HOME/.local/state', () => {
     expect(lobbyDir({ XDG_STATE_HOME: '/x/state', HOME: '/h' })).toBe(
       path.join('/x/state', 'cc-setup', 'lobby'),
@@ -80,6 +105,22 @@ describe('reading the lobby folder', () => {
       expect(snapshot.active).toEqual([]);
       expect(snapshot.errors).toEqual([]);
       expect(logs).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('options.dir takes precedence over lobbyDir(process.env)', async () => {
+    const stateHome = path.join(root, 'state');
+    fs.mkdirSync(path.join(stateHome, 'cc-setup', 'lobby'), { recursive: true });
+    fs.writeFileSync(
+      path.join(stateHome, 'cc-setup', 'lobby', 'session-abc-1.json'),
+      JSON.stringify(record()),
+    );
+    vi.stubEnv('XDG_STATE_HOME', stateHome);
+    try {
+      const snapshot = await source()();
+      expect(snapshot.active).toEqual([]);
     } finally {
       vi.unstubAllEnvs();
     }
