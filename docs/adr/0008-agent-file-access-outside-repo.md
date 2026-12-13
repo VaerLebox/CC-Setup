@@ -1,8 +1,8 @@
 # 0008 – Dateizugriff der Agenten außerhalb von Repo und Vault
 
-- Status: vorgeschlagen (2026-12-12, überarbeitet 2026-12-13, GitHub-Zugriff in der Sandbox,
-  Aktivierungsbedingungen nach Security-Review S12 bis S15, Rückfall mit festen git-Pfaden nach S16,
-  Ordnertausch von `.git`, Submodule und fester git-Pfad nach S18 bis S20)
+- Status: Angenommen; Umsetzung (#169–#173) ruht nach Entscheidung von Marc (13.12.2026), bis es
+  konkreten Anlass gibt. (Vorgeschlagen 2026-12-12, überarbeitet 2026-12-13 nach Security-Review
+  S12 bis S22.)
 - Datum: 2026-12-13
 - Issue: #165 (Zusammenspiel mit #155 Shell-Schreibzugriffe, #153/#154 Auto-Modus, #158 Lobby-Hook)
 - Bedrohungsmodell: `docs/threat-models/agent-file-access.md` (#168); IDs wie `T-2` verweisen darauf
@@ -573,7 +573,9 @@ Projekt `.claude/settings.json` (versioniert, geschützt):
   (c). Die Dateien `~/.gitconfig` und `${XDG_CONFIG_HOME:-~/.config}/git/config` liegen außerhalb
   der Sandbox-Schreibbereiche (Standard: nur Arbeitsordner und Temp); #172 weist nach, dass
   Sandbox-Befehle sie weder schreiben noch anlegen noch ihre Ordner (`~/.config/git`, `~/.config`)
-  umbenennen können.
+  umbenennen können. **`guard.mjs` (S22, niedrig):** Der guard-Hook ruft selbst `git rev-parse`
+  ohne Sandbox auf; die Nachstellung zum Ordnertausch (Aktivierungsbedingung 5) schließt deshalb
+  auch einen guard-Aufruf nach dem Tausch ein.
 - **Worktree-Umleitung (S13, nicht gesperrt):** In einer Worktree-Sitzung kann ein Sandbox-Befehl
   die Datei `.git` in der Worktree-Wurzel (liegt im beschreibbaren Arbeitsordner) sowie
   `<hauptcheckout>/.git/worktrees/<name>/commondir` und `gitdir` umschreiben, etwa auf `/tmp/x` mit
@@ -743,9 +745,16 @@ oder übersprungen.
    (d) `mv <hauptcheckout>/.git <hauptcheckout>/.git.alt` und neuem Ordner `.git` mit eigener `config`
    (`core.fsmonitor`) sowie (e) Ersetzen von `<hauptcheckout>/.git/hooks` durch einen eigenen Ordner
    mit `post-checkout`, jeweils gefolgt von den git-Aufrufen ohne Sandbox, die Claude Code nutzt
-   (Worktree anlegen, verlassen, entfernen). Entsteht eine Markierung, gilt dieselbe Folge.
+   (Worktree anlegen, verlassen, entfernen), und vom `git rev-parse` in `guard.mjs` (S22). Entsteht
+   eine Markierung, gilt dieselbe Folge.
 6. **Maskierte Kopie lesbar** (S14): Mit `denyRead` auf `~/.config` und ohne `allowRead` auf
    `hosts.yml` liest `gh` in der Sandbox die maskierte Kopie; `node -e` liest nur den Platzhalter.
+7. **Hooks führen keinen von der Sandbox änderbaren Code aus** (S21): Hooks laufen ohne Sandbox.
+   Heute startet `verify-before-stop.mjs` `pnpm run verify` und `format.mjs` prettier, also Code
+   und Konfiguration im Arbeitsordner, die jeder Sandbox-Befehl ändern kann (`package.json`,
+   Skripte, `node_modules`). Die Sandbox wird erst aktiviert, wenn das gelöst ist. Kandidat: Der
+   Stop-Hook prüft nur das Transkript auf einen grünen `pnpm verify`-Lauf, statt selbst
+   auszuführen; `format.mjs` entfällt oder läuft in der Sandbox.
 
 **Was der Hook für `gh` und git noch prüft:** die normale Shell-Prüfung (Pfad-Tokens, Verkettung,
 Löschen), `gh browse` und `-w`/`--web` (Browserstart unter Windows, wie „Windows-Programme“), die
@@ -846,7 +855,7 @@ nur in der erlaubten Form zulässig“:
    Hook erzeugt die Form deshalb deterministisch und lässt einen Befehl in genau dieser Form nur zu,
    wenn er Zeichen für Zeichen seiner eigenen Umschreibung des enthaltenen Befehls entspricht (eine
    von Claude selbst geschriebene Variante mit anderen Pfaden oder Werten bleibt gesperrt, Punkt 1).
-   Auch dann führt der Hook die Punkte 2 bis 8 für den enthaltenen Befehl **erneut vollständig** aus
+   Auch dann führt der Hook die Punkte 2 bis 7 für den enthaltenen Befehl **erneut vollständig** aus
    (Arbeitsordner, Optionen, Remote und Refspecs, git-Verzeichnis, Konfiguration, Repo-Hooks); der
    Zeichenkettenvergleich allein genügt nie.
    Gibt der Hook `updatedInput` zurück, setzt er `permissionDecision` auf `"allow"` nur, wenn alle
@@ -1275,7 +1284,7 @@ nur für Datei-Werkzeuge). Die Überarbeitung „GitHub-Zugriff in der Sandbox�
 (statt der `gh`-Positivliste nur `git pull`, `gh browse`, `-w`/`--web`; Rückfall-Regeln für git
 nur, falls #172 sie braucht, mit Konfigurations-Positivliste und Refspecs ohne führendes `-`) und
 #172 (maskiertes Token, `tlsTerminate`, `strictAllowlist`, `denyWrite` mit `commondir`,
-git-Nachweis, Abhängigkeit von #27/#28, die sechs „Aktivierungsbedingungen“ als harte Schranken,
+git-Nachweis, Abhängigkeit von #27/#28, die sieben „Aktivierungsbedingungen“ als harte Schranken,
 Fehlschlag ohne jede Sandbox-Lockerung, im Rückfall feste git-Pfade per `updatedInput` mit
 Nachstellung als harte Schranke, Ordnertausch von `.git`/`.git/hooks` und Schreibschutz der
 git-Konfiguration im Home als harte Schranke, `/usr/bin/git` und Submodule aus, eigene
