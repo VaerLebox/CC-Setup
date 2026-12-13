@@ -13,44 +13,55 @@
   (Lesen, Suchen, Bearbeiten, Anlegen, Shell-Befehl), ob der Pfad in einem freien Bereich liegt.
   Wenn nicht, bekommt der Agent die Meldung „braucht Marcs ausdrückliche Freigabe per Text“, es
   erscheint keine Klick-Abfrage. (2) Die eingebaute Sandbox von Claude Code sperrt Shell-Befehlen
-  zusätzlich auf Betriebssystem-Ebene das Lesen von `C:` (`/mnt`), ausgenommen dein Brain-Ordner.
-  Damit greifen auch Umwege wie kleine Node- oder Python-Skripte nicht.
+  zusätzlich auf Betriebssystem-Ebene das Lesen von `C:` (`/mnt` und weitere Windows-Laufwerks-
+  Einhängungen), ausgenommen dein Brain-Ordner, und das Lesen von Linux-Einstellungen mit
+  Zugangsdaten (`~/.ssh`, `~/.config`, Shell-Verlauf, Claude-Anmeldung). Damit greifen auch Umwege
+  wie kleine Node- oder Python-Skripte nicht.
 - **Frei bleiben:** Repo mit Worktrees, Brain (auch über `~/brain`), Temp/Scratchpad, Werkzeug-
-  Ordner (Node, pnpm, Caches), der Claude-Ordner `~/.claude` und die Orte, die das Setup schon heute
-  nutzt (Tabelle unten). Einige davon nur zum Lesen.
-- **Alles andere braucht deine Freigabe per Text**, egal ob Lesen, Bearbeiten oder Anlegen (auch
-  ausführbare Dateien wie `.exe`, `.ps1`, `.lnk`). Eine bloße Benachrichtigung gibt es nicht mehr.
+  Ordner (Node, pnpm, Caches), im Claude-Ordner `~/.claude` nur die Daten dieses Projekts und die
+  Pläne, und die Orte, die das Setup schon heute nutzt (Tabelle unten). Einige davon nur zum Lesen.
+- **Alles andere braucht deine Freigabe per Text**, egal ob Lesen, Bearbeiten oder Anlegen. Auch
+  ausführbare Dateien und Skripte (`.exe`, `.ps1`, `.py`, `.mjs` …) in Temp und Brain brauchen
+  eine Freigabe. Eine bloße Benachrichtigung gibt es nicht mehr.
 - **Löschen außerhalb der freien Bereiche machst du selbst.** Agenten dürfen dort nichts löschen,
   auch nicht mit Freigabe. Sie nennen dir, was weg kann, und du löschst es im Explorer oder Terminal.
 - **Freigabe:** Der Moderator fragt dich per Text („Agent X möchte `…` anlegen, um …“). Du antwortest
   mit dem getippten Befehl `/freigabe <art> <pfad>`, also `lesen`, `bearbeiten` oder `anlegen`. Die
   Art erlaubt genau die Zugriffe, die dafür nötig sind (wer anlegen darf, darf die neue Datei auch
-  schreiben). Nur dieser von dir getippte Befehl wirkt. Agenten können ihn nicht
+  schreiben, auch mit Shell-Befehlen wie einem Compiler). Nur dieser von dir getippte Befehl wirkt.
+  Agenten können ihn nicht
   auslösen, und die Freigabe-Liste ist für Agenten schreibgeschützt. Zurücknehmen mit
   `/freigabe-entziehen <pfad>`, Überblick mit `/freigaben`.
 - **Immer gesperrt** (auch mit Freigabe): Einstellungsdateien (Dotfiles wie `~/.bashrc`, Ordner wie
   `~/.config`) und der Windows-Ordner `AppData`, Autostart- und Programm-Ordner, die Regeln selbst
-  (Settings, Hooks, Freigabe-Liste) und `.git`-Interna. Einzige Ausnahme: Agenten dürfen
-  `%LOCALAPPDATA%\ClaudeAgents\` (Logs des Dashboards) und `~/.gitconfig` **lesen**. Ändern,
-  Anlegen und Löschen bleibt dort gesperrt, auch mit Freigabe. Alles andere in `AppData` und in
-  Einstellungsdateien bleibt für jede Zugriffsart gesperrt.
+  (Settings, Hooks, Freigabe-Liste), Claudes Erinnerungen (`memory/`), Claude-Anmeldung und
+  -Verlauf, Windows-Kurznamen wie `PROGRA~1` und `.git`-Interna. Einzige Ausnahme: Agenten dürfen
+  `%LOCALAPPDATA%\ClaudeAgents\` (Logs des Dashboards) und `~/.gitconfig` **lesen**, und zwar nur
+  mit den Datei-Werkzeugen. Ändern, Anlegen und Löschen bleibt dort gesperrt, auch mit Freigabe.
+  Alles andere in `AppData` und in Einstellungsdateien bleibt für jede Zugriffsart gesperrt.
 - **Notausgang:** Sperrt der Wächter wegen eines Fehlers alles, startest du selbst eine einzelne
-  Sitzung ohne Hooks und lässt ihn darin reparieren (Anleitung `docs/notausgang.md`, siehe
+  Sitzung ohne Hooks (Stufe 1) oder, falls die Sandbox das Problem ist, ohne Hooks und Sandbox
+  (Stufe 2) und lässt ihn darin reparieren (Anleitung `docs/notausgang.md`, Befehle unter
   „Notausgang“). Agenten können diesen Weg nicht nutzen.
 - **Schnell:** Der Wächter prüft jeden Werkzeugaufruf ohne Netzwerk, ohne KI und ohne Ordner zu
-  durchsuchen, im Mittel unter 50 ms (siehe „Laufzeitgrenzen“).
+  durchsuchen, im Mittel unter 50 ms. Alle Zahlen stehen an einer Stelle: „Grenzwerte“.
 - **Ausführbare Dateien im Repo** bleiben erlaubt (Review und CI prüfen sie). Der Moderator nennt
   dir neue oder geänderte ausführbare Dateien ausdrücklich in seinem Bericht.
 - **Agenten starten keine Windows-Programme.** Desktop-Verknüpfungen, Starts per `cmd.exe`/WSL und
   die n8n-Skripte startest du selbst, außerhalb von Claude Code. Die Regeln gelten nur für Agenten.
 - **Für dich zu tun (einmalig):** `sudo apt-get install socat` in WSL (für die Sandbox), die
-  geschützten PRs freigeben und in #172 entscheiden, wie `gh` und `git push` in der Sandbox an
-  ihren GitHub-Zugang kommen (siehe „Sandbox und Read-deny-Regeln“).
+  geschützten PRs freigeben und in #172 bestätigen, dass `gh` und `git push` außerhalb der Sandbox
+  laufen, damit das GitHub-Token für Shell-Befehle gesperrt bleiben kann (siehe „Sandbox und
+  Read-deny-Regeln“).
 
 ## Kontext
 
 - Claude Code läuft in WSL2 (Ubuntu). DrvFs mountet ganz `C:` unter `/mnt/c`; der Vault liegt unter
   `/mnt/c/Users/schlu/Desktop/Brain`, also mitten im Desktop. `~/brain` ist ein Symlink darauf.
+  Docker Desktop hängt zusätzlich einen Windows-Ordner per DrvFs unter `/Docker/host` ein
+  (`/proc/self/mountinfo`: Typ `9p`, `aname=drvfs`); weitere solche Einhängungen sind möglich.
+- Auf DrvFs lösen 8.3-Kurznamen auf (`/mnt/c/PROGRA~1` ist `Program Files`), `realpath` behält
+  aber den Kurznamen bei. Namensbasierte Sperren lassen sich so umgehen.
 - Heute können Agenten im Auto-Modus (#154) alles lesen, was Marcs Linux-Benutzer lesen kann. Die
   vorhandenen deny-Regeln decken nur Geheimnisse ab (`.env`, Schlüssel, n8n, Credentials, in Marcs
   Benutzer-Settings zusätzlich `~/.config/gh`).
@@ -131,6 +142,12 @@
   Weiterlaufen ohne Sandbox.
 - Standard: Sandbox-Befehle schreiben nur im Arbeitsordner, Temp und `additionalDirectories`;
   Schreiben in `.git/hooks`, `.git/config`, `.claude`-Settings und `.mcp.json` scheitert ohnehin.
+- Lesen ist standardmäßig fast überall erlaubt. Ab 2.1.341 verbirgt die Sandbox einige
+  Zugangsdaten (`~/.ssh` außer öffentlichen Schlüsseln, Claudes Anmelde-Token u. a.), aber
+  ausdrücklich nicht `~/.claude.json`, die GitHub-CLI, Git über HTTPS oder Windows-Profile.
+- `Edit(path)`-allow-Regeln werden zu `allowWrite`, `Read(path)`-deny-Regeln zu `denyRead`.
+  Änderungen an diesen Listen während einer Sitzung übernimmt Claude Code laut Settings-Referenz
+  in die laufende Sitzung („applies the change to the running session“).
 - Netzwerk läuft über einen Proxy; im Auto-Modus entscheidet der Klassifizierer über neue Hosts.
 - `permissions.blockReadsOutsideWorkingDirectories` (ab 2.1.257): „No allow rule lets Claude's file
   tools through either block“, ein Hook kann es also nicht für einzelne freigegebene Dateien
@@ -160,8 +177,21 @@ aufgelöst, `..` entfernt (`path.resolve`), Unicode NFC. Danach wird zusätzlich
 geprüft: bei existierenden Pfaden `realpath`, bei nicht existierenden `realpath` des tiefsten
 existierenden Elternordners plus der Rest (T-2). Gesperrt ist, wenn **einer** der beiden Pfade
 gesperrt ist. Präfixe werden nur an Pfadgrenzen verglichen (`dir + '/'`, sonst passt `…/Brain-privat`
-auf `…/Brain`). Unter `/mnt/<laufwerk>/` wird case-insensitiv verglichen. UNC-Pfade (`\\server\…`,
-`\\wsl$\…`, `\\wsl.localhost\…`, `\\?\…`) sind immer gesperrt.
+auf `…/Brain`). UNC-Pfade (`\\server\…`, `\\wsl$\…`, `\\wsl.localhost\…`, `\\?\…`) sind immer
+gesperrt.
+
+**Windows-Bereiche** sind `/mnt/<laufwerk>/` und jede weitere DrvFs-Einhängung. Der Hook liest dazu
+je Aufruf einmal `/proc/self/mountinfo` (eine bekannte Datei, kein Scan) und nimmt jeden
+Einhängepunkt vom Typ `drvfs` oder `9p` mit `aname=drvfs` dazu (heute `/Docker/host`). In
+Windows-Bereichen gilt:
+
+- Vergleich case-insensitiv.
+- **8.3-Kurznamen sind hart gesperrt:** Passt ein Pfadteil unterhalb des Einhängepunkts auf
+  `/~\d/` (zum Beispiel `PROGRA~1`, `STARTM~1`, `CLAUDE~1.LNK`), ist der Pfad für jede Art
+  gesperrt, ohne Freigabe (Stufe 1). Der Freigabe-Hook lehnt solche Pfade ebenfalls ab. Agenten
+  verwenden die langen Namen.
+- Alles, was nicht ausdrücklich frei ist, fällt unter „Rest“ (Freigabe nötig), auch unter
+  `/Docker/host`.
 
 **Repo-Wurzeln** werden nur aus `CLAUDE_PROJECT_DIR` abgeleitet, ohne git-Aufruf (Laufzeit, siehe
 unten): Ist `<CLAUDE_PROJECT_DIR>/.git` ein Ordner, ist `CLAUDE_PROJECT_DIR` der Hauptcheckout. Ist
@@ -175,104 +205,146 @@ auf `<hauptcheckout>/.git/worktrees/<name>` zeigt und `CLAUDE_PROJECT_DIR` selbs
 
 Zugriffsarten: **lesen** (Read, Grep, Glob, Shell-Token), **bearbeiten** (Edit, MultiEdit,
 NotebookEdit, Write auf eine bestehende Datei), **anlegen** (Write auf eine nicht existierende
-Datei), **löschen** (nur per Shell, `rm`/`rmdir`/`unlink`/`mv` als Quelle/`find -delete` usw.).
-Löschen ist für Agenten nur in Repo, Worktrees und Temp erlaubt. Außerhalb davon gibt es dafür
-**keine Freigabe-Art**: Marc löscht selbst (Entscheidung 2026-12-13). Der Agent nennt ihm dazu den
-Pfad und den Grund in seinem Bericht.
+Datei), **löschen** (nur per Shell, Befehlsliste unter „Werkzeuge im Hook“). Löschen ist für
+Agenten nur in Repo, Worktrees und Temp erlaubt. Außerhalb davon gibt es dafür **keine
+Freigabe-Art**: Marc löscht selbst (Entscheidung 2026-12-13). Der Agent nennt ihm dazu den Pfad und
+den Grund in seinem Bericht.
 
-| Bereich                      | Pfade                                                                                                                                       | Lesen                   | Bearbeiten / Anlegen                                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Repo                         | Hauptcheckout und `<hauptcheckout>/.claude/worktrees/*` (siehe oben)                                                                        | frei                    | frei, auch ausführbare Dateien (bestehende Regeln für geschützte Dateien; Ausnahmen unter „Immer gesperrt“) |
-| Vault                        | `permissions.additionalDirectories` aus `~/.claude/settings.json` (heute nur Brain, nur lesend ausgewertet) und der Symlink `~/brain`       | frei                    | frei; ausführbare Dateien nur mit Freigabe                                                                  |
-| Temp                         | `/tmp`, `$TMPDIR`, Scratchpad `/tmp/claude-<uid>/…`                                                                                         | frei                    | frei; ausführbare Dateien nur mit Freigabe                                                                  |
-| Werkzeuge                    | `~/.nvm`, `~/.cache`, `~/.npm`, `~/.local/share/pnpm`, `~/.local/state/pnpm`                                                                | frei                    | gesperrt                                                                                                    |
-| Claude                       | `~/.claude/**` (Credentials bleiben per deny gesperrt)                                                                                      | frei                    | nur `~/.claude/projects/**`, `~/.claude/plans/**`                                                           |
-| Lese-Ausnahme (Marc)         | `/mnt/<x>/Users/*/AppData/Local/ClaudeAgents/**` (Logs, `start.cmd`, Icon) und `~/.gitconfig`, sonst nichts in `AppData` oder Einstellungen | frei                    | gesperrt, auch mit Freigabe (`start.cmd` läuft bei jedem Dashboard-Start, `.gitconfig` steuert git)         |
-| Schon genutzt, nur lesen     | `/mnt/<x>/Users/*/Desktop/Claude Agents*.lnk`                                                                                               | frei                    | gesperrt, auch mit Freigabe                                                                                 |
-| Schon genutzt, nur Programme | `~/.config/gh/` (`gh`, git-Credential-Helper), `~/.config/cc-setup/n8n.env`, `~/.local/share/cc-setup/n8n-raw/` (`pull`)                    | gesperrt (Geheimnis)    | gesperrt; Zugriff nur durch die Programme selbst, siehe „Sandbox und Read-deny-Regeln“                      |
-| System                       | alles außerhalb von `$HOME`, `/home`, `/root`, `/mnt`, `/media`, `/run/media`, `/srv`, ohne `/proc/<pid>/{environ,mem,fd,map_files}` (I-4)  | frei                    | gesperrt                                                                                                    |
-| Einstellungen                | Dotfiles und Dot-Ordner unter `$HOME` und `/mnt/<x>/Users/<name>/`, alles unter `/mnt/<x>/Users/<name>/AppData/` (Details unten)            | gesperrt, ohne Freigabe | gesperrt, ohne Freigabe                                                                                     |
-| Freigegeben                  | Einträge in `approvals.json`                                                                                                                | je nach Art             | je nach Art (siehe „Freigabe-Arten“)                                                                        |
-| Rest                         | alles andere unter `$HOME`, `/home`, `/root`, `/mnt`, `/media`, `/run/media`, `/srv`                                                        | gesperrt (Freigabe)     | gesperrt (Freigabe)                                                                                         |
+| Bereich                      | Pfade                                                                                                                                                  | Lesen                            | Bearbeiten / Anlegen                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Repo                         | Hauptcheckout und `<hauptcheckout>/.claude/worktrees/*` (siehe oben)                                                                                   | frei                             | frei, auch ausführbare Dateien (bestehende Regeln für geschützte Dateien; Ausnahmen unter „Immer gesperrt“) |
+| Vault                        | `permissions.additionalDirectories` aus `~/.claude/settings.json` (heute nur Brain, nur lesend ausgewertet) und der Symlink `~/brain`                  | frei (außer Dot-Pfaden, Stufe 4) | frei (außer Dot-Pfaden); ausführbare Dateien nur mit Freigabe (Stufe 5)                                     |
+| Temp                         | `/tmp`, `$TMPDIR`, Scratchpad `/tmp/claude-<uid>/…`                                                                                                    | frei                             | frei; ausführbare Dateien nur mit Freigabe (Stufe 5)                                                        |
+| Werkzeuge                    | `~/.nvm`, `~/.cache`, `~/.npm`, `~/.local/share/pnpm`, `~/.local/state/pnpm`                                                                           | frei                             | gesperrt (Datei-Werkzeuge); Programme wie pnpm schreiben per Shell im Rahmen der Sandbox                    |
+| Claude                       | `~/.claude/projects/<eigenes Projekt>/**` (ohne `memory/` beim Schreiben) und `~/.claude/plans/**`                                                     | frei                             | nur `~/.claude/plans/**`                                                                                    |
+| Lese-Ausnahme (Marc)         | `<Windows-Profil>/AppData/Local/ClaudeAgents/**` (Logs, `start.cmd`, Icon) und `~/.gitconfig`, sonst nichts in `AppData` oder Einstellungen            | frei, nur Datei-Werkzeuge        | gesperrt, auch mit Freigabe (`start.cmd` läuft bei jedem Dashboard-Start, `.gitconfig` steuert git)         |
+| Schon genutzt, nur lesen     | `<Windows-Profil>/Desktop/Claude Agents*.lnk`                                                                                                          | frei, nur Datei-Werkzeuge        | gesperrt, auch mit Freigabe                                                                                 |
+| Schon genutzt, nur Programme | `~/.config/gh/` (`gh`, git-Credential-Helper), `~/.config/cc-setup/n8n.env`, `~/.local/share/cc-setup/n8n-raw/` (`pull`)                               | gesperrt (Geheimnis)             | gesperrt; Zugriff nur durch die Programme selbst, siehe „Sandbox und Read-deny-Regeln“                      |
+| System                       | alles außerhalb von `$HOME`, `/home`, `/root`, `/media`, `/run/media`, `/srv` und den Windows-Bereichen, ohne `/proc/<pid>/{environ,mem,fd,map_files}` | frei                             | gesperrt                                                                                                    |
+| Einstellungen                | Dot-Pfade unter `$HOME` und `<Windows-Profil>/`, alles unter `<Windows-Profil>/AppData/` (Details unten)                                               | gesperrt, ohne Freigabe          | gesperrt, ohne Freigabe                                                                                     |
+| Freigegeben                  | Einträge in `approvals.json`                                                                                                                           | je nach Art                      | je nach Art (siehe „Freigabe-Arten“)                                                                        |
+| Rest                         | alles andere unter `$HOME`, `/home`, `/root`, `/media`, `/run/media`, `/srv` und in den Windows-Bereichen                                              | gesperrt (Freigabe)              | gesperrt (Freigabe)                                                                                         |
 
-Reihenfolge der Prüfung (die erste passende Stufe entscheidet):
+`<Windows-Profil>` steht für `<Windows-Bereich>/Users/<name>` (heute `/mnt/c/Users/*`). Im Code
+steht der Windows-Benutzername nicht (`*`), damit keine persönlichen Pfade ins Repo kommen; die
+Lese-Einträge sind nur lesbar und damit harmlos für andere Benutzerordner. `<eigenes Projekt>`
+ist der Ordnername, den Claude Code aus dem Hauptcheckout bildet (jedes Zeichen außer Buchstaben
+und Ziffern wird `-`, für `/home/<user>/CC-Setup` also `-home-<user>-CC-Setup`), genau dieser Name oder dieser Name gefolgt von
+`--claude-worktrees-`. Ein Präfixvergleich ohne diese Grenze ist falsch (`…-CC-Setup2`).
 
-1. Geheimnisse (deny-Regeln, Zeile „nur Programme“): gesperrt für jede Art.
-2. „Immer gesperrt“ (siehe unten): Bearbeiten, Anlegen und Löschen gesperrt, auch mit Freigabe.
-   Dazu gehören alle Einstellungen, ganz `AppData`, ClaudeAgents, `~/.gitconfig` und die
-   Verknüpfungen.
-3. Lese-Ausnahme: Lesen von `AppData/Local/ClaudeAgents/**` und `~/.gitconfig` ist frei. Das sind
-   die einzigen Ausnahmen innerhalb von `AppData` und Einstellungen.
-4. Einstellungen: alles Übrige darin ist für jede Art gesperrt; Freigabe-Einträge zählen hier nicht.
-5. Freie Zeilen (Repo, Vault, Temp, Werkzeuge, Claude, Verknüpfungen, System) im dort genannten
-   Umfang.
-6. Freigaben aus `approvals.json`.
-7. Rest: gesperrt, Meldung „braucht Marcs Freigabe“.
+**Prüfreihenfolge** (verbindlich für #169–#171 und das Bedrohungsmodell; die erste passende
+Stufe entscheidet, „gesperrt“ heißt Meldung ohne Klick-Abfrage):
 
-Weil Stufe 4 vor Stufe 5 kommt, ist zum Beispiel `.obsidian/` im Vault gesperrt, obwohl der Vault
-sonst frei ist. Die Zeilen Werkzeuge
-und Claude sind keine Einstellungsdateien, sondern Programm- und Cache-Ordner bzw. der Arbeitsordner
-von Claude Code; sie sind abschließend aufgezählt und fallen deshalb nicht unter Stufe 4. Löschen
-ist in keiner Zeile außer Repo und Temp erlaubt.
+1. **Hart gesperrt, jede Art, keine Freigabe:**
+   - Formfehler: Pfad länger als die Grenze, UNC-Pfad, nicht normalisierbar.
+   - 8.3-Kurznamen in Windows-Bereichen (siehe „Pfade normalisieren“).
+   - Geheimnisse: alle Pfade der Geheimnis-deny-Regeln (`**/.env`, `**/.env.*`, `**/*.pem`,
+     `**/*.key`, `~/.ssh/**`, `~/.aws/**`, `~/.config/gh/**`, `~/.config/cc-setup/n8n.env`,
+     `~/.local/share/cc-setup/n8n-raw/**`), dazu `~/.claude/.credentials.json`,
+     `~/.claude/history.jsonl`, `~/.claude.json`, `~/.git-credentials`, `~/.bash_history`.
+     Diese Liste prüft der Hook selbst, weil `Read`-deny bei Grep/Glob nur „best effort“ wirkt.
+2. **Immer gesperrt für bearbeiten, anlegen und löschen** (auch mit Freigabe; lesen geht weiter
+   zu Stufe 3): Liste unter „Immer gesperrt“.
+3. **Lese-Ausnahme:** lesen von `AppData/Local/ClaudeAgents/**` und `~/.gitconfig` ist frei (nur
+   Datei-Werkzeuge). Das sind die einzigen Ausnahmen innerhalb von `AppData` und Einstellungen.
+4. **Einstellungen, jede Art, keine Freigabe:** jeder Pfad unter `$HOME` oder `<Windows-Profil>/`,
+   bei dem ein Pfadteil unterhalb dieser Wurzel mit `.` beginnt, und alles unter
+   `<Windows-Profil>/AppData/`. **Ausgenommen** (gehen weiter zu Stufe 5) sind nur: Repo und
+   Worktrees (dort gelten Stufe 2 und die Regeln für geschützte Dateien, zum Beispiel für
+   `.claude/` und `.github/`), Temp, die Werkzeug-Ordner der Tabelle und die Claude-Zeile
+   (`~/.claude/projects/<eigenes Projekt>/**`, `~/.claude/plans/**`). Der Vault ist **nicht**
+   ausgenommen: `.obsidian/` bleibt gesperrt. Alles andere unter `~/.claude` (fremde
+   Projekt-Transkripte, `settings*.json`, `skills`, `file-history`, `sessions` …) ist damit
+   ebenfalls gesperrt. Freigabe-Einträge zählen hier nicht.
+5. **Ausführbare Dateien außerhalb von Repo und Worktrees:** bearbeiten oder anlegen einer Datei
+   mit einer Endung aus der Liste unten ist nur per Freigabe erlaubt, auch in Temp und Vault. Die
+   freien Zeilen (Stufe 6) zählen dafür nicht; es geht direkt weiter zu Stufe 7. Lesen ist davon
+   nicht betroffen.
+6. **Freie Zeilen** (Repo, Vault, Temp, Werkzeuge, Claude, Verknüpfungen, System) im dort
+   genannten Umfang. Löschen nur in Repo, Worktrees und Temp.
+7. **Freigaben** aus `approvals.json` (nie für löschen).
+8. **Rest:** gesperrt, Meldung „braucht Marcs Freigabe“.
 
-Im Code steht der Windows-Benutzername nicht (`*`), damit keine persönlichen Pfade ins Repo kommen;
-die beiden Einträge sind nur lesbar und damit harmlos für andere Benutzerordner.
+**Ausführbare Dateien** (einzige Endungsliste, Vergleich case-insensitiv): `.exe`, `.com`, `.bat`,
+`.cmd`, `.ps1`, `.psm1`, `.psd1`, `.vbs`, `.vbe`, `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`,
+`.jse`, `.wsf`, `.wsh`, `.hta`, `.lnk`, `.url`, `.scr`, `.cpl`, `.pif`, `.msi`, `.msp`, `.reg`,
+`.jar`, `.sh`, `.bash`, `.py`, `.pyw`, `.desktop`. Die Antwort auf eine solche Freigabe enthält
+den Zusatz „ausführbare Datei“. Per Shell zusätzlich gesperrt: `chmod` mit Ausführungsrecht
+(`+x`, `u+x`, Oktalmodus mit x-Bit) außerhalb von Repo und Worktrees.
 
-**Ausführbare Dateien** (Endungen `.exe`, `.com`, `.bat`, `.cmd`, `.ps1`, `.psm1`, `.vbs`, `.vbe`,
-`.js`, `.jse`, `.wsf`, `.hta`, `.lnk`, `.url`, `.scr`, `.cpl`, `.pif`, `.msi`, `.reg`, `.sh`,
-`.desktop`): außerhalb von Repo und Worktrees nur mit Freigabe `anlegen` bzw. `bearbeiten`, auch in
-Temp und Vault. Die Antwort auf eine solche Freigabe enthält den Zusatz „ausführbare Datei“.
+**Immer gesperrt** zum Bearbeiten, Anlegen und Löschen, auch mit Freigabe (Stufe 2; Schutz vor
+dauerhaft eingeschleustem Code und vor dem Abschalten der Regeln):
 
-**Einstellungen: für Agenten gesperrt, keine Freigabe möglich** (Lesen, Bearbeiten, Anlegen;
-Entscheidung 2026-12-13). Gemeint ist außerhalb von Repo, Worktrees und Temp unter `$HOME` und
-`/mnt/<x>/Users/<name>/` jeder Pfad, bei dem ein Teil unterhalb dieser Wurzel mit `.` beginnt
-(`~/.bashrc`, `~/.bash_aliases`, `~/.npmrc`, `~/.ssh`, `~/.config/**`, `~/.local/**`, auch
-`.obsidian/` im Vault) sowie alles unter `AppData` (T-3), ausgenommen die abschließend
-aufgezählten Werkzeug- und Claude-Ordner der Tabelle. Einzige Ausnahme innerhalb von Einstellungen
-und `AppData` ist das Lesen von `AppData/Local/ClaudeAgents/**` und `~/.gitconfig`; Ändern,
-Anlegen und Löschen bleibt dort gesperrt. Der Freigabe-Hook lehnt `/freigabe` für alle diese Pfade
-(auch ClaudeAgents und `~/.gitconfig`) mit dem Hinweis ab, dass Marc Einstellungen selbst ändert.
-
-**Immer gesperrt** zum Bearbeiten, Anlegen und Löschen, auch mit Freigabe (Schutz vor dauerhaft
-eingeschleustem Code und vor dem Abschalten der Regeln):
-
-- Windows-Autostart (`…/AppData/Roaming/Microsoft/Windows/Start Menu/**`,
-  `/mnt/<x>/ProgramData/Microsoft/Windows/Start Menu/**`) und Programm-Ordner
-  (`/mnt/<x>/Program Files*/**`, `/mnt/<x>/ProgramData/**`, `/mnt/<x>/Windows/**`)
+- Windows-Autostart (`<Windows-Profil>/AppData/Roaming/Microsoft/Windows/Start Menu/**`,
+  `<Windows-Bereich>/ProgramData/Microsoft/Windows/Start Menu/**`) und Programm-Ordner
+  (`<Windows-Bereich>/Program Files*/**`, `<Windows-Bereich>/ProgramData/**`,
+  `<Windows-Bereich>/Windows/**`); Kurznamen dafür fängt Stufe 1 ab.
 - `~/.config/autostart/**`, `~/.config/systemd/**`, `~/.local/bin/**`, `~/bin/**`,
-  Shell-Startdateien (`~/.bashrc`, `~/.profile`, `~/.bash_profile`, `~/.zshrc`)
-- Alle Einstellungen (siehe oben). Schreibende Ausnahmen nur `~/.claude/projects/**` und
+  Shell-Startdateien (`~/.bashrc`, `~/.profile`, `~/.bash_profile`, `~/.zshrc`).
+- Alle Einstellungen (Stufe 4). Einzige schreibbare Stelle unter `~/.claude` ist
   `~/.claude/plans/**`.
 - `~/.claude/settings*.json`, `~/.claude/{commands,agents,skills,hooks}/**`,
-  `~/.config/cc-setup/file-access/**`
-- `.claude/settings*.json` und `.mcp.json` im Hauptcheckout: hartes `deny`, keine Klick-Abfrage
-  (T-1). In Worktrees bleibt es beim bestehenden PR-Ablauf.
+  `~/.claude/projects/*/memory/**` (wird in jede künftige Sitzung geladen; Marc pflegt es selbst),
+  `~/.config/cc-setup/file-access/**`.
+- `**/.claude/settings.local.json` überall (Hauptcheckout, Worktrees, jeder andere Ort): hartes
+  `deny`, zusätzlich per Permission-deny `Edit(//**/.claude/settings.local.json)`. Die Datei ist
+  per `.gitignore` von Reviews ausgenommen und würde in jeder späteren Sitzung in diesem Ordner
+  wirken (etwa `disableAllHooks`).
+- `.claude/settings.json` und `.mcp.json` im Hauptcheckout: hartes `deny`, keine Klick-Abfrage
+  (T-1). In Worktrees bleibt es beim bestehenden PR-Ablauf (versionierte Dateien, Review sieht sie).
 - `**/.git/**` und `.git`-Dateien in Repo und Worktrees für Datei-Werkzeuge (T-4); git selbst
   schreibt dort weiter.
 - Die schon genutzten Orte aus der Tabelle (ClaudeAgents, Verknüpfungen, `~/.gitconfig`).
 
+Der Freigabe-Hook lehnt `/freigabe` für alle Pfade der Stufen 1 und 4 (auch ClaudeAgents und
+`~/.gitconfig`) für jede Art ab, mit dem Hinweis, dass Marc Einstellungen selbst ändert, und für
+Stufe 2 die Arten `bearbeiten` und `anlegen`.
+
 ### Werkzeuge im Hook
 
 - **Matcher** PreToolUse: `Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit|Bash|Monitor|PowerShell`,
-  PostToolUse: `Write|Edit|MultiEdit|NotebookEdit`. Alle guard-Hooks mit `"onFailure": "block"` und
-  `"timeout": 5` (Sekunden; Standard wären 600). Ein hängender Wächter sperrt so nach 5 s, statt
-  die Sitzung zehn Minuten aufzuhalten.
+  PostToolUse: `Write|Edit|MultiEdit|NotebookEdit`. Beide Matcher bestehen nur aus Namen und `|`
+  und werden laut Doku als Liste exakter Namen ausgewertet, nicht als regulärer Ausdruck. Alle
+  guard-Hooks mit `"onFailure": "block"` und dem Zeitlimit aus „Grenzwerte“.
 - **Read:** `file_path`. **Grep:** `path` (Standard `cwd`) und ein absolutes `glob`. **Glob:**
-  `path` und `pattern`, falls absolut.
+  `path` und `pattern`, falls absolut. Liegt `path` über einem gesperrten Bereich (zum Beispiel
+  Grep über `~/.claude` oder `$HOME`), wird gesperrt, statt Treffer nachträglich zu filtern.
 - **Edit, MultiEdit, NotebookEdit:** „bearbeiten“. **Write:** existiert die Datei, „bearbeiten“,
   sonst „anlegen“.
 - **Bash, Monitor, PowerShell (best effort, Auffangnetz ist die Sandbox):** Pfad-Tokens erkennen
   (absolut, `~`, `./`, `../`, `C:\`, `C:/`, UNC, Umleitungsziele `>`/`>>`/`<`, `VAR=/pfad`,
   `--opt=/pfad`), `cd` innerhalb des Befehls nachverfolgen, jedes Token prüfen; `$(…)`, Backticks,
-  `eval` und Base64-Dekodierung in Pfaden im Zweifel sperren. Per Shell gilt nur, was ohne Freigabe
-  frei ist; freigegebene Pfade liest oder schreibt ein Agent mit den Datei-Werkzeugen (die Sandbox
-  kennt die Freigaben nicht).
+  `eval` und Base64-Dekodierung in Pfaden im Zweifel sperren.
+  - **Lesen per Shell** gilt nur, was ohne Freigabe frei ist, und ohne die Lese-Ausnahme und die
+    Verknüpfungen (die Sandbox sperrt `/mnt` und `~/.config` ohnehin). Die Meldung verweist auf das
+    Read-Werkzeug. `lesen`-Freigaben gelten nur für Datei-Werkzeuge.
+  - **Schreiben per Shell** in freigegebene Pfade ist erlaubt, wenn die Freigabe `anlegen` (Datei
+    oder neuer Ordner) oder `bearbeiten` einer einzelnen Datei ist. Der Freigabe-Hook trägt genau
+    diese Pfade in die Sandbox ein (siehe „Sandbox-Einstellungen“). `bearbeiten` eines ganzen
+    bestehenden Ordners gilt per Shell nicht, weil die Sandbox Schreiben und Löschen nicht trennen
+    kann; dort arbeitet der Agent mit Edit/Write.
+  - **Löschbefehle** (gesperrt außerhalb von Repo, Worktrees und Temp, auch in freigegebenen
+    Pfaden): `rm`, `rmdir`, `unlink`, `shred`, `mv` (Quelle; Ziel zählt als anlegen),
+    `find … -delete`, `find … -exec rm|unlink|shred …`, `xargs rm|unlink|shred`,
+    `rsync --delete*`/`--remove-source-files`, `git clean`, `git rm` außerhalb des Repos,
+    `truncate`, `dd of=…`, `cp /dev/null …`, Leeren per Umleitung (`> datei`, `: > datei`,
+    `>| datei` auf eine bestehende Datei; `>>` zählt als bearbeiten), unter PowerShell/cmd
+    `Remove-Item`, `ri`, `rm`, `del`, `erase`, `rd`, `rmdir`, `Clear-Content`, `Clear-Item`,
+    `Move-Item`/`mi`/`move` (Quelle), `Set-Content`/`Out-File` ohne `-Append` auf bestehende Dateien.
+    Ein Programm, das selbst löscht (`node -e`, Python), ist in Windows-Bereichen durch die
+    Sandbox begrenzt (Lesesperre, Schreiben nur in eingetragene Pfade); in eingetragenen Pfaden
+    bleibt das ein Restrisiko (siehe „Folgen“).
 - **Windows-Programme** sind für Agenten gesperrt, mit eigener Meldung: `*.exe`, `cmd`,
   `powershell`, `pwsh`, `wsl`, `explorer`, `wslview`, `wslpath`-Umwege, `rundll32`, `reg`,
   `schtasks`, `/init`, auch mit vollem Pfad und in Verkettungen. Sie lesen Windows-Pfade direkt und
   umgehen alle Linux-Regeln. Umbenannte Kopien fängt nur die Sandbox ab (I-2).
 - **Claude Code selbst** ist per Shell gesperrt: `claude`, voller Pfad, `node …/claude-code/…`,
-  `node …/claude-agent-sdk/…` (S-1, E-1).
+  `node …/claude-agent-sdk/…` (S-1, E-1). Die Namensliste ist umgehbar (Kopie nach `/tmp`,
+  `exec -a`); die eigentliche Grenze ist, dass eine verschachtelte Instanz auch ohne Hooks weder
+  `approvals.json` noch `~/.claude/settings*` schreiben kann. Das weist #172 nach.
+- **`gh` und `git push/fetch/pull`** laufen außerhalb der Sandbox (siehe unten). Der Hook prüft
+  deshalb auch ihre Datei-Argumente wie jeden Pfad-Token (`--body-file`, `-F`/`--field @datei`,
+  `--input`, `gist create <datei>`, `release upload <datei>`, `-C <ordner>`).
 - **Hinweis (R-1):** Schreibt ein Agent mit einer Freigabe außerhalb der freien Bereiche, gibt der
   PostToolUse-Hook `systemMessage` aus
   (`Hinweis für Marc: Agent <agent_type> hat <pfad> angelegt|bearbeitet (Freigabe <art>).`).
@@ -281,62 +353,89 @@ eingeschleustem Code und vor dem Abschalten der Regeln):
   Regelsätze per dynamischem `import()` **innerhalb** von `try` und sperrt bei jedem Fehler; die
   erste Sperre gewinnt. Unlesbare oder kaputte Listen: sperren mit Hinweis auf die Ursache, nicht
   überschreiben.
+- **MCP-Werkzeuge** sind nicht im Matcher. MCP-Server laufen außerhalb der Sandbox; ein Werkzeug
+  mit Pfad-Parametern würde die Regel umgehen (Restrisiko, siehe „Folgen“). Ein neuer MCP-Server
+  mit Dateizugriff braucht deshalb eine eigene Entscheidung (ADR) vor der Einrichtung.
 
-### Laufzeitgrenzen für den Wächter-Hook
+### Grenzwerte (einzige Quelle für alle Zahlen)
 
-Der Wächter läuft bei jedem Werkzeugaufruf und muss deshalb schnell bleiben (Zusatzkriterium Marc,
-#169/#170):
+Diese Tabelle ist verbindlich für #169–#172 und das Bedrohungsmodell; andere Stellen verweisen
+nur hierher. Überschreitungen sperren sofort mit eigener Meldung, ohne weitere Prüfung.
 
-- **Budget:** Prüfung (`checkFileAccess` plus Shell-Prüfung, ohne Node-Start) im Mittel unter
-  **50 ms** je Aufruf; der ganze Hook-Aufruf (Prozessstart bis Antwort) unter **150 ms**. Belegt per
-  Test bzw. Benchmark in #169 (Datei-Werkzeuge) und #170 (Shell), mit realistischen Eingaben
-  (langer Bash-Befehl, Liste mit 1000 Freigaben).
-- **Verboten im Wächter:** Netzwerkzugriffe, KI-Aufrufe, Verzeichnis-Scans (kein `readdir`, kein
-  rekursives Durchlaufen, kein Glob-Auflösen) und Kindprozesse (auch kein `git`). Erlaubt sind nur
-  Zugriffe auf einzelne, bekannte Pfade: `realpath`/`lstat` auf den geprüften Pfad und seine
-  Elternordner, Lesen von `approvals.json`, `~/.claude/settings.json` (`additionalDirectories`) und
-  `<CLAUDE_PROJECT_DIR>/.git`.
-- **Größen begrenzen statt auf die Zeit hoffen:** Bash-Befehle über 64 KiB, mehr als 200
-  Pfad-Tokens oder Pfade über 4096 Zeichen sperren sofort mit eigener Meldung; `approvals.json` über
-  1 MiB oder mit mehr als 1000 Einträgen gilt als kaputt (sperren). Alle regulären Ausdrücke sind
-  verankert und ohne verschachtelte Wiederholungen (kein ReDoS).
-- **Zeitlimit:** `"timeout": 5` plus `"onFailure": "block"` (siehe oben). Überschreitet der Hook das
-  Limit, wird gesperrt, nicht durchgelassen.
-- Der Freigabe-Hook (#171) läuft nur bei Marcs getipptem Befehl und darf mehr: die Prozesskette
-  über `/proc` lesen und bei Ordner-Freigaben die enthaltenen Dateien zählen, aber höchstens
-  10 000 Einträge; danach bricht er ab und nennt „mehr als 10 000“.
+| Grenze                                                  | Wert                                                                | Wo                  |
+| ------------------------------------------------------- | ------------------------------------------------------------------- | ------------------- |
+| Hook-Eingabe (stdin, ganzes JSON) für PreToolUse        | höchstens 16 MiB, sonst sperren                                     | guard (#169)        |
+| Hook-Eingabe für PostToolUse                            | höchstens 16 MiB, sonst nur `systemMessage` „Hinweis nicht prüfbar“ | guard (#169)        |
+| Shell-Befehl (Bash, Monitor, PowerShell)                | höchstens 64 KiB                                                    | guard (#170)        |
+| Pfad-Tokens je Shell-Befehl                             | höchstens 200                                                       | guard (#170)        |
+| Pfadlänge (nach Normalisierung)                         | höchstens 4096 Zeichen                                              | guard, Freigabe     |
+| `approvals.json`                                        | höchstens 1 MiB und 1000 Einträge, sonst „kaputt“ (sperren)         | guard, Freigabe     |
+| `/proc/self/mountinfo` lesen                            | einmal je Aufruf, höchstens 1 MiB                                   | guard               |
+| Prüfzeit ohne Node-Start (`checkFileAccess` plus Shell) | Mittel unter 50 ms über 1000 Aufrufe                                | Benchmark #169/#170 |
+| Ganzer Hook-Aufruf (Prozessstart bis Antwort)           | Median unter 150 ms über 20 Starts                                  | Benchmark #169/#170 |
+| Zeitlimit guard-Hooks (`timeout`)                       | 5 s, mit `"onFailure": "block"`                                     | Settings (#169)     |
+| Zeitlimit Freigabe-Hook (`timeout`)                     | 10 s, mit `"onFailure": "block"`                                    | Settings (#171)     |
+| Dateien zählen bei Ordner-Freigabe                      | höchstens 10 000, dann Abbruch mit „mehr als 10 000“                | Freigabe (#171)     |
+| Prozesskette über `/proc` (verschachtelte Instanz)      | höchstens 64 Vorfahren, sonst ablehnen                              | Freigabe (#171)     |
+
+**Warum 16 MiB für stdin:** Der Hook muss die ganze Eingabe lesen, um das JSON zu verstehen. Bei
+Write steckt der neue Dateiinhalt darin, bei Edit im PostToolUse auch der alte Dateiinhalt. Den
+neuen Inhalt erzeugt das Modell in einer einzigen Antwort; der liegt praktisch unter 1 MiB. Der
+alte Inhalt kann bei großen Dateien (etwa `pnpm-lock.yaml`) einige MiB groß sein. 16 MiB lassen
+dafür reichlich Reserve, sodass normale Arbeit nie an der Grenze scheitert, und `JSON.parse`
+braucht dafür deutlich weniger als eine Sekunde, also weit unter dem Zeitlimit. Die Grenze schützt
+nur vor absichtlich aufgeblähten Eingaben. Die Budgets (50 ms/150 ms) gelten für die Benchmark-
+Eingaben: Bash-Befehl mit 64 KiB, Liste mit 1000 Freigaben, Write mit 1 MiB Inhalt.
+
+**Verboten im Wächter:** Netzwerkzugriffe, KI-Aufrufe, Verzeichnis-Scans (kein `readdir`, kein
+rekursives Durchlaufen, kein Glob-Auflösen) und Kindprozesse (auch kein `git`). Erlaubt sind nur
+Zugriffe auf einzelne, bekannte Pfade: `realpath`/`lstat` auf den geprüften Pfad und seine
+Elternordner, Lesen von `approvals.json`, `~/.claude/settings.json` (`additionalDirectories`),
+`<CLAUDE_PROJECT_DIR>/.git` und `/proc/self/mountinfo`. Alle regulären Ausdrücke sind verankert und
+ohne verschachtelte Wiederholungen (kein ReDoS). Der Freigabe-Hook (#171) läuft nur bei Marcs
+getipptem Befehl und darf zusätzlich die Prozesskette über `/proc` lesen und bei Ordner-Freigaben
+Dateien zählen, beides in den Grenzen der Tabelle.
 
 ### Notausgang bei gesperrtem Wächter
 
 Weil der Wächter bei jedem Fehler sperrt (`onFailure: "block"`), könnte ein Fehler im Regelmodul
 alle Werkzeuge blockieren, auch die, mit denen ein Agent den Fehler beheben würde (Softlock).
-Dafür gibt es einen Notausgang, den nur Marc selbst ausführt (Zusatzkriterium Marc, #169):
+Dafür gibt es einen Notausgang in zwei Stufen, den nur Marc selbst ausführt (Zusatzkriterium
+Marc, #169). Beide Stufen starten **eine einzelne** Sitzung mit Rückfrage bei jeder Aktion; laut
+Doku (Hooks, „Disable or remove hooks“) gilt `--settings` nur für diese Sitzung und hat Vorrang vor
+Projekt- und lokalen Einstellungen. Deny-Regeln bleiben aktiv.
 
-1. Marc beendet die festgefahrene Sitzung und öffnet ein eigenes WSL-Terminal im Repo.
-2. Er startet **eine einzelne** Sitzung ohne Hooks und mit Rückfrage bei jeder Aktion:
-   `claude --settings '{"disableAllHooks": true}' --permission-mode default`
-   Laut Doku (Hooks, „Disable or remove hooks“) gilt `--settings` nur für diese eine Sitzung und hat
-   Vorrang vor Projekt- und lokalen Einstellungen. Deny-Regeln und Sandbox bleiben aktiv.
-3. Darin lässt er den Wächter reparieren (Fehler in `.claude/hooks/` beheben, Tests laufen lassen,
-   PR wie üblich), beendet die Sitzung und startet danach wieder normal.
+Vorher: festgefahrene Sitzung beenden, eigenes WSL-Terminal öffnen, `cd ~/CC-Setup`.
 
-Hängt das Problem an der Sandbox (zum Beispiel fehlt `socat` und `failIfUnavailable` bricht ab),
-nennt die Anleitung als zweite Stufe
-`claude --settings '{"disableAllHooks": true, "sandbox": {"enabled": false}}' --permission-mode default`.
+- **Stufe 1, Wächter defekt** (Hooks aus, Sandbox an):
+
+  ```bash
+  claude --settings '{"disableAllHooks": true}' --permission-mode default
+  ```
+
+- **Stufe 2, nur wenn Stufe 1 nicht startet, weil die Sandbox fehlt oder abbricht** (zum Beispiel
+  fehlt `socat` und `failIfUnavailable` beendet den Start; Hooks und Sandbox aus):
+
+  ```bash
+  claude --settings '{"disableAllHooks": true, "sandbox": {"enabled": false}}' --permission-mode default
+  ```
+
+Darin lässt Marc den Fehler beheben (Hook in `.claude/hooks/` oder Sandbox-Einstellung, Tests
+laufen lassen, PR wie üblich), beendet die Sitzung und startet danach wieder normal mit `claude`.
 
 Festlegungen:
 
-- Anleitung `docs/notausgang.md` auf Deutsch für Nicht-Entwickler (#169), mit genau diesen Befehlen
-  zum Kopieren und dem Hinweis, die Sitzung nur zur Reparatur zu nutzen. Der Moderator verlinkt sie
-  in seinem Abschlussbericht und nennt sie, sobald ein Agent meldet, dass der Wächter wegen eines
-  Fehlers sperrt.
+- Anleitung `docs/notausgang.md` auf Deutsch für Nicht-Entwickler (#169), mit genau diesen drei
+  Befehlen zum Kopieren, der Reihenfolge (erst Stufe 1, Stufe 2 nur bei Sandbox-Fehler) und dem
+  Hinweis, die Sitzung nur zur Reparatur zu nutzen. Der Moderator verlinkt sie in seinem
+  Abschlussbericht und nennt sie, sobald ein Agent meldet, dass der Wächter wegen eines Fehlers
+  sperrt.
 - Ein Test in #169 belegt: Syntaxfehler oder Absturz im Regelmodul sperren Werkzeugaufrufe
-  (fail-closed), und der Befehl in der Anleitung stimmt mit der Doku überein (Schlüssel
-  `disableAllHooks`, Flag `--settings`).
+  (fail-closed), und die Befehle in der Anleitung stimmen wörtlich mit diesem Abschnitt überein.
 - **Agenten können den Notausgang nicht nutzen:** Der Start von Claude Code per Shell ist gesperrt
-  (S-1, #170), und die Settings-Dateien im Hauptcheckout und in `~/.claude` sind hart gesperrt
-  (T-1), sodass kein Agent `disableAllHooks` eintragen kann. Der Notausgang wirkt nur über Marcs
-  eigenes Terminal.
+  (S-1, #170), und alle Settings-Dateien (`~/.claude/settings*.json`, `.claude/settings.json` im
+  Hauptcheckout, `**/.claude/settings.local.json`) sind hart gesperrt (T-1), sodass kein Agent
+  `disableAllHooks` eintragen kann. Der Notausgang wirkt nur über Marcs eigenes Terminal.
 
 ### Sandbox-Einstellungen (Vorschlag)
 
@@ -344,20 +443,55 @@ Projekt `.claude/settings.json` (versioniert, geschützt):
 
 ```json
 {
+  "permissions": {
+    "deny": ["Edit(//**/.claude/settings.local.json)", "Edit(~/.config/cc-setup/file-access/**)"]
+  },
   "sandbox": {
     "enabled": true,
     "failIfUnavailable": true,
     "allowUnsandboxedCommands": false,
-    "filesystem": { "denyRead": ["/mnt", "/media", "/srv"] }
+    "excludedCommands": ["gh *", "git push *", "git fetch *", "git pull *"],
+    "filesystem": {
+      "denyRead": [
+        "/mnt",
+        "/media",
+        "/srv",
+        "/Docker",
+        "~/.ssh",
+        "~/.config",
+        "~/.local/share",
+        "~/.bash_history",
+        "~/.claude.json",
+        "~/.claude/.credentials.json",
+        "~/.claude/history.jsonl",
+        "~/.claude/projects",
+        "~/.git-credentials",
+        "~/.npmrc"
+      ],
+      "allowRead": ["~/.local/share/pnpm"]
+    }
   }
 }
 ```
+
+- `denyRead` setzt Stufe 1 und 4 für Shell-Befehle auf Betriebssystem-Ebene durch, auch gegen
+  `node -e` oder Python. `/Docker` steht für die heute vorhandene DrvFs-Einhängung; #172 prüft
+  `/proc/self/mountinfo` und ergänzt jede weitere DrvFs-Einhängung.
+- `allowRead` öffnet nur, was Werkzeuge brauchen: den pnpm-Store. `~/.gitconfig`, `~/.nvm`,
+  `~/.cache`, `~/.npm` und `~/.local/state/pnpm` liegen nicht unter `denyRead`. `~/.config/gh`
+  bleibt für Shell-Befehle **gesperrt** (Token in `hosts.yml`); `gh` und git-Netzbefehle laufen
+  deshalb über `excludedCommands` (nächster Abschnitt). Braucht ein Werkzeug in #172 eine weitere
+  Datei aus `~/.config`, wird genau diese Datei ergänzt (nie der ganze Ordner) und im PR begründet.
+- `~/.claude/projects` ist für Shell-Befehle ganz gesperrt; die eigenen Projektdaten liest ein
+  Agent mit dem Read-Werkzeug.
 
 Marcs `~/.claude/settings.json` (persönlicher Pfad, nicht ins Repo; Marc trägt es ein):
 
 ```json
 {
-  "sandbox": { "filesystem": { "allowRead": ["/mnt/c/Users/schlu/Desktop/Brain"] } }
+  "sandbox": {
+    "filesystem": { "allowRead": ["/mnt/c/Users/schlu/Desktop/Brain"] }
+  }
 }
 ```
 
@@ -365,27 +499,39 @@ Marcs `~/.claude/settings.json` (persönlicher Pfad, nicht ins Repo; Marc trägt
 (`sandbox.network.allowedDomains`) und nötige `allowWrite`-Ordner (pnpm-Store) legt #172 fest.
 Keine `excludedCommands` für Interpreter oder Windows-Programme (I-6).
 
+**Freigaben in der Sandbox (nutzbares `anlegen`):** Damit eine Freigabe `anlegen` auch für
+Shell-Werkzeuge wirkt (zum Beispiel ein Compiler, der eine `.exe` erzeugt), trägt der Freigabe-Hook
+bei `anlegen` (Datei oder neuer Ordner) und bei `bearbeiten` einer einzelnen Datei **genau diesen
+Pfad** in `sandbox.filesystem.allowWrite` und `allowRead` von Marcs `~/.claude/settings.json` ein
+und entfernt ihn bei `/freigabe-entziehen` wieder. Er ändert nur diese beiden Listen, schreibt
+atomar, bricht bei unlesbarem JSON ohne Änderung ab und merkt sich die eingetragenen Pfade in
+`approvals.json` (`sandboxPaths`), damit er nur eigene Einträge entfernt. Laut Settings-Referenz
+gilt die Änderung sofort in der laufenden Sitzung. Für Agenten bleibt `~/.claude/settings.json`
+hart gesperrt (Stufe 2). `lesen`-Freigaben und `bearbeiten` ganzer Ordner werden nicht
+eingetragen (siehe „Werkzeuge im Hook“). Offene Punkte, die #172 nachweist: (a) `allowWrite` auf
+einen noch nicht existierenden Pfad unter dem gesperrten `/mnt`; falls die Sandbox das nicht kann,
+legt der Agent die Datei bzw. den ersten Inhalt zuerst mit dem Write-Werkzeug an und schreibt erst
+danach per Shell; (b) `rm` auf eine einzeln eingetragene Datei scheitert in der Sandbox; falls
+nicht, gilt `bearbeiten` einer Datei per Shell nicht.
+
 ### Sandbox und Read-deny-Regeln: Folgen für `gh`, `git push` und `pull`
 
-`Read(path)`-deny-Regeln gelten auch für Sandbox-Befehle. Heute betrifft das:
+`Read(path)`-deny-Regeln und `denyRead` gelten auch für Sandbox-Befehle. Heute betrifft das:
 
-- `Read(~/.config/gh/**)` (Marcs Benutzer-Settings): `gh` liest dort sein Token, und `git push`/
-  `git fetch`/`git pull` über HTTPS nutzen `gh` als Credential-Helper. In der Sandbox scheitern
-  damit `gh issue/pr/api`, `git push` und das Holen von Änderungen.
+- `~/.config/gh/**` (Marcs Permission-deny und `denyRead` oben): `gh` liest dort sein Token, und
+  `git push`/`git fetch`/`git pull` über HTTPS nutzen `gh` als Credential-Helper. In der Sandbox
+  scheitern damit `gh issue/pr/api`, `git push` und das Holen von Änderungen.
 - `Read(~/.config/cc-setup/n8n.env)` und `Read(~/.local/share/cc-setup/n8n-raw/**)`: `pull`
   (`apps/n8n-portfolio`) scheitert in der Sandbox; es bräuchte außerdem `allowWrite` für `n8n-raw/`.
 
-Entscheidung in #172 nach Erprobung, mit Marc (sie ändert seine Benutzer-Settings):
-
-1. **Bevorzugt:** `Read(~/.config/gh/**)` aus Marcs Permission-deny entfernen. Die Datei-Werkzeuge
-   bleiben trotzdem gesperrt, weil `~/.config/gh` kein freier Bereich ist und der Freigabe-Hook
-   diesen Pfad als Geheimnis ablehnt. `gh` und git bleiben in der Sandbox; Netzwerk nur zu den
-   GitHub-Hosts. Restrisiko: ein Sandbox-Befehl kann das Token lesen und an GitHub senden (so ist
-   es in Claude Code ohnehin Standard: „Credentials for … the GitHub CLI, Git over HTTPS … stay
-   readable“).
-2. **Alternative:** `excludedCommands` eng für `gh *`, `git push *`, `git fetch *`, `git pull *`.
-   Diese laufen dann ohne Sandbox (auch im strikten Modus), nur noch vom Hook geprüft; git-Hooks
-   laufen dabei ebenfalls ohne Sandbox. Größere Angriffsfläche.
+Entscheidung: Die Token-Datei bleibt für Shell-Befehle gesperrt. `gh *`, `git push *`,
+`git fetch *` und `git pull *` stehen eng in `excludedCommands` und laufen damit außerhalb der
+Sandbox (auch im strikten Modus), weiter geprüft vom Hook (Pfad-Argumente, siehe „Werkzeuge im
+Hook“) und im Auto-Modus vom Klassifizierer. Restrisiko: git-Hooks laufen bei diesen Befehlen
+ohne Sandbox; Schreiben in `.git/hooks` ist für Datei-Werkzeuge (Stufe 2) und Sandbox-Befehle
+gesperrt. Verworfen: `~/.config/gh` für die Sandbox öffnen (jeder Shell-Befehl könnte das Token
+lesen) und das Token als Umgebungsvariable (für jeden Shell-Befehl sichtbar). #172 bestätigt das
+mit Marc, weil es seine Benutzer-Settings berührt.
 
 `pull` bleibt Marcs Befehl im eigenen Terminal; Agenten führen es nicht aus. Braucht ein Agent es
 später, ist das eine eigene Entscheidung (dann eng `allowWrite` für `n8n-raw/` und eine Lösung für
@@ -393,14 +539,16 @@ später, ist das eine eigene Entscheidung (dann eng `allowWrite` für `n8n-raw/`
 
 ## Freigabe-Arten
 
-| Befehl                        | Ziel                                                    | Erlaubt danach                                                                    |
-| ----------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `/freigabe lesen <pfad>`      | existierende Datei oder Ordner (rekursiv)               | Read, Grep, Glob                                                                  |
-| `/freigabe bearbeiten <pfad>` | existierende Datei oder Ordner (rekursiv)               | lesen und bestehende Dateien bearbeiten (Edit, Write); kein Anlegen neuer Dateien |
-| `/freigabe anlegen <pfad>`    | noch nicht existierende Datei; Elternordner existiert   | diese eine Datei anlegen, danach lesen und bearbeiten                             |
-| `/freigabe anlegen <pfad>/`   | noch nicht existierender Ordner; Elternordner existiert | Dateien in diesem neuen Ordner anlegen, lesen und bearbeiten                      |
+| Befehl                        | Ziel                                                    | Erlaubt danach                                                                                                             |
+| ----------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `/freigabe lesen <pfad>`      | existierende Datei oder Ordner (rekursiv)               | Read, Grep, Glob (nur Datei-Werkzeuge)                                                                                     |
+| `/freigabe bearbeiten <pfad>` | existierende Datei oder Ordner (rekursiv)               | lesen und bestehende Dateien bearbeiten (Edit, Write); kein Anlegen neuer Dateien; per Shell nur bei einer einzelnen Datei |
+| `/freigabe anlegen <pfad>`    | noch nicht existierende Datei; Elternordner existiert   | diese eine Datei anlegen, danach lesen und bearbeiten, mit Datei-Werkzeugen und per Shell (Sandbox-Eintrag)                |
+| `/freigabe anlegen <pfad>/`   | noch nicht existierender Ordner; Elternordner existiert | Dateien in diesem neuen Ordner anlegen, lesen und bearbeiten, mit Datei-Werkzeugen und per Shell (Sandbox-Eintrag)         |
 
 - Pfad in Linux- oder Windows-Schreibweise.
+- Ausführbare Dateien (Stufe 5) brauchen `anlegen` bzw. `bearbeiten` auf genau diese Datei oder
+  einen Ordner, der sie enthält.
 - **Keine Freigabe-Art zum Löschen.** Löschen außerhalb von Repo, Worktrees und Temp macht Marc
   selbst (Entscheidung 2026-12-13). `/freigabe loeschen …` und `/freigabe löschen …` lehnt der Hook
   mit diesem Hinweis ab. Auch eine `bearbeiten`- oder `anlegen`-Freigabe erlaubt kein Löschen; die
@@ -419,18 +567,27 @@ frei.`
    Inhalten übernimmt er nie ungeprüft.
 3. Marc tippt selbst `/freigabe <art> <pfad>`.
 4. Der Befehl `.claude/commands/freigabe.md` hat `disable-model-invocation: true`. Ein
-   `UserPromptExpansion`-Hook (Matcher `freigabe`, `"onFailure": "block"`) prüft Art und Pfad und
-   schreibt die Freigabe in die Liste. Er lehnt ab:
-   - unbekannte Art (auch `loeschen`/`löschen`), mehrere Pfade, Pfad > 4096 Zeichen, UNC-Pfade;
+   `UserPromptExpansion`-Hook prüft Art und Pfad, schreibt die Freigabe in die Liste und pflegt
+   die Sandbox-Einträge (siehe „Sandbox-Einstellungen“). Konfiguration: Matcher
+   `freigabe|freigabe-entziehen|freigaben` (nur Namen, Bindestrich und `|`, laut Doku also eine
+   Liste exakter Befehlsnamen, kein regulärer Ausdruck; `freigabe-test` oder `meine-freigabe`
+   lösen ihn nicht aus), `"onFailure": "block"` und das Zeitlimit aus „Grenzwerte“ (10 s). Der
+   Hook prüft zusätzlich selbst, dass `expansion_type` `slash_command` ist, `command_name` exakt
+   einer der drei Namen und `command_source` das Projekt. Er lehnt ab:
+   - unbekannte Art (auch `loeschen`/`löschen`), mehrere Pfade, Pfad über der Grenze, UNC-Pfade;
+   - Pfade mit 8.3-Kurznamen in Windows-Bereichen (Stufe 1);
    - `lesen`/`bearbeiten` auf nicht existierende Pfade, `anlegen` auf existierende Pfade
      oder ohne existierenden Elternordner;
-   - zu breite Ziele (S-3): `/`, `/mnt`, `/mnt/<x>`, `/mnt/<x>/Users`, `/mnt/<x>/Users/<name>` und
+   - zu breite Ziele (S-3): `/`, `/mnt`, `/mnt/<x>`, jeder DrvFs-Einhängepunkt (`/Docker`,
+     `/Docker/host`), `/mnt/<x>/Users`, `/mnt/<x>/Users/<name>` und
      dessen Hauptordner (`Desktop`, `Documents`, `Downloads`, `AppData`, `Pictures`, `OneDrive*`),
      `/home`, `$HOME`, `~/.config`, `~/.local`, `~/.ssh` und jeden Ordner, der Brain oder das Repo
      enthält; bei Ordner-Freigaben nennt die Antwort die Zahl der enthaltenen Dateien;
-   - Geheimnisse (alle per deny geschützten Pfade, `~/.config/gh`, `~/.ssh`) für jede Art;
-   - Einstellungen (Dotfiles, Dot-Ordner, `AppData`) für jede Art;
-   - für `bearbeiten`/`anlegen` alles unter „Immer gesperrt“;
+   - Geheimnisse (Stufe 1, einschließlich `~/.claude/.credentials.json` und
+     `~/.claude/history.jsonl`) für jede Art;
+   - Einstellungen (Stufe 4: Dot-Pfade, `AppData`, alles in `~/.claude` außer der Claude-Zeile,
+     auch ClaudeAgents und `~/.gitconfig`) für jede Art;
+   - für `bearbeiten`/`anlegen` alles unter „Immer gesperrt“ (Stufe 2);
    - Aufrufe aus einer verschachtelten Claude-Instanz (S-1, siehe unten).
 
    Ergebnis als `additionalContext` und `systemMessage`. Gespeichert wird der `realpath`.
@@ -450,13 +607,16 @@ frei.`
   (#170), und (b) prüft der Freigabe-Hook die Prozesskette: Er geht von seinem Elternprozess (der
   aufrufenden Claude-Instanz) über `/proc/<pid>/stat` nach oben und lehnt ab, wenn ein Vorfahr
   selbst Claude Code ist oder die aufrufende Instanz kein steuerndes Terminal hat (`tty_nr` = 0).
-  Zusätzlich gilt die Sandbox für Kindprozesse (Schreiben auf die Liste scheitert dort).
+  Zusätzlich gilt die Sandbox für Kindprozesse (Schreiben auf die Liste und auf
+  `~/.claude/settings*` scheitert dort; Nachweis mit einem echten verschachtelten Start ohne Hooks
+  in #172).
 - Die Liste liegt außerhalb des Repos und ist für Agenten schreibgeschützt: Hook-Sperre für alle
-  Werkzeuge auf `~/.config/cc-setup/file-access/**`, zusätzliche deny-Regel
+  Werkzeuge auf `~/.config/cc-setup/file-access/**`, zusätzliche deny-Regel im Projekt
   `Edit(~/.config/cc-setup/file-access/**)` (nicht durch allow oder Hook aufhebbar, gilt auch in der
   Sandbox). Der Hook akzeptiert die Liste nur, wenn sie Marc gehört und `0600` hat (T-6).
 - Die Regeln selbst (`.claude/`, `CLAUDE.md`) sind geschützt (guard, nach #155 auch per Shell,
-  plus CODEOWNERS); Settings-Dateien im Hauptcheckout und in `~/.claude` sind hart gesperrt (T-1).
+  plus CODEOWNERS); Settings-Dateien im Hauptcheckout, in `~/.claude` und jede
+  `.claude/settings.local.json` sind hart gesperrt (T-1).
 - Die geplante Agenten-Lobby (#152, #158) darf keine Prompts in Sessions einspeisen; ihr Hook
   bleibt rein lesend.
 
@@ -474,6 +634,7 @@ interface ApprovalList {
     target: 'file' | 'dir'; // 'dir' gilt rekursiv
     grantedAt: string; // ISO-8601
     grantedBy: 'marc-typed-command';
+    sandboxPaths: string[]; // vom Freigabe-Hook in allowWrite/allowRead eingetragen, sonst []
   }>;
 }
 
@@ -487,38 +648,86 @@ function checkFileAccess(input: {
   repoRoots: string[]; // nur aus CLAUDE_PROJECT_DIR abgeleitet
   additionalDirs: string[];
   approvals: ApprovalList;
+  drvfsMounts: string[]; // aus /proc/self/mountinfo, zusätzlich zu /mnt/<x>
 }):
   | null // erlaubt (freier Bereich)
   | { decision: 'deny'; reason: string }
   | { decision: null; notify: { path: string; access: Access } }; // erlaubt per Freigabe, Hinweis an Marc
 ```
 
-Schreiben der Liste: atomar (temporäre Datei + `rename`), JSON validieren, Größenlimit (1000
-Einträge, 4096 Zeichen pro Pfad). Die Liste „von Agenten angelegte Dateien“ aus dem ersten Entwurf
+Schreiben der Liste: atomar (temporäre Datei + `rename`), JSON validieren, Grenzen aus
+„Grenzwerte“. Die Liste „von Agenten angelegte Dateien“ aus dem ersten Entwurf
 entfällt, weil Anlegen außerhalb jetzt immer eine Freigabe braucht.
 
 ## Randfälle (müssen Tests haben)
 
-Erlaubt / gesperrt / je Freigabe-Art erlaubt und nicht erlaubt / Worktree-Pfad / `~/brain` und
-Brain direkt / Symlink im Repo nach `/mnt/c` / Symlink-Elternordner `/tmp/d` → Autostart, Write
-`/tmp/d/x.bat` / `..` aus dem Repo heraus / `/proc/self/root/mnt/c/…` / `/proc/<pid>/environ` /
-Groß-/Kleinschreibung `/mnt/C/USERS/…` / 8.3-Kurzname (`DOCUME~1`) / `C:\…` und `C:/…` / UNC und
-`\\wsl.localhost\…` / `…/Brain-privat` / Grep ohne `path` mit `cwd` außerhalb / Grep über das Repo
-mit Symlink nach `/mnt/c` / Glob mit absolutem Muster / gefälschtes `/tmp/x/.git` / Write auf
-`.git/hooks/pre-commit` und `.git/config` / Write auf `.claude/settings.local.json` und `.mcp.json`
-im Hauptcheckout / Dotfiles (`~/.bash_aliases`, `~/.npmrc`, `~/.config/git/config`) / `.ps1` in
-`/tmp` ohne und mit Freigabe / `.ps1` im Repo / ClaudeAgents und `~/.gitconfig` lesen ja, schreiben
-nein / Bash: `cat`, `cp`, `find /mnt/c`, `grep -r`, `cd /mnt/c && cat x`, `< /mnt/c/…`,
-`VAR=/mnt/c/… cmd`, `$(…)`, `cmd.exe /c type …`, `powershell.exe`,
-`/mnt/c/Windows/System32/cmd.exe`, `claude -p …` / Monitor und PowerShell wie Bash / Subagent
-(`agent_type` gesetzt) / kaputte, fremde oder zu offene Liste / fehlendes oder kaputtes Regelmodul
-und Zeitüberschreitung (sperren) / Freigabe zu breit, nicht existierend, falsche Art, Windows-
-Schreibweise, Geheimnis, Einstellungsdatei, `AppData`, verschachtelte Instanz / `/freigabe loeschen`
-abgelehnt / Löschbefehle (`rm`, rekursives `rm`, `find -delete`, `mv` als Quelle) in einem
-freigegebenen Ordner gesperrt, in Repo und Temp erlaubt / Lesen von `~/.bash_aliases` und
-`…/AppData/Roaming/…` auch mit Freigabe-Eintrag gesperrt, `…/AppData/Local/ClaudeAgents/…` lesbar /
-Agent versucht, die Liste zu schreiben / Agent startet `claude --settings '{"disableAllHooks": true}'`
-(sperren) / Laufzeit: Benchmark unter Budget, übergroßer Befehl und übergroße Liste sperren sofort.
+Jeder Punkt braucht mindestens einen Test im genannten Issue.
+
+- **Grundlagen (#169):** erlaubt / gesperrt / je Freigabe-Art erlaubt und nicht erlaubt /
+  Worktree-Pfad `<hauptcheckout>/.claude/worktrees/x/…` frei trotz Dot-Teil `.claude` (Stufe 4
+  nimmt das Repo aus) / `~/brain` und Brain direkt / `…/Brain-privat` / `.obsidian/` im Vault
+  gesperrt, auch mit Freigabe-Eintrag / `~/.nvm/…`, `~/.cache/…`, `~/.local/share/pnpm/…` lesbar,
+  nicht schreibbar / Symlink im Repo nach `/mnt/c` / Symlink-Elternordner `/tmp/d` → Autostart,
+  Write `/tmp/d/x.bat` / `..` aus dem Repo heraus / `/proc/self/root/mnt/c/…` /
+  `/proc/<pid>/environ` / Groß-/Kleinschreibung `/mnt/C/USERS/…` / `C:\…` und `C:/…` / UNC und
+  `\\wsl.localhost\…` / gefälschtes `/tmp/x/.git` / Subagent (`agent_type` gesetzt).
+- **Kurznamen und DrvFs (#169, #171):** `PROGRA~1`, `PROGRA~2`, `…/MICROS~1/Windows/STARTM~1/…`,
+  `DOCUME~1`, `CLAUDE~1.LNK` für jede Art gesperrt, auch mit passendem Freigabe-Eintrag;
+  `/freigabe` auf solche Pfade abgelehnt / `/Docker/host/…` als Windows-Bereich behandelt
+  (case-insensitiv, Rest, Freigabe nötig) / `/freigabe lesen /Docker/host` als zu breit abgelehnt
+  / `mountinfo` mit weiterer DrvFs-Einhängung (Testdatei) wird erkannt.
+- **Grep und Glob (#169):** Grep ohne `path` mit `cwd` außerhalb / Grep über das Repo mit Symlink
+  nach `/mnt/c` / Glob mit absolutem Muster / Grep mit `path` `~/.claude` oder `$HOME` gesperrt.
+- **Claude-Ordner (#169):** `~/.claude/.credentials.json`, `~/.claude/history.jsonl` und
+  `~/.claude.json` für jede Art gesperrt, auch per Grep/Glob / eigenes Projekt
+  `~/.claude/projects/-home-<user>-CC-Setup/…` und `…--claude-worktrees-x/…` lesbar /
+  `-home-<user>-CC-Setup2` und fremde Projekte gesperrt / `~/.claude/plans/x.md` schreibbar /
+  `~/.claude/projects/<eigenes>/memory/MEMORY.md` lesbar, Schreiben gesperrt / `~/.claude/skills`,
+  `~/.claude/settings.json` lesen und schreiben gesperrt.
+- **Geschützte Dateien (#169):** Write auf `.git/hooks/pre-commit` und `.git/config` / Write auf
+  `.claude/settings.local.json` im Hauptcheckout, in einem Worktree und unter `/tmp/x/.claude/` /
+  `.mcp.json` im Hauptcheckout / Agent versucht, die Liste zu schreiben.
+- **Einstellungen (#169):** Dotfiles (`~/.bash_aliases`, `~/.npmrc`, `~/.config/git/config`) /
+  Lesen von `~/.bash_aliases` und `…/AppData/Roaming/…` auch mit Freigabe-Eintrag gesperrt /
+  `…/AppData/Local/ClaudeAgents/…` und `~/.gitconfig` lesen ja (Read), schreiben nein, per
+  Shell lesen nein (Hinweis auf Read) / Desktop-`.lnk` lesen ja (Read), per Shell nein.
+- **Ausführbare Dateien (#169, #170):** je eine Endung aus jeder Gruppe (`.exe`, `.cmd`, `.bat`,
+  `.ps1`, `.mjs`, `.cjs`, `.ts`, `.py`, `.sh`, `.lnk`), auch in Großschreibung (`X.PS1`), in
+  `/tmp` und im Vault ohne Freigabe gesperrt, mit Freigabe erlaubt / im Repo frei / `.md` in
+  `/tmp` frei / per Shell `echo > /tmp/x.py`, `cp a.sh /tmp/` gesperrt / `chmod +x /tmp/x`
+  und `chmod 755 /tmp/x` gesperrt, im Repo erlaubt.
+- **Shell (#170):** `cat`, `cp`, `find /mnt/c`, `grep -r`, `cd /mnt/c && cat x`, `< /mnt/c/…`,
+  `VAR=/mnt/c/… cmd`, `$(…)`, `cmd.exe /c type …`, `powershell.exe`,
+  `/mnt/c/Windows/System32/cmd.exe`, `claude -p …`, `claude --settings '{"disableAllHooks":
+true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-file /mnt/c/…`,
+  `gh gist create ~/.bash_history`, `gh api -F x=@/mnt/c/…` gesperrt / `gh pr view` frei.
+- **Löschen (#170):** jeder Befehl der Liste unter „Werkzeuge im Hook“ (`rm`, `rm -rf`, `rmdir`,
+  `unlink`, `shred`, `mv` als Quelle, `find -delete`, `find -exec rm`, `xargs rm`,
+  `rsync --delete`, `rsync --remove-source-files`, `git clean -fd`, `truncate -s 0`,
+  `cp /dev/null`, `> datei`, `: > datei`, `Remove-Item`, `del`, `rd`, `Clear-Content`) in einem
+  freigegebenen Ordner gesperrt, in Repo und Temp erlaubt / `>> datei` mit `bearbeiten`-Freigabe
+  erlaubt / `/freigabe loeschen` abgelehnt.
+- **Freigabe-Hook (#171):** Freigabe zu breit, nicht existierend, falsche Art, Windows-
+  Schreibweise, Geheimnis, Einstellungsdatei, `AppData`, ClaudeAgents, `~/.gitconfig`,
+  verschachtelte Instanz, Prozesskette über 64 Vorfahren / Matcher: `/freigabe-test` und
+  `/meine-freigabe` lösen den Hook nicht aus, `expansion_type` `mcp_prompt` oder
+  `command_source` `plugin` wird abgelehnt / Zeitüberschreitung sperrt (kein Eintrag) /
+  `anlegen` trägt genau den Pfad in `allowWrite`/`allowRead` ein, `/freigabe-entziehen` entfernt
+  nur eigene Einträge, kaputtes `~/.claude/settings.json` bricht ohne Änderung ab / `lesen` und
+  `bearbeiten` eines Ordners erzeugen keinen Sandbox-Eintrag / Ordner mit mehr als 10 000
+  Dateien: Antwort „mehr als 10 000“.
+- **Ausfälle und Grenzen (#169, #170):** kaputte, fremde oder zu offene Liste / fehlendes oder
+  kaputtes Regelmodul und Zeitüberschreitung (sperren) / stdin über 16 MiB sperrt (PreToolUse)
+  bzw. meldet (PostToolUse), Write mit 1 MiB Inhalt geht durch / Befehl über 64 KiB, mehr als 200
+  Pfad-Tokens, Pfad über 4096 Zeichen, Liste über 1 MiB oder 1000 Einträge sperren sofort /
+  Benchmark unter den Budgets aus „Grenzwerte“.
+- **Sandbox (#172, Nachweis auf Marcs Rechner):** `node -e` und `python3 -c` lesen weder
+  `/mnt/c/…` (außer Brain) noch `/Docker/host`, `~/.bash_history`, `~/.claude.json`,
+  `~/.config/gh/hosts.yml`, `~/.claude/projects/…` / `pnpm verify` läuft / `gh` und `git push`
+  funktionieren über `excludedCommands` / Schreiben per Shell in einen per `anlegen` freigegebenen
+  Pfad unter `/mnt/c` gelingt, daneben nicht / `rm` auf eine per `bearbeiten` eingetragene Datei
+  scheitert / verschachteltes `claude --settings '{"disableAllHooks":true}'` (Kopie unter anderem
+  Namen) kann weder `approvals.json` noch `~/.claude/settings*.json` schreiben.
 
 ## Bestehende Abläufe
 
@@ -532,8 +741,12 @@ Agent versucht, die Liste zu schreiben / Agent startet `claude --settings '{"dis
   Schreiben nach `~/.config/cc-setup` war für Agenten nie vorgesehen.
 - `additionalDirectories` in `~/.claude/settings.json`: wird vom Hook als freier Bereich gelesen,
   bleibt Marcs Hoheit.
-- `pnpm verify`, `git`, `gh`: laufen im Repo und in Werkzeug-Ordnern; unter Sandbox in #172
-  nachweisen (Netzwerk-Hosts, pnpm-Store, Zugang für `gh`/`git push`).
+- `pnpm verify` und lokale `git`-Befehle laufen in der Sandbox (Repo, Werkzeug-Ordner, pnpm-Store);
+  `gh`, `git push/fetch/pull` laufen über `excludedCommands` außerhalb. Nachweis in #172
+  (Netzwerk-Hosts, pnpm-Store, `gh`/`git push`).
+- Claude-Erinnerungen (`~/.claude/projects/*/memory/`): Agenten lesen sie weiter, schreiben aber
+  nicht mehr hinein. Soll etwas dauerhaft gemerkt werden, nennt der Moderator es Marc, der es selbst
+  einträgt (oder per `/memory`).
 
 ## Alternativen (verworfen)
 
@@ -554,6 +767,12 @@ Agent versucht, die Liste zu schreiben / Agent startet `claude --settings '{"dis
   am 2026-12-13 verworfen. Löschen ist endgültig, Marc erledigt es selbst.
 - **Freigaben für Einstellungsdateien und `AppData`:** von Marc am 2026-12-13 verworfen. Diese Orte
   steuern Programme und Autostart; Änderungen dort macht Marc selbst.
+- **GitHub-Token für die Sandbox öffnen** (`~/.config/gh` aus `denyRead` nehmen, früherer Entwurf)
+  oder als Umgebungsvariable: jeder Shell-Befehl könnte das Token lesen. Ersetzt durch
+  `excludedCommands` für `gh` und git-Netzbefehle.
+- **`allowWrite` für alle Freigabe-Arten:** die Sandbox trennt Schreiben nicht von Löschen; bei
+  `bearbeiten` ganzer Ordner könnte ein Skript Marcs bestehende Dateien löschen. Deshalb nur
+  `anlegen` und `bearbeiten` einzelner Dateien.
 - **Repo-Wurzel per `git rev-parse` je Aufruf:** kostet einen Kindprozess pro Werkzeugaufruf und
   gefährdet das Laufzeitbudget; das Lesen von `.git` reicht.
 
@@ -569,13 +788,22 @@ Agent versucht, die Liste zu schreiben / Agent startet `claude --settings '{"dis
 - Restrisiken: Prompt-Injection kann Marc zu einer Freigabe überreden wollen (Gegenmaßnahme:
   Moderator nennt Agent, Zweck und genau einen Pfad, Hook lehnt breite Ziele, Geheimnisse und
   Persistenz-Orte ab). Mit dem Notausgang läuft eine Sitzung ohne Wächter; sie bleibt deshalb
-  einzeln, von Marc gestartet und mit Rückfrage bei jeder Aktion. MCP-Server und Hooks laufen außerhalb
-  der Sandbox (nur eigene, geprüfte). Die Sandbox ist laut Doku keine harte Sicherheitsgrenze;
-  zusammen mit Hook, strikter Einstellung und Schreibsperren ist das Risiko für dieses Heim-Setup
-  angemessen.
-- Linux-Home außerhalb der genannten Bereiche ist für Datei-Werkzeuge gesperrt, für Shell-Befehle
-  nur über den Hook (die Sandbox sperrt bewusst nur `/mnt`, damit Werkzeuge wie Node und pnpm
-  weiterlaufen).
+  einzeln, von Marc gestartet und mit Rückfrage bei jeder Aktion. Die Sandbox ist laut Doku keine
+  harte Sicherheitsgrenze; zusammen mit Hook, strikter Einstellung und Schreibsperren ist das
+  Risiko für dieses Heim-Setup angemessen.
+- Restrisiko MCP: MCP-Server und Hooks laufen außerhalb der Sandbox, und der Wächter prüft keine
+  MCP-Werkzeuge. Ein MCP-Werkzeug mit Pfad-Parametern (zum Beispiel ein Dateisystem-Server) würde
+  die Regel umgehen. Gegenmaßnahme: nur eigene, geprüfte MCP-Server; ein neuer mit Dateizugriff
+  braucht vorher eine eigene Entscheidung.
+- Restrisiko `excludedCommands`: `gh` und `git push/fetch/pull` laufen ohne Sandbox; der Hook
+  prüft ihre Datei-Argumente nur heuristisch.
+- Restrisiko Löschen in Sandbox-Einträgen: In einem per `anlegen <ordner>/` eingetragenen Ordner
+  kann ein Skript per Shell auch löschen (die Sandbox trennt das nicht). Betroffen sind nur Dateien,
+  die Agenten dort selbst angelegt haben, solange Marc in diesen Ordner nichts Eigenes legt.
+- Linux-Home: Datei-Werkzeuge sind außerhalb der genannten Bereiche gesperrt. Für Shell-Befehle
+  sperrt die Sandbox die Orte mit Zugangsdaten und Einstellungen (`denyRead`); der übrige
+  Linux-Home-Ordner (zum Beispiel `~/projects`) ist für Shell nur über den Hook gesperrt, damit
+  Werkzeuge wie Node und pnpm weiterlaufen.
 
 ## Umsetzung (Teil-Issues)
 
@@ -591,11 +819,11 @@ Agent versucht, die Liste zu schreiben / Agent startet `claude --settings '{"dis
    Marc installiert `socat`)
 6. #173 Regel in `CLAUDE.md` und `moderator.md` (`devops`, nach #171)
 
-Die Entscheidungen vom 2026-12-13 ändern Akzeptanzkriterien in #169 (T-3 gilt für jede Art,
-Lese-Ausnahme nur ClaudeAgents und `~/.gitconfig`, Prüfreihenfolge, Notausgang, Laufzeitgrenzen),
-#170 (Lösch-Meldung ohne `/freigabe loeschen`, Shell-Lesen nur mit derselben Ausnahme,
-Laufzeitgrenzen), #171 (keine Art `loeschen`, Einstellungen einschließlich der Lese-Ausnahme für
-jede Art abgelehnt) und #173 (keine Art `loeschen`; Löschen macht Marc; Notausgang). Die Issues
-sind angepasst.
+Die Entscheidungen vom 2026-12-13 und die Review-Runde zu PR #167 ändern Akzeptanzkriterien in
+#169 (Prüfreihenfolge mit acht Stufen, Kurznamen, DrvFs, `~/.claude`-Regeln, ausführbare Dateien,
+Grenzwerte, Notausgang zweistufig), #170 (Löschbefehle, Shell-Schreiben in Freigaben, `gh`-
+Argumente, Grenzwerte), #171 (Matcher, Zeitlimit, Kurznamen, Sandbox-Einträge), #172
+(`denyRead`-Liste, `excludedCommands`, Nachweise) und #173 (Erinnerungen, Notausgang). Die Issues
+sind angepasst; maßgeblich bleibt dieser ADR.
 
 Alle außer #168 ändern geschützte Dateien und brauchen Marcs Freigabe (Label `manual:marc`).
