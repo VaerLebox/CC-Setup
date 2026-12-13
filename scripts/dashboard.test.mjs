@@ -504,6 +504,8 @@ describe('scripts/install-dashboard-shortcuts.ps1', () => {
     assert.match(ps1, /New-DashboardShortcut 'Claude Agents beenden' '--hidden --stop'/);
     assert.match(ps1, /New-DashboardShortcut 'Agenten-Lobby' '--hidden --lobby'/);
     assert.equal(ps1.match(/New-DashboardShortcut '/g)?.length, 3);
+    assert.match(ps1, /New-DashboardShortcut 'Agenten-Lobby'[^\r\n]*\$lobbyIcon/);
+    assert.match(ps1, /agent-lobby\.ico/);
   });
 
   it('braucht weder Admin-Rechte noch Autostart, Firewall oder VBScript', () => {
