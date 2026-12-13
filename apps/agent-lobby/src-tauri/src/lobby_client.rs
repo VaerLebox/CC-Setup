@@ -33,9 +33,8 @@ fn is_safe_etag(etag: &str) -> bool {
 }
 
 fn build_request(etag: Option<&str>) -> String {
-    let mut request = format!(
-        "GET /api/lobby HTTP/1.0\r\nHost: {LOBBY_ADDR}\r\nAccept: application/json\r\n"
-    );
+    let mut request =
+        format!("GET /api/lobby HTTP/1.0\r\nHost: {LOBBY_ADDR}\r\nAccept: application/json\r\n");
     if let Some(etag) = etag {
         request.push_str(&format!("If-None-Match: {etag}\r\n"));
     }
@@ -71,7 +70,10 @@ fn parse_response(raw: &[u8]) -> Result<LobbyResponse, String> {
                 .iter()
                 .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
             {
-                let length: usize = length.trim().parse().map_err(|_| "invalid content-length")?;
+                let length: usize = length
+                    .trim()
+                    .parse()
+                    .map_err(|_| "invalid content-length")?;
                 if length != body.len() {
                     return Err("content-length mismatch".to_string());
                 }
@@ -114,7 +116,9 @@ fn request(etag: Option<&str>) -> Result<LobbyResponse, String> {
     let addr: SocketAddr = LOBBY_ADDR.parse().map_err(|_| "invalid address")?;
     let mut stream =
         TcpStream::connect_timeout(&addr, TIMEOUT).map_err(|_| "service unreachable")?;
-    stream.set_write_timeout(Some(TIMEOUT)).map_err(|_| "socket error")?;
+    stream
+        .set_write_timeout(Some(TIMEOUT))
+        .map_err(|_| "socket error")?;
     stream
         .write_all(build_request(etag).as_bytes())
         .map_err(|_| "request failed")?;
@@ -161,7 +165,10 @@ mod tests {
         );
         assert_eq!(
             parse_response(b"HTTP/1.1 200 OK\r\nETag: \"abc_-\"\r\n\r\n{}"),
-            Ok(LobbyResponse::Modified { etag: Some("\"abc_-\"".to_string()), body: "{}".to_string() })
+            Ok(LobbyResponse::Modified {
+                etag: Some("\"abc_-\"".to_string()),
+                body: "{}".to_string()
+            })
         );
     }
 
@@ -175,7 +182,10 @@ mod tests {
     fn content_length_must_match_body() {
         assert_eq!(
             parse_response(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}"),
-            Ok(LobbyResponse::Modified { etag: None, body: "{}".to_string() })
+            Ok(LobbyResponse::Modified {
+                etag: None,
+                body: "{}".to_string()
+            })
         );
         assert!(parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n{}").is_err());
         assert!(parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: x\r\n\r\n{}").is_err());
@@ -190,7 +200,9 @@ mod tests {
             stream,
             deadline: started + Duration::from_millis(200),
         };
-        let error = reader.read(&mut [0u8; 16]).expect_err("silent peer must time out");
+        let error = reader
+            .read(&mut [0u8; 16])
+            .expect_err("silent peer must time out");
         assert!(matches!(
             error.kind(),
             io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
