@@ -136,6 +136,8 @@ Merkdatei + Agent `frontend` läuft → `needsUser: true`, „wartet auf fronten
   `needsUser` eines Mitglieds von `false`/fehlend auf `true` wechselt (bisherige Regel für
   `permission`/`question` bleibt). Wechsel des Tätigkeitstexts bei bleibendem `needsUser` lösen
   keinen Ton aus; weiterhin höchstens ein Ton je 30 s, kein Ton beim ersten Laden.
+  Ein erneuter `Stop` bei bereits gesetztem `needsUser` löst bewusst keinen zweiten Ton aus
+  (kein Wechsel von `false` auf `true`); gewollt, um Doppel-Töne zu vermeiden.
 - Sortierung: `needsUser`-Mitglieder nach oben (über `sortByAttention`), aber unterhalb der Regel
   „Moderator oben“ aus #206.
 - Neue Tätigkeit `waiting-for-checks`, Text „wartet auf GitHub-Prüfungen“.
@@ -146,7 +148,7 @@ Merkdatei + Agent `frontend` läuft → `needsUser: true`, „wartet auf fronten
 
 ```ts
 // lobby-types.ts – LOBBY_RECORD_VERSION bleibt 1 (nur optionale Felder, alte Dateien gültig)
-export const LOBBY_HOOK_EVENTS = [, /* bisher */ 'SubagentStop'] as const; // nur in Grabsteinen
+export const LOBBY_HOOK_EVENTS = [...bisherigeEvents, 'SubagentStop'] as const; // nur in Grabsteinen
 export const LOBBY_WAITING_ON = ['agents', 'checks'] as const;
 export type LobbyWaitingOn = (typeof LOBBY_WAITING_ON)[number];
 export const LOBBY_MARKERS = ['needs-user', 'agent-gone'] as const;
