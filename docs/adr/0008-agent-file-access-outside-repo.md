@@ -30,8 +30,10 @@
   `/freigabe-entziehen <pfad>`, Überblick mit `/freigaben`.
 - **Immer gesperrt** (auch mit Freigabe): Einstellungsdateien (Dotfiles wie `~/.bashrc`, Ordner wie
   `~/.config`) und der Windows-Ordner `AppData`, Autostart- und Programm-Ordner, die Regeln selbst
-  (Settings, Hooks, Freigabe-Liste) und `.git`-Interna. Ausnahme: die wenigen schon genutzten Orte
-  aus der Tabelle unten, und auch die nur so weit, wie dort angegeben.
+  (Settings, Hooks, Freigabe-Liste) und `.git`-Interna. Einzige Ausnahme: Agenten dürfen
+  `%LOCALAPPDATA%\ClaudeAgents\` (Logs des Dashboards) und `~/.gitconfig` **lesen**. Ändern,
+  Anlegen und Löschen bleibt dort gesperrt, auch mit Freigabe. Alles andere in `AppData` und in
+  Einstellungsdateien bleibt für jede Zugriffsart gesperrt.
 - **Notausgang:** Sperrt der Wächter wegen eines Fehlers alles, startest du selbst eine einzelne
   Sitzung ohne Hooks und lässt ihn darin reparieren (Anleitung `docs/notausgang.md`, siehe
   „Notausgang“). Agenten können diesen Weg nicht nutzen.
@@ -74,6 +76,10 @@
     mit Freigabe.
   - **Einstellungsdateien und `AppData`** bleiben für Agenten gesperrt; eine Freigabe kann sie nicht
     öffnen.
+  - **Einzige Ausnahme, nur Lesen** (Wortlaut in #165): „Agenten dürfen
+    %LOCALAPPDATA%\ClaudeAgents\ und die Git-Konfiguration (~/.gitconfig) nur lesen;
+    Ändern/Anlegen/Löschen dort gesperrt, auch mit Freigabe. Alles andere in AppData und
+    Einstellungsdateien bleibt für jede Zugriffsart gesperrt.“
 
 ## Geprüfte Optionen (Befunde aus der aktuellen Doku)
 
@@ -174,25 +180,40 @@ Löschen ist für Agenten nur in Repo, Worktrees und Temp erlaubt. Außerhalb da
 **keine Freigabe-Art**: Marc löscht selbst (Entscheidung 2026-12-13). Der Agent nennt ihm dazu den
 Pfad und den Grund in seinem Bericht.
 
-| Bereich                      | Pfade                                                                                                                                      | Lesen                   | Bearbeiten / Anlegen                                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Repo                         | Hauptcheckout und `<hauptcheckout>/.claude/worktrees/*` (siehe oben)                                                                       | frei                    | frei, auch ausführbare Dateien (bestehende Regeln für geschützte Dateien; Ausnahmen unter „Immer gesperrt“) |
-| Vault                        | `permissions.additionalDirectories` aus `~/.claude/settings.json` (heute nur Brain, nur lesend ausgewertet) und der Symlink `~/brain`      | frei                    | frei; ausführbare Dateien nur mit Freigabe                                                                  |
-| Temp                         | `/tmp`, `$TMPDIR`, Scratchpad `/tmp/claude-<uid>/…`                                                                                        | frei                    | frei; ausführbare Dateien nur mit Freigabe                                                                  |
-| Werkzeuge                    | `~/.nvm`, `~/.cache`, `~/.npm`, `~/.local/share/pnpm`, `~/.local/state/pnpm`, `~/.config/cc-setup` (ohne `file-access/`, `n8n.env`)        | frei                    | gesperrt                                                                                                    |
-| Claude                       | `~/.claude/**` (Credentials bleiben per deny gesperrt)                                                                                     | frei                    | nur `~/.claude/projects/**`, `~/.claude/plans/**`                                                           |
-| Schon genutzt, nur lesen     | `/mnt/<x>/Users/*/AppData/Local/ClaudeAgents/**` (Logs, `start.cmd`, Icon), `/mnt/<x>/Users/*/Desktop/Claude Agents*.lnk`, `~/.gitconfig`  | frei                    | gesperrt (`start.cmd` läuft bei jedem Dashboard-Start, `.gitconfig` steuert git)                            |
-| Schon genutzt, nur Programme | `~/.config/gh/` (`gh`, git-Credential-Helper), `~/.config/cc-setup/n8n.env`, `~/.local/share/cc-setup/n8n-raw/` (`pull`)                   | gesperrt (Geheimnis)    | gesperrt; Zugriff nur durch die Programme selbst, siehe „Sandbox und Read-deny-Regeln“                      |
-| System                       | alles außerhalb von `$HOME`, `/home`, `/root`, `/mnt`, `/media`, `/run/media`, `/srv`, ohne `/proc/<pid>/{environ,mem,fd,map_files}` (I-4) | frei                    | gesperrt                                                                                                    |
-| Einstellungen                | Dotfiles und Dot-Ordner unter `$HOME` und `/mnt/<x>/Users/<name>/`, alles unter `/mnt/<x>/Users/<name>/AppData/` (Details unten)           | gesperrt, ohne Freigabe | gesperrt, ohne Freigabe                                                                                     |
-| Freigegeben                  | Einträge in `approvals.json`                                                                                                               | je nach Art             | je nach Art (siehe „Freigabe-Arten“)                                                                        |
-| Rest                         | alles andere unter `$HOME`, `/home`, `/root`, `/mnt`, `/media`, `/run/media`, `/srv`                                                       | gesperrt (Freigabe)     | gesperrt (Freigabe)                                                                                         |
+| Bereich                      | Pfade                                                                                                                                       | Lesen                   | Bearbeiten / Anlegen                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Repo                         | Hauptcheckout und `<hauptcheckout>/.claude/worktrees/*` (siehe oben)                                                                        | frei                    | frei, auch ausführbare Dateien (bestehende Regeln für geschützte Dateien; Ausnahmen unter „Immer gesperrt“) |
+| Vault                        | `permissions.additionalDirectories` aus `~/.claude/settings.json` (heute nur Brain, nur lesend ausgewertet) und der Symlink `~/brain`       | frei                    | frei; ausführbare Dateien nur mit Freigabe                                                                  |
+| Temp                         | `/tmp`, `$TMPDIR`, Scratchpad `/tmp/claude-<uid>/…`                                                                                         | frei                    | frei; ausführbare Dateien nur mit Freigabe                                                                  |
+| Werkzeuge                    | `~/.nvm`, `~/.cache`, `~/.npm`, `~/.local/share/pnpm`, `~/.local/state/pnpm`                                                                | frei                    | gesperrt                                                                                                    |
+| Claude                       | `~/.claude/**` (Credentials bleiben per deny gesperrt)                                                                                      | frei                    | nur `~/.claude/projects/**`, `~/.claude/plans/**`                                                           |
+| Lese-Ausnahme (Marc)         | `/mnt/<x>/Users/*/AppData/Local/ClaudeAgents/**` (Logs, `start.cmd`, Icon) und `~/.gitconfig`, sonst nichts in `AppData` oder Einstellungen | frei                    | gesperrt, auch mit Freigabe (`start.cmd` läuft bei jedem Dashboard-Start, `.gitconfig` steuert git)         |
+| Schon genutzt, nur lesen     | `/mnt/<x>/Users/*/Desktop/Claude Agents*.lnk`                                                                                               | frei                    | gesperrt, auch mit Freigabe                                                                                 |
+| Schon genutzt, nur Programme | `~/.config/gh/` (`gh`, git-Credential-Helper), `~/.config/cc-setup/n8n.env`, `~/.local/share/cc-setup/n8n-raw/` (`pull`)                    | gesperrt (Geheimnis)    | gesperrt; Zugriff nur durch die Programme selbst, siehe „Sandbox und Read-deny-Regeln“                      |
+| System                       | alles außerhalb von `$HOME`, `/home`, `/root`, `/mnt`, `/media`, `/run/media`, `/srv`, ohne `/proc/<pid>/{environ,mem,fd,map_files}` (I-4)  | frei                    | gesperrt                                                                                                    |
+| Einstellungen                | Dotfiles und Dot-Ordner unter `$HOME` und `/mnt/<x>/Users/<name>/`, alles unter `/mnt/<x>/Users/<name>/AppData/` (Details unten)            | gesperrt, ohne Freigabe | gesperrt, ohne Freigabe                                                                                     |
+| Freigegeben                  | Einträge in `approvals.json`                                                                                                                | je nach Art             | je nach Art (siehe „Freigabe-Arten“)                                                                        |
+| Rest                         | alles andere unter `$HOME`, `/home`, `/root`, `/mnt`, `/media`, `/run/media`, `/srv`                                                        | gesperrt (Freigabe)     | gesperrt (Freigabe)                                                                                         |
 
-Reihenfolge der Prüfung: zuerst „Immer gesperrt“, dann die freien Zeilen (Repo bis System), dann
-„Einstellungen“, zuletzt Freigaben. Die Zeilen Werkzeuge, Claude und „Schon genutzt“ sind also
-genau benannte Ausnahmen von „Einstellungen“ (zum Beispiel `~/.nvm`, `~/.claude`, die Logs unter
-`AppData/Local/ClaudeAgents`), und nur im dort genannten Umfang. Löschen ist in keiner Zeile außer
-Repo und Temp erlaubt.
+Reihenfolge der Prüfung (die erste passende Stufe entscheidet):
+
+1. Geheimnisse (deny-Regeln, Zeile „nur Programme“): gesperrt für jede Art.
+2. „Immer gesperrt“ (siehe unten): Bearbeiten, Anlegen und Löschen gesperrt, auch mit Freigabe.
+   Dazu gehören alle Einstellungen, ganz `AppData`, ClaudeAgents, `~/.gitconfig` und die
+   Verknüpfungen.
+3. Lese-Ausnahme: Lesen von `AppData/Local/ClaudeAgents/**` und `~/.gitconfig` ist frei. Das sind
+   die einzigen Ausnahmen innerhalb von `AppData` und Einstellungen.
+4. Einstellungen: alles Übrige darin ist für jede Art gesperrt; Freigabe-Einträge zählen hier nicht.
+5. Freie Zeilen (Repo, Vault, Temp, Werkzeuge, Claude, Verknüpfungen, System) im dort genannten
+   Umfang.
+6. Freigaben aus `approvals.json`.
+7. Rest: gesperrt, Meldung „braucht Marcs Freigabe“.
+
+Weil Stufe 4 vor Stufe 5 kommt, ist zum Beispiel `.obsidian/` im Vault gesperrt, obwohl der Vault
+sonst frei ist. Die Zeilen Werkzeuge
+und Claude sind keine Einstellungsdateien, sondern Programm- und Cache-Ordner bzw. der Arbeitsordner
+von Claude Code; sie sind abschließend aufgezählt und fallen deshalb nicht unter Stufe 4. Löschen
+ist in keiner Zeile außer Repo und Temp erlaubt.
 
 Im Code steht der Windows-Benutzername nicht (`*`), damit keine persönlichen Pfade ins Repo kommen;
 die beiden Einträge sind nur lesbar und damit harmlos für andere Benutzerordner.
@@ -206,9 +227,11 @@ Temp und Vault. Die Antwort auf eine solche Freigabe enthält den Zusatz „ausf
 Entscheidung 2026-12-13). Gemeint ist außerhalb von Repo, Worktrees und Temp unter `$HOME` und
 `/mnt/<x>/Users/<name>/` jeder Pfad, bei dem ein Teil unterhalb dieser Wurzel mit `.` beginnt
 (`~/.bashrc`, `~/.bash_aliases`, `~/.npmrc`, `~/.ssh`, `~/.config/**`, `~/.local/**`, auch
-`.obsidian/` im Vault) sowie alles unter `AppData` (T-3). Ausnahmen sind nur die Zeilen Werkzeuge,
-Claude und „Schon genutzt“ der Tabelle, im dort genannten Umfang. Der Freigabe-Hook lehnt
-`/freigabe` für diese Pfade mit dem Hinweis ab, dass Marc Einstellungen selbst ändert.
+`.obsidian/` im Vault) sowie alles unter `AppData` (T-3), ausgenommen die abschließend
+aufgezählten Werkzeug- und Claude-Ordner der Tabelle. Einzige Ausnahme innerhalb von Einstellungen
+und `AppData` ist das Lesen von `AppData/Local/ClaudeAgents/**` und `~/.gitconfig`; Ändern,
+Anlegen und Löschen bleibt dort gesperrt. Der Freigabe-Hook lehnt `/freigabe` für alle diese Pfade
+(auch ClaudeAgents und `~/.gitconfig`) mit dem Hinweis ab, dass Marc Einstellungen selbst ändert.
 
 **Immer gesperrt** zum Bearbeiten, Anlegen und Löschen, auch mit Freigabe (Schutz vor dauerhaft
 eingeschleustem Code und vor dem Abschalten der Regeln):
@@ -568,9 +591,11 @@ Agent versucht, die Liste zu schreiben / Agent startet `claude --settings '{"dis
    Marc installiert `socat`)
 6. #173 Regel in `CLAUDE.md` und `moderator.md` (`devops`, nach #171)
 
-Die Entscheidungen vom 2026-12-13 ändern Akzeptanzkriterien in #169 (T-3 gilt für jede Art),
-#170 (Lösch-Meldung ohne `/freigabe loeschen`), #171 (keine Art `loeschen`, Einstellungen für jede
-Art abgelehnt) und #173 (keine Art `loeschen`; Löschen macht Marc). Die Issues werden vor Beginn
-der Umsetzung entsprechend angepasst.
+Die Entscheidungen vom 2026-12-13 ändern Akzeptanzkriterien in #169 (T-3 gilt für jede Art,
+Lese-Ausnahme nur ClaudeAgents und `~/.gitconfig`, Prüfreihenfolge, Notausgang, Laufzeitgrenzen),
+#170 (Lösch-Meldung ohne `/freigabe loeschen`, Shell-Lesen nur mit derselben Ausnahme,
+Laufzeitgrenzen), #171 (keine Art `loeschen`, Einstellungen einschließlich der Lese-Ausnahme für
+jede Art abgelehnt) und #173 (keine Art `loeschen`; Löschen macht Marc; Notausgang). Die Issues
+sind angepasst.
 
 Alle außer #168 ändern geschützte Dateien und brauchen Marcs Freigabe (Label `manual:marc`).
