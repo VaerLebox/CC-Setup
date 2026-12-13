@@ -7,6 +7,7 @@ export const ACTIVITY_TEXT: Readonly<Record<LobbyActivity, string>> = {
   'has-question': 'hat eine Frage',
   error: 'hat sich verschluckt',
   waiting: 'wartet auf dich',
+  'waiting-for-agents': 'wartet auf Agenten',
   'analyzing-security': 'analysiert Sicherheit',
   designing: 'entwirft Ideen',
   testing: 'testet',
@@ -19,6 +20,14 @@ export const ACTIVITY_TEXT: Readonly<Record<LobbyActivity, string>> = {
   working: 'werkelt',
   thinking: 'denkt nach',
 };
+
+/** Anzeigetext; bei `waiting-for-agents` mit den (bereits validierten) Namen, nur als Text. */
+export function activityText(member: Pick<LobbyMember, 'activity' | 'waitingFor'>): string {
+  if (member.activity === 'waiting-for-agents' && member.waitingFor !== undefined) {
+    return `wartet auf ${member.waitingFor.join(', ')}`;
+  }
+  return ACTIVITY_TEXT[member.activity];
+}
 
 export const STATE_TEXT: Readonly<Record<LobbyState, string>> = {
   working: 'Arbeitet',
