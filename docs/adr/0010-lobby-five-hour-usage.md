@@ -178,6 +178,7 @@ export declare function buildLobbySnapshot(
 
 ## Umsetzung
 
-Teil-Issues siehe #222: zuerst `packages/shared` + Dienst + Lobby-Anzeige (backend), danach das
-Statuszeilen-Skript mit `.claude/settings.json` und Bedrohungsmodell (devops, geschützt, Marcs
-Freigabe).
+1. #223 – `packages/shared` (Typen, `parseLobbyUsage`, Snapshot-Feld), Dashboard-Dienst, Lobby-Anzeige
+   – backend
+2. #224 – Statuszeilen-Skript, `.claude/settings.json`, Bedrohungsmodell – geschützt, Marcs
+   Freigabe – devops. Hängt ab von #223.
