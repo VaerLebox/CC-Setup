@@ -2,6 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { member } from '../fixtures.test-helper.js';
+import { contentKey } from '../display.js';
 import type { LobbyView } from '../validate.js';
 import pixels from '../mascot-pixels.json' with { type: 'json' };
 import { Lobby, WindowControls, WindowControlsView } from './App.js';
@@ -280,5 +281,30 @@ describe('Mascot', () => {
     expect(out).toContain(`width="${String(pixels.width * MASCOT_SCALE)}"`);
     expect(out).toContain(`height="${String(pixels.height * MASCOT_SCALE)}"`);
     expect(out).toContain('shape-rendering="crispEdges"');
+  });
+});
+
+describe('usage corner (ADR 0010)', () => {
+  const usage = { fiveHourPercent: 23, resetsAt: '2026-12-12T12:30:00.000Z' };
+  const time = new Date(usage.resetsAt).toLocaleTimeString('de-DE', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  it('shows 5h and percent with title and aria-label including the local reset time', () => {
+    const out = html({ ...view([]), usage });
+    expect(out).toContain('class="usage"');
+    expect(out).toContain('>5h 23 %<');
+    expect(out).toContain(`title="5-Stunden-Nutzung 23 %, zurückgesetzt um ${time}"`);
+    expect(out).toContain(`aria-label="5-Stunden-Nutzung 23 %, zurückgesetzt um ${time}"`);
+    expect(time).toMatch(/^\d{2}:\d{2}$/);
+  });
+
+  it('renders nothing without usage', () => {
+    expect(html(view([]))).not.toContain('usage');
+  });
+
+  it('is part of the content key so a changed value re-renders', () => {
+    expect(contentKey({ ...view([]), usage })).not.toBe(contentKey(view([])));
   });
 });

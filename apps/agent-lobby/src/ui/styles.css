@@ -190,3 +190,12 @@ aside.expanded button.collapsible {
     transition: none;
   }
 }
+/* 5-Stunden-Nutzung (ADR 0010): fest unten rechts, die Fensterknöpfe sitzen oben rechts. */
+.usage {
+  position: fixed;
+  bottom: 0.25rem;
+  right: 0.5rem;
+  font-size: 0.7rem;
+  color: #cfcfd6;
+  user-select: none;
+}

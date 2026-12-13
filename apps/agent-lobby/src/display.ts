@@ -1,4 +1,4 @@
-import type { LobbyActivity, LobbyMember, LobbyState } from '@cc-setup/shared';
+import type { LobbyActivity, LobbyMember, LobbyState, LobbyUsage } from '@cc-setup/shared';
 import type { LobbyView } from './validate.js';
 
 // Feste Zuordnungstabellen: Anzeigetexte und CSS-Klassen kommen nie aus der Antwort (T-4).
@@ -128,4 +128,17 @@ export function sortByAttention<
 /** Vergleichsschlüssel: gleiche Anzeige → gleicher Schlüssel (ohne `generatedAt`). */
 export function contentKey(view: LobbyView): string {
   return JSON.stringify(view);
+}
+
+/** Anzeigetext und Beschriftung der 5-Stunden-Nutzung; nur aus geprüften Zahlen gebaut. */
+export function usageDisplay(usage: LobbyUsage): { text: string; label: string } {
+  const time = new Date(usage.resetsAt).toLocaleTimeString('de-DE', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const percent = String(usage.fiveHourPercent);
+  return {
+    text: `5h ${percent} %`,
+    label: `5-Stunden-Nutzung ${percent} %, zurückgesetzt um ${time}`,
+  };
 }

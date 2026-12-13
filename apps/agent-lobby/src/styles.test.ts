@@ -104,4 +104,12 @@ describe('mascot sizing', () => {
     expect(rule('button.collapsible')).toContain('pointer-events: none');
     expect(rule('aside.expanded button.collapsible')).toContain('pointer-events: auto');
   });
+
+  it('fixes the usage display bottom right, clear of the controls, without layout impact', () => {
+    const usage = rule('.usage');
+    expect(usage).toContain('position: fixed');
+    expect(usage).toMatch(/bottom: [\d.]+rem/);
+    expect(usage).toMatch(/right: [\d.]+rem/);
+    expect(usage).not.toMatch(/top:|animation|transition/);
+  });
 });

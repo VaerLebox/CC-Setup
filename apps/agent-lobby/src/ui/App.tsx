@@ -9,6 +9,7 @@ import {
   isModerator,
   memberLabels,
   sortByAttention,
+  usageDisplay,
   waitsForUser,
 } from '../display.js';
 import { Mascot } from './Mascot.js';
@@ -129,6 +130,15 @@ function ActiveList({ members }: { members: LobbyView['active'] }) {
   );
 }
 
+function UsageCorner({ usage }: { usage: NonNullable<LobbyView['usage']> }) {
+  const { text, label } = usageDisplay(usage);
+  return (
+    <span className="usage" role="img" title={label} aria-label={label}>
+      {text}
+    </span>
+  );
+}
+
 export function Lobby({ view, connected }: { view: LobbyView | null; connected: boolean }) {
   if (!connected) return <p className="notice">Verbindung zum Dienst fehlt</p>;
   if (view === null) return <p className="notice">Lade …</p>;
@@ -148,6 +158,7 @@ export function Lobby({ view, connected }: { view: LobbyView | null; connected: 
             </li>
           ))}
       </ul>
+      {view.usage !== undefined && <UsageCorner usage={view.usage} />}
     </>
   );
 }

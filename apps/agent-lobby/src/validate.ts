@@ -5,6 +5,7 @@ import {
   LOBBY_MAX_WAITING_FOR,
   LOBBY_SNAPSHOT_VERSION,
   type LobbyMember,
+  type LobbyUsage,
 } from '@cc-setup/shared';
 
 /** Antworten über 64 KiB werden verworfen (T-4). */
@@ -14,6 +15,8 @@ export const MAX_RESPONSE_BYTES = 64 * 1024;
 export interface LobbyView {
   active: LobbyMember[];
   idle: string[];
+  /** Nur bei gültigem Wert; ein ungültiges Feld wird verworfen, nicht der Snapshot. */
+  usage?: LobbyUsage;
 }
 
 const KEY = /^(?:session|agent):[A-Za-z0-9_-]{1,64}$/;
@@ -83,6 +86,23 @@ function parseIdleName(raw: unknown): string | null {
   return raw['name'];
 }
 
+/** Optionales Feld: nur gültige Werte durchlassen, sonst weglassen (keine Zusatzfelder). */
+function parseUsage(raw: unknown): LobbyUsage | undefined {
+  if (!isFields(raw)) return undefined;
+  const { fiveHourPercent, resetsAt } = raw;
+  if (
+    typeof fiveHourPercent !== 'number' ||
+    !Number.isInteger(fiveHourPercent) ||
+    fiveHourPercent < 0 ||
+    fiveHourPercent > 100 ||
+    !matches(resetsAt, ISO_DATE) ||
+    Number.isNaN(Date.parse(resetsAt))
+  ) {
+    return undefined;
+  }
+  return { fiveHourPercent, resetsAt };
+}
+
 function parseList<T>(raw: unknown, parseItem: (item: unknown) => T | null): T[] | null {
   if (!Array.isArray(raw) || raw.length > LOBBY_MAX_RECORDS) return null;
   const out: T[] = [];
@@ -108,5 +128,7 @@ export function parseLobbyResponse(text: string): LobbyView | null {
   if (!(raw['errors'] as unknown[]).every(isFields)) return null;
   const active = parseList(raw['active'], parseMember);
   const idle = parseList(raw['idle'], parseIdleName);
-  return active === null || idle === null ? null : { active, idle };
+  if (active === null || idle === null) return null;
+  const usage = parseUsage(raw['usage']);
+  return usage === undefined ? { active, idle } : { active, idle, usage };
 }
