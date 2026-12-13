@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_GROWTH, TIMEOUT_MS, measureGrowth } from './growth.test-helper.js';
 import { checkMarkdown, findWorkshopReferences, resolveRelativeTarget } from './markdown.js';
 
 const FILES = new Set(['README.md', 'workflows/demo/README.md', 'workflows/demo/screenshot.png']);
@@ -9,6 +10,17 @@ function kinds(text: string): string[] {
 
 function link(text: string): boolean {
   return kinds(text).includes('markdown-link');
+}
+
+// Wachstumsprüfung statt absoluter Zeit (gemeinsame Hilfsfunktion), plus großzügige Obergrenze.
+function expectLinear(
+  make: (length: number) => string,
+  length: number,
+  run: (text: string) => void,
+): void {
+  const { ratio, largeMs } = measureGrowth(make, length, run);
+  expect(ratio).toBeLessThan(MAX_GROWTH);
+  expect(largeMs).toBeLessThan(10_000);
 }
 
 describe('fail-closed link rules', () => {
@@ -55,13 +67,36 @@ describe('fail-closed link rules', () => {
     expect(kinds('<!--> <a href="https://evil.example/x">x</a> -->')).toContain('markdown-link');
   });
 
-  it('strips long trailing punctuation and slashes without slowing down', () => {
-    const started = Date.now();
-    kinds(`https://n8n.io/${'.'.repeat(1900)}`);
-    kinds('.'.repeat(99000));
-    expect(resolveRelativeTarget(`workflows${'/'.repeat(90000)}`, 'README.md')).toBe('workflows');
-    expect(Date.now() - started).toBeLessThan(2000);
-  });
+  it(
+    'strips long trailing punctuation without slowing down',
+    () => {
+      expectLinear(
+        (length) => `https://n8n.io/${'.'.repeat(length)}`,
+        1900,
+        (text) => kinds(text),
+      );
+      expectLinear(
+        (length) => '.'.repeat(length),
+        99000,
+        (text) => kinds(text),
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'strips long runs of slashes without slowing down',
+    () => {
+      expectLinear(
+        (length) => `workflows${'/'.repeat(length)}`,
+        90000,
+        (text) => {
+          expect(resolveRelativeTarget(text, 'README.md')).toBe('workflows');
+        },
+      );
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe('hidden workshop references and e-mail addresses', () => {
@@ -100,11 +135,17 @@ describe('hidden workshop references and e-mail addresses', () => {
     expect(kinds(text)).toContain('email');
   });
 
-  it('does not slow down on many unclosed tags', () => {
-    const started = Date.now();
-    findWorkshopReferences('<a'.repeat(40000));
-    expect(Date.now() - started).toBeLessThan(2000);
-  });
+  it(
+    'scales linearly on many unclosed tags',
+    () => {
+      expectLinear(
+        (length) => '<a'.repeat(length / 2),
+        80000,
+        (text) => findWorkshopReferences(text),
+      );
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe('second review round', () => {

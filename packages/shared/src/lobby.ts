@@ -1,0 +1,283 @@
+import type { AgentInfo } from './dashboard-types.js';
+import {
+  LOBBY_COMMAND_KINDS,
+  LOBBY_ERRORS,
+  LOBBY_HOOK_EVENTS,
+  LOBBY_MAX_FUTURE_MS,
+  LOBBY_MAX_RECORDS,
+  LOBBY_MAX_RECORD_AGE_MS,
+  LOBBY_MAX_RECORD_BYTES,
+  LOBBY_NOTIFICATIONS,
+  LOBBY_RECORD_VERSION,
+  LOBBY_SNAPSHOT_VERSION,
+  LOBBY_STALE_ACTIVE_MS,
+  LOBBY_STALE_WAITING_MS,
+  LOBBY_TOOLS,
+  type LobbyActivity,
+  type LobbyMember,
+  type LobbyMemberRecord,
+  type LobbySnapshot,
+  type LobbyState,
+  type LobbyTool,
+} from './lobby-types.js';
+
+const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
+const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const AGENT_TYPE = /^[A-Za-z0-9:_-]{1,64}$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+type Fields = Record<string, unknown>;
+
+function isFields(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function matches(value: unknown, pattern: RegExp): value is string {
+  return typeof value === 'string' && pattern.test(value);
+}
+
+/** Exakter Treffer in einer festen Liste: kein Trimmen, keine Schlüsselsuche in Objekten. */
+function oneOf<T extends string>(list: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && list.includes(value as T);
+}
+
+function parseTime(value: unknown): number | null {
+  if (typeof value !== 'string' || value.length > 40 || !ISO_DATE.test(value)) return null;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? null : time;
+}
+
+function isInWindow(time: number, now: Date): boolean {
+  const age = now.getTime() - time;
+  return age <= LOBBY_MAX_RECORD_AGE_MS && age >= -LOBBY_MAX_FUTURE_MS;
+}
+
+/** Optionale Felder; `null` heißt: vorhanden, aber ungültig → ganze Datei verwerfen. */
+function parseOptionals(raw: Fields): Partial<LobbyMemberRecord> | null {
+  const out: Partial<LobbyMemberRecord> = {};
+  if (raw['agentId'] !== undefined) {
+    if (!matches(raw['agentId'], AGENT_ID)) return null;
+    out.agentId = raw['agentId'];
+  }
+  // Leerer Agentenname wird weggelassen (ADR); alles andere muss dem Muster entsprechen.
+  if (raw['agentType'] !== undefined && raw['agentType'] !== '') {
+    // 'moderator' ist für die Hauptsession reserviert und würde sonst den Moderator ausblenden.
+    if (!matches(raw['agentType'], AGENT_TYPE) || raw['agentType'] === 'moderator') return null;
+    out.agentType = raw['agentType'];
+  }
+  if (raw['tool'] !== undefined) {
+    if (!oneOf(LOBBY_TOOLS, raw['tool'])) return null;
+    out.tool = raw['tool'];
+  }
+  if (raw['commandKind'] !== undefined) {
+    if (!oneOf(LOBBY_COMMAND_KINDS, raw['commandKind'])) return null;
+    out.commandKind = raw['commandKind'];
+  }
+  if (raw['notification'] !== undefined) {
+    if (!oneOf(LOBBY_NOTIFICATIONS, raw['notification'])) return null;
+    out.notification = raw['notification'];
+  }
+  if (raw['error'] !== undefined) {
+    // Unbekannte Fehlerarten verwerfen nicht die Datei, sie werden 'unknown'.
+    out.error = oneOf(LOBBY_ERRORS, raw['error']) ? raw['error'] : 'unknown';
+  }
+  return out;
+}
+
+/** Prüft den Inhalt einer Zustandsdatei (Typ, Größe, Format); ungültig → null. Zusatzfelder entfallen. */
+export function parseLobbyMemberRecord(text: string, now: Date): LobbyMemberRecord | null {
+  if (typeof text !== 'string' || new TextEncoder().encode(text).length > LOBBY_MAX_RECORD_BYTES) {
+    return null;
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isFields(raw) || raw['v'] !== LOBBY_RECORD_VERSION) return null;
+  const time = parseTime(raw['ts']);
+  if (time === null || !isInWindow(time, now)) return null;
+  const event = raw['event'];
+  if (!oneOf(LOBBY_HOOK_EVENTS, event) || !matches(raw['sessionId'], SESSION_ID)) return null;
+  const optionals = parseOptionals(raw);
+  if (optionals === null) return null;
+  // Eine Notification ohne bekannten Typ hat keine Bedeutung für die Anzeige.
+  if (event === 'Notification' && optionals.notification === undefined) return null;
+  return {
+    v: LOBBY_RECORD_VERSION,
+    ts: raw['ts'] as string,
+    event,
+    sessionId: raw['sessionId'],
+    ...optionals,
+  };
+}
+
+/** Zustandstabelle der ADR: Zustand allein aus dem letzten Ereignis. */
+export function deriveLobbyState(record: LobbyMemberRecord): LobbyState {
+  switch (record.event) {
+    case 'SessionStart':
+    case 'Stop':
+    case 'StopFailure':
+    case 'Interrupt':
+      return 'paused';
+    case 'PreToolUse':
+      return record.tool === 'AskUserQuestion' ? 'question' : 'working';
+    case 'PermissionRequest':
+      return 'permission';
+    case 'Notification':
+      return record.notification === 'permission_prompt' ? 'permission' : 'question';
+    case 'UserPromptSubmit':
+    case 'SubagentStart':
+    case 'PostToolUse':
+    case 'PostToolUseFailure':
+      return 'thinking';
+  }
+}
+
+const TOOL_ACTIVITY: ReadonlyMap<LobbyTool, LobbyActivity> = new Map([
+  ['Edit', 'writing-code'],
+  ['Write', 'writing-code'],
+  ['NotebookEdit', 'writing-code'],
+  ['Read', 'reading'],
+  ['Grep', 'reading'],
+  ['Glob', 'reading'],
+  ['WebSearch', 'researching'],
+  ['WebFetch', 'researching'],
+  ['Agent', 'delegating'],
+  ['mcp', 'using-tool'],
+]);
+
+const AGENT_TYPE_ACTIVITY: ReadonlyMap<string, LobbyActivity> = new Map([
+  ['security', 'analyzing-security'],
+  ['architect', 'designing'],
+]);
+
+function toolActivity(record: LobbyMemberRecord): LobbyActivity {
+  if (record.tool === 'Bash' || record.tool === 'PowerShell') {
+    return record.commandKind === 'test' ? 'testing' : 'running-command';
+  }
+  return (record.tool === undefined ? undefined : TOOL_ACTIVITY.get(record.tool)) ?? 'working';
+}
+
+/** Kategorieregeln der ADR, die erste passende gewinnt. */
+export function deriveLobbyActivity(record: LobbyMemberRecord): LobbyActivity {
+  const state = deriveLobbyState(record);
+  if (state === 'permission') return 'needs-you';
+  if (state === 'question') return 'has-question';
+  if (record.event === 'StopFailure') return 'error';
+  if (state === 'paused') return 'waiting';
+  const byType =
+    record.agentType === undefined ? undefined : AGENT_TYPE_ACTIVITY.get(record.agentType);
+  if (byType !== undefined) return byType;
+  return state === 'working' ? toolActivity(record) : 'thinking';
+}
+
+interface Entry {
+  record: LobbyMemberRecord;
+  key: string;
+  time: number;
+  state: LobbyState;
+}
+
+function keyOf(record: LobbyMemberRecord): string {
+  return record.agentId === undefined ? `session:${record.sessionId}` : `agent:${record.agentId}`;
+}
+
+function isStale(entry: Entry, now: number): boolean {
+  const limit =
+    entry.state === 'working' || entry.state === 'thinking'
+      ? LOBBY_STALE_ACTIVE_MS
+      : LOBBY_STALE_WAITING_MS;
+  return now - entry.time > limit;
+}
+
+const STATE_ORDER: Record<LobbyState, number> = {
+  permission: 0,
+  question: 1,
+  working: 2,
+  thinking: 3,
+  paused: 4,
+};
+
+/** Frische, nicht verwaiste Einträge; je Mitglied gewinnt der neueste. */
+function liveEntries(records: readonly LobbyMemberRecord[], now: Date): Entry[] {
+  const newest = new Map<string, Entry>();
+  for (const record of records) {
+    const time = parseTime(record.ts);
+    if (time === null || !isInWindow(time, now)) continue;
+    const key = keyOf(record);
+    const known = newest.get(key);
+    if (known === undefined || known.time < time) {
+      newest.set(key, { record, key, time, state: deriveLobbyState(record) });
+    }
+  }
+  const live = [...newest.values()].filter((entry) => !isStale(entry, now.getTime()));
+  const sessions = new Set(
+    live.filter((e) => e.record.agentId === undefined).map((e) => e.record.sessionId),
+  );
+  return live.filter((e) => e.record.agentId === undefined || sessions.has(e.record.sessionId));
+}
+
+function agentNameOf(record: LobbyMemberRecord): string {
+  return record.agentId === undefined ? 'moderator' : (record.agentType ?? 'agent');
+}
+
+function compareAge(a: Entry, b: Entry): number {
+  return a.time - b.time || a.key.localeCompare(b.key);
+}
+
+/** Reine Funktion: gültige Zustandsdateien + Agentenliste + Uhrzeit → Snapshot. */
+export function buildLobbySnapshot(
+  records: readonly LobbyMemberRecord[],
+  agents: readonly AgentInfo[],
+  now: Date,
+): LobbySnapshot {
+  const entries = liveEntries(records, now);
+  const errors: LobbySnapshot['errors'] = [];
+  if (entries.length > LOBBY_MAX_RECORDS) {
+    // Die neuesten behalten.
+    entries.sort((a, b) => compareAge(b, a));
+    entries.length = LOBBY_MAX_RECORDS;
+    errors.push({
+      source: 'activity',
+      message: 'Zu viele aktive Mitglieder, der Rest wird ausgeblendet',
+    });
+  }
+  // Nummerierung nach Alter, damit "n8n 1" stabil das älteste Mitglied bleibt.
+  entries.sort(compareAge);
+  const seen = new Map<string, number>();
+  const members = entries.map((entry) => {
+    const agentName = agentNameOf(entry.record);
+    const instance = (seen.get(agentName) ?? 0) + 1;
+    seen.set(agentName, instance);
+    const member: LobbyMember = {
+      key: entry.key,
+      role: entry.record.agentId === undefined ? 'moderator' : 'subagent',
+      agentName,
+      instance,
+      state: entry.state,
+      activity: deriveLobbyActivity(entry.record),
+      since: new Date(entry.time).toISOString(),
+    };
+    return { entry, member };
+  });
+  members.sort(
+    (a, b) =>
+      STATE_ORDER[a.entry.state] - STATE_ORDER[b.entry.state] || compareAge(a.entry, b.entry),
+  );
+
+  const busy = new Set(members.map(({ member }) => member.agentName));
+  const idle = agents
+    .filter((a) => !busy.has(a.name))
+    .slice(0, LOBBY_MAX_RECORDS)
+    .map((a) => (a.color === undefined ? { name: a.name } : { name: a.name, color: a.color }));
+
+  return {
+    version: LOBBY_SNAPSHOT_VERSION,
+    generatedAt: now.toISOString(),
+    active: members.map(({ member }) => member),
+    idle,
+    errors,
+  };
+}

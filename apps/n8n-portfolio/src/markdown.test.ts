@@ -6,6 +6,7 @@ import {
   findWorkshopReferences,
   resolveRelativeTarget,
 } from './markdown.js';
+import { MAX_GROWTH, TIMEOUT_MS, measureGrowth } from './growth.test-helper.js';
 import type { AllowedValue, Finding, FindingKind } from './types.js';
 
 // Synthetische Werte, zusammengesetzt, damit kein Secret-Scanner die Testdatei meldet.
@@ -406,11 +407,24 @@ describe('size and runtime limits (N-D1, N-D2)', () => {
 
   const SIZE = MAX_MARKDOWN_BYTES - 16;
 
-  it('detects links and HTML in 100 KB of random text in under 2 seconds', () => {
-    const started = performance.now();
-    check(randomText(SIZE));
-    expect(performance.now() - started).toBeLessThan(2000);
-  });
+  // Absolute upper bound for 100 KB, so linear-but-extremely-slow code is caught as well.
+  const MAX_ABSOLUTE_MS = 10_000;
+
+  function expectLinear(make: (length: number) => string): void {
+    const { ratio, largeMs } = measureGrowth(make, SIZE, (text) => {
+      check(text);
+    });
+    expect(ratio).toBeLessThan(MAX_GROWTH);
+    expect(largeMs).toBeLessThan(MAX_ABSOLUTE_MS);
+  }
+
+  it(
+    'scales linearly for links and HTML in 100 KB of random text',
+    () => {
+      expectLinear(randomText);
+    },
+    TIMEOUT_MS,
+  );
 
   it.each([
     ['open brackets', '['],
@@ -426,10 +440,11 @@ describe('size and runtime limits (N-D1, N-D2)', () => {
     ['www starts', 'www.'],
     ['backslashes', '\\'],
     ['entities', '&#6'],
-  ])('stays fast on repeated %s', (_name, unit) => {
-    const text = unit.repeat(Math.floor(SIZE / unit.length));
-    const started = performance.now();
-    check(text);
-    expect(performance.now() - started).toBeLessThan(2000);
-  });
+  ])(
+    'scales linearly on repeated %s',
+    (_name, unit) => {
+      expectLinear((length) => unit.repeat(Math.floor(length / unit.length)));
+    },
+    TIMEOUT_MS,
+  );
 });

@@ -20,3 +20,10 @@ export {
   summarizeChecks,
 } from './github.js';
 export { buildSnapshot, type SnapshotInput } from './snapshot.js';
+export * from './lobby-types.js';
+export {
+  buildLobbySnapshot,
+  deriveLobbyActivity,
+  deriveLobbyState,
+  parseLobbyMemberRecord,
+} from './lobby.js';
