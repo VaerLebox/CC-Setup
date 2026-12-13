@@ -45,4 +45,16 @@ describe('lobby layout', () => {
     expect(rem(badge, 'height')).toBeLessThanOrEqual(rem(dot, 'height'));
     expect(rem(badge, 'min-width')).toBeLessThanOrEqual(rem(dot, 'width'));
   });
+
+  it('shows the alert border on all sides without shifting rows', () => {
+    const row = rule('.active li');
+    const alert = rule('.active li.alert');
+    // Rahmen liegt bei allen Zeilen im Layout (transparent), die Alarm-Zeile färbt ihn nur.
+    expect(row).toContain('border: 2px solid transparent');
+    expect(alert).toContain('border-color: #ff8a80');
+    expect(alert).not.toMatch(/outline|border:|border-width|padding|margin/);
+    // Scroll-Container lässt seitlich Platz, damit der Rahmen nicht abgeschnitten wird.
+    expect(rem(rule('.active'), 'padding')).toBeGreaterThan(0);
+    expect(rule('.active')).toMatch(/padding: [\d.]+rem [\d.]+rem/);
+  });
 });
