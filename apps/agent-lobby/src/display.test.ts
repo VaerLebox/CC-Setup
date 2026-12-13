@@ -127,6 +127,8 @@ describe('attention order', () => {
     const d = member({ key: 'd', activity: 'waiting' });
     expect(sortByAttention([a, b, c, d]).map((m) => m.key)).toEqual(['b', 'd', 'a', 'c']);
     expect(sortByAttention([])).toEqual([]);
+    const mod = member({ key: 'm', role: 'moderator', agentName: 'moderator' });
+    expect(sortByAttention([a, b, mod]).map((m) => m.key)).toEqual(['m', 'b', 'a']);
     expect(sortByAttention([a, c]).map((m) => m.key)).toEqual(['a', 'c']);
   });
 });
