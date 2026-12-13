@@ -30,6 +30,10 @@ arbeitet, und bei Erlaubnis oder Rückfrage einmal einen Ton spielt. Grundlage:
   `cargo fmt --check`, `cargo clippy -D warnings`, `cargo audit` (Version 0.23.0, Befunde
   brechen den Job), `tauri build --no-bundle -- --locked`. Rust 1.100.1 ist in
   `src-tauri/rust-toolchain.toml` und im Workflow gepinnt, Abhängigkeiten über `Cargo.lock`.
+- Dependabot hebt die Rust-Version nicht an (`rust-toolchain.toml` und `ci.yml`); das geschieht
+  manuell, beide Stellen gemeinsam.
+- `cargo audit --deny warnings`: auch „unmaintained“, „unsound“ und „yanked“ brechen den Job.
+  Es gibt keine Ausnahmen.
 - Nur bei `push` auf `main` entsteht das Artefakt `agent-lobby` (`agent-lobby.exe` und
   `agent-lobby.exe.sha256`, 30 Tage). PR-Läufe laden nie eine `.exe` hoch.
 - Die `.sha256` schützt nur gegen Übertragungsfehler. Die Echtheit kommt aus dem Branch-Schutz
