@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { member } from '../fixtures.test-helper.js';
 import type { LobbyView } from '../validate.js';
 import pixels from '../mascot-pixels.json' with { type: 'json' };
-import { Lobby, WindowControls } from './App.js';
+import { Lobby, WindowControls, WindowControlsView } from './App.js';
 import { Mascot, MASCOT_SCALE } from './Mascot.js';
 
 const view = (active: LobbyView['active'], idle: string[] = []): LobbyView => ({ active, idle });
@@ -172,34 +172,80 @@ describe('Lobby', () => {
 });
 
 describe('WindowControls', () => {
-  it('has round close then hide buttons with accessible names and callbacks', () => {
-    const onHide = vi.fn();
-    const onClose = vi.fn();
-    const controls = WindowControls({ onHide, onClose });
-    const out = renderToStaticMarkup(controls);
-    expect(out.indexOf('Lobby schließen')).toBeLessThan(out.indexOf('Lobby verstecken'));
+  const noop = () => undefined;
+  const view = (expanded: boolean, extra: Partial<Parameters<typeof WindowControlsView>[0]> = {}) =>
+    WindowControlsView({
+      expanded,
+      onToggle: noop,
+      onHide: noop,
+      onClose: noop,
+      ...extra,
+    });
+
+  it('starts collapsed with a down arrow toggle, aria-expanded and an accessible name', () => {
+    const out = renderToStaticMarkup(<WindowControls onHide={noop} onClose={noop} />);
     expect(out).toMatch(
+      /<button[^>]*aria-label="Fensterknöpfe zeigen\/ausblenden"[^>]*aria-expanded="false"[^>]*>/,
+    );
+    expect(out).toContain('data-arrow="down"');
+    expect(out).not.toMatch(/<aside[^>]*data-tauri-drag-region/);
+  });
+
+  it('shows an up arrow and aria-expanded=true when expanded', () => {
+    const out = renderToStaticMarkup(view(true));
+    expect(out).toMatch(/aria-expanded="true"/);
+    expect(out).toContain('data-arrow="up"');
+    expect(out).toContain('class="controls expanded"');
+  });
+
+  it('keeps close and hide below the toggle as centred SVG buttons; inert while collapsed', () => {
+    const open = renderToStaticMarkup(view(true));
+    expect(open.indexOf('aria-expanded')).toBeLessThan(open.indexOf('Lobby schließen'));
+    expect(open.indexOf('Lobby schließen')).toBeLessThan(open.indexOf('Lobby verstecken'));
+    expect(open).toMatch(
       /<button[^>]*aria-label="Lobby schließen"[^>]*><svg[^>]*viewBox="0 0 12 12"[^>]*>.*<\/svg><\/button>/,
     );
-    expect(out).toMatch(
+    expect(open).toMatch(
       /<button[^>]*aria-label="Lobby verstecken"[^>]*><svg[^>]*viewBox="0 0 12 12"[^>]*>.*<\/svg><\/button>/,
     );
-    expect(out).not.toMatch(/[×−]/);
-    const buttons = allButtons(controls);
-    expect(buttons).toHaveLength(2);
+    expect(open).not.toMatch(/[×−]/);
+    expect(open).not.toContain('inert');
+    expect(renderToStaticMarkup(view(false))).toContain('inert');
+  });
+
+  it('calls toggle, close and hide handlers', () => {
+    const onToggle = vi.fn();
+    const onHide = vi.fn();
+    const onClose = vi.fn();
+    const buttons = allButtons(view(true, { onToggle, onHide, onClose }));
+    expect(buttons).toHaveLength(3);
     buttons[0]?.props.onClick();
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    buttons[1]?.props.onClick();
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onHide).not.toHaveBeenCalled();
-    buttons[1]?.props.onClick();
+    buttons[2]?.props.onClick();
     expect(onHide).toHaveBeenCalledTimes(1);
   });
 
-  it('is a drag region itself while the buttons are not', () => {
-    const out = renderToStaticMarkup(
-      WindowControls({ onHide: () => undefined, onClose: () => undefined }),
-    );
-    expect(out).toMatch(/^<aside[^>]*data-tauri-drag-region/);
-    expect(out).not.toMatch(/<button[^>]*data-tauri-drag-region/);
+  it('collapses on Escape only while expanded', () => {
+    const onToggle = vi.fn();
+    const keyDown = (expanded: boolean, key: string) => {
+      const props = view(expanded, { onToggle }).props as {
+        onKeyDown: (e: { key: string }) => void;
+      };
+      props.onKeyDown({ key });
+    };
+    keyDown(false, 'Escape');
+    keyDown(true, 'Enter');
+    expect(onToggle).not.toHaveBeenCalled();
+    keyDown(true, 'Escape');
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no button inside a drag region', () => {
+    const out = renderToStaticMarkup(view(true));
+    expect(out).not.toContain('data-tauri-drag-region');
   });
 });
 
