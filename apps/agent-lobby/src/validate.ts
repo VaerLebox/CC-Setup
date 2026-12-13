@@ -1,0 +1,95 @@
+import {
+  AGENT_COLORS,
+  LOBBY_ACTIVITIES,
+  LOBBY_MAX_RECORDS,
+  LOBBY_SNAPSHOT_VERSION,
+  type LobbyMember,
+} from '@cc-setup/shared';
+
+/** Antworten über 64 KiB werden verworfen (T-4). */
+export const MAX_RESPONSE_BYTES = 64 * 1024;
+
+/** Was die Oberfläche braucht: ohne `generatedAt` (Vergleich) und ohne Fehlerliste. */
+export interface LobbyView {
+  active: LobbyMember[];
+  idle: string[];
+}
+
+const KEY = /^(?:session|agent):[A-Za-z0-9_-]{1,64}$/;
+const NAME = /^[A-Za-z0-9:_-]{1,64}$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const STATES = ['working', 'thinking', 'permission', 'question', 'paused'] as const;
+const ROLES = ['moderator', 'subagent'] as const;
+const MAX_INSTANCE = 1000;
+
+type Fields = Record<string, unknown>;
+
+function isFields(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Exakter Treffer in einer festen Liste: kein Trimmen, keine Schlüsselsuche in Objekten. */
+function oneOf<T extends string>(list: readonly T[], value: unknown): value is T {
+  return typeof value === 'string' && list.includes(value as T);
+}
+
+function matches(value: unknown, pattern: RegExp): value is string {
+  return typeof value === 'string' && pattern.test(value);
+}
+
+function parseMember(raw: unknown): LobbyMember | null {
+  if (!isFields(raw)) return null;
+  const { key, role, agentName, instance, state, activity, since } = raw;
+  if (
+    !matches(key, KEY) ||
+    !oneOf(ROLES, role) ||
+    !matches(agentName, NAME) ||
+    typeof instance !== 'number' ||
+    !Number.isInteger(instance) ||
+    instance < 1 ||
+    instance > MAX_INSTANCE ||
+    !oneOf(STATES, state) ||
+    !oneOf(LOBBY_ACTIVITIES, activity) ||
+    !matches(since, ISO_DATE)
+  ) {
+    return null;
+  }
+  // Der Moderator nur über Rolle und exakten Namen, nie über Präfix oder Schreibweise.
+  if ((role === 'moderator') !== (agentName === 'moderator')) return null;
+  return { key, role, agentName, instance, state, activity, since };
+}
+
+function parseIdleName(raw: unknown): string | null {
+  if (!isFields(raw) || !matches(raw['name'], NAME)) return null;
+  // Die Farbe wird nur gegen die feste Liste geprüft; angezeigt wird sie nicht (T-4).
+  if (raw['color'] !== undefined && !oneOf(AGENT_COLORS, raw['color'])) return null;
+  return raw['name'];
+}
+
+function parseList<T>(raw: unknown, parseItem: (item: unknown) => T | null): T[] | null {
+  if (!Array.isArray(raw) || raw.length > LOBBY_MAX_RECORDS) return null;
+  const out: T[] = [];
+  for (const item of raw as unknown[]) {
+    const parsed = parseItem(item);
+    if (parsed === null) return null;
+    out.push(parsed);
+  }
+  return out;
+}
+
+/** Prüft die Antwort von GET /api/lobby streng (T-4); ungültig → null. */
+export function parseLobbyResponse(text: string): LobbyView | null {
+  if (new TextEncoder().encode(text).length > MAX_RESPONSE_BYTES) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isFields(raw) || raw['version'] !== LOBBY_SNAPSHOT_VERSION) return null;
+  if (!matches(raw['generatedAt'], ISO_DATE) || !Array.isArray(raw['errors'])) return null;
+  if (!(raw['errors'] as unknown[]).every(isFields)) return null;
+  const active = parseList(raw['active'], parseMember);
+  const idle = parseList(raw['idle'], parseIdleName);
+  return active === null || idle === null ? null : { active, idle };
+}

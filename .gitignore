@@ -34,3 +34,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 *.log
+
+# Tauri/Rust (apps/agent-lobby)
+apps/agent-lobby/src-tauri/target/
+apps/agent-lobby/src-tauri/gen/
