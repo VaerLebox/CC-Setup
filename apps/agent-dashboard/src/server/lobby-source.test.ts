@@ -397,3 +397,79 @@ describe('lobbyEtag', () => {
     expect(lobbyEtag({ ...a, active: [] })).not.toBe(lobbyEtag(a));
   });
 });
+
+describe('5-hour usage (ADR 0010)', () => {
+  const resetsAt = Math.floor(NOW.getTime() / 1000) + 3600;
+  const valid = { v: 1, fiveHourPercent: 23, resetsAt };
+
+  it('has no usage and no error when the file is missing', async () => {
+    const snapshot = await source()();
+    expect(snapshot).not.toHaveProperty('usage');
+    expect(snapshot.errors).toEqual([]);
+  });
+
+  it('adds a valid value to the snapshot', async () => {
+    write('usage-5h.json', valid);
+    expect((await source()()).usage).toEqual({
+      fiveHourPercent: 23,
+      resetsAt: new Date(resetsAt * 1000).toISOString(),
+    });
+  });
+
+  it('drops an invalid value, logs only the category and reports no SourceError', async () => {
+    write('usage-5h.json', { ...valid, fiveHourPercent: 101 });
+    const logs: string[] = [];
+    const get = source(logs);
+    const snapshot = await get();
+    expect(snapshot).not.toHaveProperty('usage');
+    expect(snapshot.errors).toEqual([]);
+    await get();
+    expect(logs).toEqual(['source error: lobby/usage']);
+  });
+
+  it('ignores a symlink and a file over 1 KiB without error', async () => {
+    const outside = path.join(root, 'outside.json');
+    fs.writeFileSync(outside, JSON.stringify(valid));
+    try {
+      fs.symlinkSync(outside, path.join(dir, 'usage-5h.json'));
+    } catch {
+      return; // Symlinks nicht erlaubt (Windows ohne Rechte)
+    }
+    const snapshot = await source()();
+    expect(snapshot).not.toHaveProperty('usage');
+    expect(snapshot.errors).toEqual([]);
+    fs.rmSync(path.join(dir, 'usage-5h.json'));
+    write('usage-5h.json', JSON.stringify(valid) + ' '.repeat(1100));
+    const big = await source()();
+    expect(big).not.toHaveProperty('usage');
+    expect(big.errors).toEqual([]);
+  });
+
+  it('lets the value expire between requests without a folder change, without logging', async () => {
+    write('usage-5h.json', valid);
+    const stamp = new Date('2026-12-12T09:00:00.000Z');
+    fs.utimesSync(dir, stamp, stamp);
+    let now = NOW.getTime();
+    const logs: string[] = [];
+    const get = createLobbySource({
+      dir,
+      now: () => now,
+      readAgentList: () => Promise.resolve({ agents: [], unreadable: 0 }),
+      log: (m) => logs.push(m),
+    });
+    expect((await get()).usage?.fiveHourPercent).toBe(23);
+    now = resetsAt * 1000;
+    expect(await get()).not.toHaveProperty('usage');
+    expect(logs).toEqual([]);
+  });
+
+  it('does not count against the member file limits', async () => {
+    write('usage-5h.json', valid);
+    for (let i = 0; i < 50; i++)
+      write(`session-s${String(i)}.json`, record({ sessionId: `s${String(i)}` }));
+    const snapshot = await source()();
+    expect(snapshot.usage).toBeDefined();
+    expect(snapshot.active).toHaveLength(50);
+    expect(snapshot.errors).toEqual([]);
+  });
+});

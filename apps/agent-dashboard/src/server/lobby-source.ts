@@ -4,10 +4,13 @@ import { lstat, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
   LOBBY_MAX_RECORDS,
+  LOBBY_USAGE_FILE,
   LOBBY_MAX_RECORD_BYTES,
   buildLobbySnapshot,
   parseLobbyMemberRecord,
+  parseLobbyUsage,
   type LobbyMemberRecord,
+  type LobbyUsageRecord,
   type LobbySnapshot,
   type SourceError,
 } from '@cc-setup/shared';
@@ -84,7 +87,22 @@ function isExpired(text: string): boolean {
   }
 }
 
+/** Abgelaufener, sonst gültiger Wert (kein Fehler): zu seinem eigenen Reset-Zeitpunkt noch gültig. */
+function isExpiredUsage(text: string): boolean {
+  try {
+    const resetsAt = (JSON.parse(text) as { resetsAt?: unknown }).resetsAt;
+    return (
+      typeof resetsAt === 'number' &&
+      parseLobbyUsage(text, new Date(resetsAt * 1000 - 1000)) !== null
+    );
+  } catch {
+    return false;
+  }
+}
+
 interface FolderRead {
+  /** Inhalt von usage-5h.json; null: fehlt, nicht lesbar, Symlink oder zu groß (kein Fehler). */
+  usageText?: string | null;
   /** null: Datei nicht lesbar/zu groß/keine reguläre Datei */
   texts: (string | null)[];
   folderError: boolean;
@@ -134,7 +152,13 @@ async function readFolder(dir: string, readFile: FileReader): Promise<FolderRead
       if (!isMissing(error)) texts.push(null); // Gelöscht während des Lesens: stillschweigend weg.
     }
   }
-  return { texts, folderError: false, truncated };
+  let usageText: string | null = null;
+  try {
+    usageText = await readSmallFile(path.join(dir, LOBBY_USAGE_FILE));
+  } catch {
+    // Anzeige ist Beiwerk: fehlend oder nicht lesbar heißt nur „kein Wert“.
+  }
+  return { texts, folderError: false, truncated, usageText };
 }
 
 export type FileReader = (file: string) => Promise<string | null>;
@@ -169,6 +193,19 @@ export function createLobbySource(options: LobbySourceOptions = {}): () => Promi
   const monotonic = options.monotonic ?? (() => performance.now());
   const log = options.log ?? (() => undefined);
 
+  let usageLoggedFor: string | null = null;
+
+  /** Wert zum Zeitpunkt `time`; ungültiger Inhalt wird je Text nur einmal protokolliert. */
+  function usageAt(text: string | null | undefined, time: Date): LobbyUsageRecord | null {
+    if (text === null || text === undefined) return null;
+    const usage = parseLobbyUsage(text, time);
+    if (usage === null && !isExpiredUsage(text) && usageLoggedFor !== text) {
+      usageLoggedFor = text;
+      log('source error: lobby/usage');
+    }
+    return usage;
+  }
+
   let cachedFolder: { mtimeMs: number; read: FolderRead } | undefined;
   let cachedAgents: { at: number; result: AgentsResult | null } | undefined;
 
@@ -202,7 +239,7 @@ export function createLobbySource(options: LobbySourceOptions = {}): () => Promi
 
   return async () => {
     const time = new Date(now());
-    const { texts, folderError, truncated } = await folder();
+    const { texts, folderError, truncated, usageText } = await folder();
     const records: LobbyMemberRecord[] = [];
     const errors: SourceError[] = [];
     const addError = (message: string): void => {
@@ -231,7 +268,12 @@ export function createLobbySource(options: LobbySourceOptions = {}): () => Promi
       }
     }
     const agentList = await agents();
-    const snapshot = buildLobbySnapshot(records, agentList?.agents ?? [], time);
+    const snapshot = buildLobbySnapshot(
+      records,
+      agentList?.agents ?? [],
+      time,
+      usageAt(usageText, time),
+    );
     if (agentList === null) errors.push({ source: 'agents', message: AGENTS_MESSAGE });
     return { ...snapshot, errors: [...errors, ...snapshot.errors] };
   };
