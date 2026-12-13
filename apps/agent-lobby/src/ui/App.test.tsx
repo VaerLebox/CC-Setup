@@ -303,6 +303,18 @@ describe('usage corner (ADR 0010)', () => {
     expect(time).toMatch(/^\d{2}:\d{2}$/);
   });
 
+  it('places the ring after the idle list inside the same footer', () => {
+    const out = html({ ...view([], ['reviewer']), usage });
+    expect(out).toMatch(
+      /<div class="lobby-footer"><ul class="idle"[\s\S]*<\/ul><span class="usage"/,
+    );
+  });
+
+  it('keeps the idle list alone in the footer without usage', () => {
+    const out = html(view([], ['reviewer']));
+    expect(out).toMatch(/<div class="lobby-footer"><ul class="idle"[\s\S]*<\/ul><\/div>/);
+  });
+
   it('renders nothing without usage', () => {
     expect(html(view([]))).not.toContain('usage');
   });
