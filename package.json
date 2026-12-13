@@ -17,8 +17,9 @@
     "format:check": "prettier --check .",
     "verify": "pnpm run format:check && pnpm run test:hooks && pnpm run test:scripts && turbo run lint typecheck test:coverage build",
     "test:hooks": "node --test \".claude/hooks/*.test.mjs\"",
-    "test:scripts": "bash scripts/tests/scripts.test.sh && node --test scripts/dashboard.test.mjs",
-    "dashboard": "node scripts/dashboard.mjs"
+    "test:scripts": "bash scripts/tests/scripts.test.sh && node --test scripts/dashboard.test.mjs scripts/lobby-install.test.mjs",
+    "dashboard": "node scripts/dashboard.mjs",
+    "lobby:install": "node scripts/lobby-install.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

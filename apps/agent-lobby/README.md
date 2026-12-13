@@ -4,6 +4,29 @@ Kleines rahmenloses Fenster (Tauri 2 + React), immer im Vordergrund, das zeigt, 
 arbeitet, und bei Erlaubnis oder Rückfrage einmal einen Ton spielt. Grundlage:
 `docs/adr/0007-agent-lobby.md`, `docs/threat-models/agent-lobby.md`, Issue #160.
 
+## Installieren und starten (für Marc)
+
+Einmalig nach dem Merge, jeweils im CC-Setup-Ordner:
+
+1. **Installieren:** in WSL `pnpm lobby:install`. Das Skript holt die fertige Lobby aus dem
+   letzten grünen CI-Lauf auf `main`, prüft sie und legt sie unter
+   `%LOCALAPPDATA%\ClaudeAgents\lobby\` ab (`version.txt` zeigt Lauf und Commit). Dieselbe
+   Zeile aktualisiert die Lobby später; vorher die Lobby beenden. Meldet es „gh nicht
+   angemeldet“, zuerst die Anmeldung von `gh` in WSL prüfen.
+2. **Verknüpfung anlegen:** `scripts/install-dashboard-shortcuts.ps1` in PowerShell ausführen
+   (siehe `apps/agent-dashboard/README.md`). Es entsteht „Agenten-Lobby“ auf dem Desktop; die
+   anderen Verknüpfungen bleiben.
+
+Starten: Doppelklick auf „Agenten-Lobby“. Das startet bei Bedarf den Dashboard-Dienst in WSL
+und danach die Lobby. Ein zweiter Doppelklick startet keine zweite Lobby. Fehlt die Lobby,
+erscheint der Hinweis, `pnpm lobby:install` auszuführen.
+
+- **Verstecken / zurückholen:** Fenster minimieren; zurückholen über die Taskleiste.
+- **Lautstärke:** Windows-Lautstärkemixer (Rechtsklick auf den Lautsprecher, „Lautstärkemixer“),
+  Regler von `agent-lobby.exe`.
+- **Beenden:** Fenster schließen oder im Task-Manager `agent-lobby.exe` beenden. Der
+  Dashboard-Dienst läuft weiter; beenden mit der Verknüpfung „Claude Agents beenden“.
+
 ## Aufbau
 
 - `src/` – Oberfläche und Logik (TypeScript, getestet mit Vitest): strenge Prüfung der

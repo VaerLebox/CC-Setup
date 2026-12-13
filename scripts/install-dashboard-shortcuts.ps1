@@ -1,6 +1,6 @@
-# Legt die Desktop-Verknuepfungen "Claude Agents" und "Claude Agents beenden" an.
+# Legt die Desktop-Verknuepfungen "Claude Agents", "Claude Agents beenden" und "Agenten-Lobby" an.
 # Einmal ausfuehren (siehe apps/agent-dashboard/README.md). Mehrfaches Ausfuehren ist unbedenklich:
-# nur diese beiden eigenen Verknuepfungen werden ueberschrieben, sonst wird nichts veraendert.
+# nur diese eigenen Verknuepfungen werden ueberschrieben, sonst wird nichts veraendert.
 # Der Repo-Pfad wird aus dem Ort dieser Datei abgeleitet; sie muss im WSL-Repo liegen.
 # Es werden keine Administrator-Rechte, kein Autostart und keine Systemeinstellungen benoetigt.
 param(
@@ -54,3 +54,4 @@ function New-DashboardShortcut([string]$Name, [string]$Mode, [string]$Descriptio
 
 New-DashboardShortcut 'Claude Agents' '--hidden' 'Agenten-Dashboard starten'
 New-DashboardShortcut 'Claude Agents beenden' '--hidden --stop' 'Agenten-Dashboard beenden'
+New-DashboardShortcut 'Agenten-Lobby' '--hidden --lobby' 'Agenten-Lobby starten'
