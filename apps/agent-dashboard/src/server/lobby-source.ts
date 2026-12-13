@@ -23,7 +23,9 @@ import { REPO_ROOT } from './snapshot-source.js';
 // Auf Windows nicht definiert; dort wird nach dem Öffnen auf Symlinks geprüft.
 const NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
 const NONBLOCK = (constants as { O_NONBLOCK?: number }).O_NONBLOCK ?? 0;
-const MEMBER_FILE = /^(?:session|agent|board|gone)-[A-Za-z0-9_-]{1,64}\.json$/;
+// Board-Dateien tragen eine Sitzungs-ID (nur Buchstaben, Ziffern, Bindestrich), die übrigen einen Schlüssel.
+const MEMBER_FILE =
+  /^(?:(?:session|agent|gone)-[A-Za-z0-9_-]{1,64}|board-[A-Za-z0-9-]{1,64})\.json$/;
 export const AGENTS_CACHE_MS = 60_000;
 
 // Fester Meldungskatalog (I-3): keine Pfade, keine Rohausgaben.
@@ -165,8 +167,12 @@ async function readFolder(dir: string, readFile: FileReader): Promise<FolderRead
 }
 
 /** Ersatz für eine unlesbare Board-Datei: ein Eintrag, damit der Alarm sichtbar bleibt. */
+function boardSessionId(name: string): string {
+  return name.slice('board-'.length, -'.json'.length);
+}
+
 function unreadableBoard(name: string, now: Date): LobbyBoard {
-  const sessionId = name.slice('board-'.length, -'.json'.length);
+  const sessionId = boardSessionId(name);
   return {
     v: LOBBY_BOARD_VERSION,
     sessionId,
@@ -270,7 +276,9 @@ export function createLobbySource(options: LobbySourceOptions = {}): () => Promi
     for (const { name, text } of texts) {
       if (name.startsWith('board-')) {
         // Fail-visible: eine nicht lesbare oder beschädigte Board-Datei zeigt den Alarm.
-        const board = text === null ? null : parseLobbyBoard(text);
+        const parsed = text === null ? null : parseLobbyBoard(text);
+        // Die Sitzung in der Datei muss zum Dateinamen passen, sonst gilt sie als beschädigt.
+        const board = parsed?.sessionId === boardSessionId(name) ? parsed : null;
         if (board === null) {
           log('source error: lobby/board');
           addError(INVALID_MESSAGE);

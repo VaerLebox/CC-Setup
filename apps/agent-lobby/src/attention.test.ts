@@ -105,6 +105,9 @@ describe('needsAttention with the question board (ADR 0009 addendum, #243)', () 
   it('beeps again when the board was empty in between and the id comes back', () => {
     expect(needsAttention(view(calm), view(alarm('waiting')), null, NOW)).toBe(true);
   });
+  it('known behavior: a member returning to the list with board entries beeps again', () => {
+    expect(needsAttention(view(), view(alarm('waiting')), null, NOW)).toBe(true);
+  });
   it('does not beep on first load or restart for known entries', () => {
     expect(needsAttention(null, view(alarm('waiting')), null, NOW)).toBe(false);
   });

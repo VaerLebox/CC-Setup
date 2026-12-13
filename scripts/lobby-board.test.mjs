@@ -72,6 +72,20 @@ describe('lobby-board: add, list, done, clear', () => {
     ]);
   });
 
+  it('add mit bekannter ID erneuert den Zeitstempel eines Eintrags älter als 4 h', () => {
+    run(['add', 'q1', 'alt']);
+    run(['add', 'q1', 'neu'], {}, new Date('2026-12-14T00:00:01Z'));
+    assert.deepEqual(readBoardFile().entries, [
+      { id: 'q1', text: 'neu', ts: '2026-12-14T00:00:01.000Z' },
+    ]);
+  });
+
+  it('add mit bekannter ID behält den Zeitstempel genau an der 4-h-Grenze', () => {
+    run(['add', 'q1', 'alt']);
+    run(['add', 'q1', 'neu'], {}, new Date('2026-12-14T00:00:00Z'));
+    assert.equal(readBoardFile().entries[0].ts, '2026-12-13T20:00:00.000Z');
+  });
+
   it('done entfernt nur den Eintrag; der letzte löscht die Datei', () => {
     run(['add', 'q1', 'a']);
     run(['add', 'q2', 'b']);
@@ -201,6 +215,34 @@ describe('lobby-board: beschädigte und fremde Dateien', () => {
   it('Datei einer anderen Sitzung gilt als beschädigt', () => {
     corrupt(JSON.stringify({ v: 1, sessionId: 'fremd', entries: [] }));
     assert.equal(run(['list']).code, 1);
+  });
+
+  it('ungültige Einträge werden verworfen, list gibt keine Steuerzeichen aus', () => {
+    const good = { id: 'q1', text: 'ok', ts: '2026-12-13T20:00:00.000Z' };
+    corrupt(
+      JSON.stringify({
+        v: 1,
+        sessionId: SESSION,
+        entries: [
+          good,
+          { id: 'q2', text: 'boese\u001b[31m', ts: good.ts },
+          { id: 'q 3', text: 'x', ts: good.ts },
+          { id: 'q4', text: 'x', ts: 'gestern' },
+          { id: 'q5', text: 'x' },
+          'text',
+          null,
+        ],
+      }),
+    );
+    const result = run(['list']);
+    assert.deepEqual(result, { code: 0, out: ['q1\tok'], err: [] });
+    assert.doesNotMatch(result.out.join(''), /[\u0000-\u0008\u000b-\u001f\u007f]/);
+  });
+
+  it('clear funktioniert bei Datei mit ungültigen Einträgen', () => {
+    corrupt(JSON.stringify({ v: 1, sessionId: SESSION, entries: [{ id: 1 }] }));
+    assert.equal(run(['clear']).code, 0);
+    assert.equal(existsSync(boardFile()), false);
   });
 
   it('zu große Datei gilt als beschädigt', () => {

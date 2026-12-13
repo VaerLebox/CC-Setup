@@ -21,9 +21,28 @@ const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
 const ENTRY_ID = /^[A-Za-z0-9_-]{1,24}$/;
 const ENTRY_TEXT = /^[\p{L}\p{N} .,:;!?()/'"+_#-]{1,60}$/u;
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+const STALE_MS = 4 * 60 * 60_000; // LOBBY_STALE_WAITING_MS
+
 const USAGE = 'Usage: lobby-board.mjs add <id> "<text>" | done <id> | list | clear';
 
 class BoardError extends Error {}
+
+/** Gültiger Eintrag (ID, Text, ISO-Zeitstempel) oder null; fremde Felder werden verworfen. */
+function validEntry(raw) {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const { id, text, ts } = raw;
+  const ok =
+    typeof id === 'string' &&
+    ENTRY_ID.test(id) &&
+    typeof text === 'string' &&
+    ENTRY_TEXT.test(text) &&
+    typeof ts === 'string' &&
+    ts.length <= 40 &&
+    ISO_DATE.test(ts) &&
+    !Number.isNaN(Date.parse(ts));
+  return ok ? { id, text, ts } : null;
+}
 
 /** Liest die Board-Datei: O_NOFOLLOW, reguläre Datei, höchstens 1 KiB. null = keine Datei. */
 function readBoard(file, sessionId) {
@@ -43,7 +62,9 @@ function readBoard(file, sessionId) {
       parsed.sessionId === sessionId &&
       Array.isArray(parsed.entries);
     if (!valid) throw new BoardError('Board file is invalid');
-    return { entries: parsed.entries };
+    // Ungültige Einträge (z. B. von Hand bearbeitet) werden verworfen, nie ausgegeben.
+    const entries = parsed.entries.map(validEntry).filter((entry) => entry !== null);
+    return { entries: entries.slice(0, MAX_ENTRIES) };
   } catch (error) {
     throw error instanceof BoardError ? error : new BoardError('Board file is invalid');
   } finally {
@@ -77,8 +98,12 @@ function addEntry(entries, id, text, now) {
   checkId(id);
   if (typeof text !== 'string' || !ENTRY_TEXT.test(text)) throw new BoardError('Invalid text');
   const known = entries.find((entry) => entry.id === id);
-  // Bekannte ID: nur der Text ändert sich, der Zeitstempel (Alter, Ton) bleibt.
-  if (known !== undefined) return entries.map((e) => (e === known ? { ...known, text } : e));
+  if (known !== undefined) {
+    // Bekannte ID: nur der Text ändert sich, der Zeitstempel (Alter, Ton) bleibt; veraltete
+    // Einträge (älter als 4 h, sonst für das Dashboard unsichtbar) erhalten einen neuen.
+    const ts = now.getTime() - Date.parse(known.ts) > STALE_MS ? now.toISOString() : known.ts;
+    return entries.map((e) => (e === known ? { ...known, text, ts } : e));
+  }
   if (entries.length >= MAX_ENTRIES) throw new BoardError('Board is full');
   return [...entries, { id, text, ts: now.toISOString() }];
 }

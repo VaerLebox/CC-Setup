@@ -233,6 +233,21 @@ describe('reading the lobby folder', () => {
     expect(snapshot.errors.map((e) => e.message)).toEqual(['Eine Zustandsdatei ist ungültig']);
   });
 
+  it('fail-visible: a board whose sessionId differs from the file name shows the alarm', async () => {
+    write('session-s1.json', record({ sessionId: 's1', event: 'Stop' }));
+    write('board-s1.json', board('s2', [{ id: 'q1' }]));
+    const snapshot = await source()();
+    expect(snapshot.active[0]?.needsUser).toBe(true);
+    expect(snapshot.active[0]?.questionIds).toEqual(['unreadable']);
+    expect(snapshot.errors).toHaveLength(1);
+  });
+
+  it('ignores a board file name with an underscore (session ids allow only [A-Za-z0-9-])', async () => {
+    write('session-s_1.json', record({ sessionId: 's_1', event: 'Stop' }));
+    write('board-s_1.json', board('s_1', [{ id: 'q1' }]));
+    expect((await source()()).active[0]?.needsUser).toBeUndefined();
+  });
+
   it('fail-visible: a board file that is too large still shows the alarm', async () => {
     write('session-s1.json', record({ sessionId: 's1', event: 'Stop' }));
     fs.writeFileSync(path.join(dir, 'board-s1.json'), 'x'.repeat(5000));
