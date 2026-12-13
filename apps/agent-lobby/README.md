@@ -20,9 +20,26 @@ arbeitet, und bei Erlaubnis oder Rückfrage einmal einen Ton spielt. Grundlage:
 | ---------------------------- | --------------------------------------------------- |
 | Oberfläche bauen (ohne Rust) | `pnpm --filter @cc-setup/agent-lobby build`         |
 | Tests / Abdeckung            | `pnpm --filter @cc-setup/agent-lobby test:coverage` |
-| App bauen (Windows, Rust)    | folgt in #161 (CI, `tauri build --no-bundle`)       |
+| App bauen (Windows, Rust)    | siehe Abschnitt „Windows-Build in CI“               |
 
 `pnpm verify` baut nur die Oberfläche; Rust wird dafür nicht gebraucht.
+
+## Windows-Build in CI (Job `lobby-windows`, #161)
+
+- Läuft auf `windows-latest` bei jedem PR und Push; `ci-ok` wartet darauf. Schritte:
+  `cargo fmt --check`, `cargo clippy -D warnings`, `cargo audit` (Version 0.23.0, Befunde
+  brechen den Job), `tauri build --no-bundle -- --locked`. Rust 1.100.1 ist in
+  `src-tauri/rust-toolchain.toml` und im Workflow gepinnt, Abhängigkeiten über `Cargo.lock`.
+- Dependabot hebt die Rust-Version nicht an (`rust-toolchain.toml` und `ci.yml`); das geschieht
+  manuell, beide Stellen gemeinsam.
+- `cargo audit --deny warnings`: auch „unmaintained“, „unsound“ und „yanked“ brechen den Job.
+  Es gibt keine Ausnahmen.
+- Nur bei `push` auf `main` entsteht das Artefakt `agent-lobby` (`agent-lobby.exe` und
+  `agent-lobby.exe.sha256`, 30 Tage). PR-Läufe laden nie eine `.exe` hoch.
+- Die `.sha256` schützt nur gegen Übertragungsfehler. Die Echtheit kommt aus dem Branch-Schutz
+  und den Reviews von `main`; installiert wird nur ein Artefakt aus einem `main`-Lauf.
+- Laufzeit: Zeitlimit 45 Minuten; der erste Lauf ohne Cache dauert deutlich länger als
+  spätere Läufe mit Rust-Cache. Gemessene Werte nach dem ersten grünen Lauf hier eintragen.
 
 ## Leistung im Leerlauf (Messkriterium)
 
