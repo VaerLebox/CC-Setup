@@ -69,8 +69,11 @@ function parseMember(raw: unknown): LobbyMember | null {
   if ((role === 'moderator') !== (agentName === 'moderator')) return null;
   const waitingFor = parseWaitingFor(raw['waitingFor'], activity);
   if (waitingFor === null) return null;
+  const needsUser = raw['needsUser'];
+  if (needsUser !== undefined && needsUser !== true) return null;
   const base = { key, role, agentName, instance, state, activity, since };
-  return waitingFor === undefined ? base : { ...base, waitingFor };
+  const withWaiting = waitingFor === undefined ? base : { ...base, waitingFor };
+  return needsUser === true ? { ...withWaiting, needsUser } : withWaiting;
 }
 
 function parseIdleName(raw: unknown): string | null {

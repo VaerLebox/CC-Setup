@@ -47,10 +47,7 @@ function ActiveList({ members }: { members: LobbyView['active'] }) {
     <ul className="active" data-tauri-drag-region>
       {!sorted.some(isModerator) && <SleepingModerator />}
       {sorted.map((m, index) => (
-        <li
-          key={m.key}
-          className={m.state === 'permission' || m.state === 'question' ? 'alert' : ''}
-        >
+        <li key={m.key} className={waitsForUser(m) ? 'alert' : ''}>
           <span className="avatar">
             <Mascot name={m.agentName} />
             {waitsForUser(m) && (

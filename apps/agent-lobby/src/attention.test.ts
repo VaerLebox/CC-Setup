@@ -65,3 +65,38 @@ describe('needsAttention', () => {
     expect(needsAttention(view(working), view(permission), lastAlertAt, NOW)).toBe(false);
   });
 });
+
+describe('needsAttention with needsUser (ADR 0009)', () => {
+  const calm = member({
+    key: 'session:s',
+    role: 'moderator',
+    agentName: 'moderator',
+    state: 'paused',
+    activity: 'waiting-for-checks',
+  });
+  const alarm = (activity: 'waiting' | 'running-command'): ReturnType<typeof member> =>
+    member({
+      ...calm,
+      activity,
+      state: activity === 'waiting' ? 'paused' : 'working',
+      needsUser: true,
+    });
+  it('beeps once when needsUser turns true, not for later text changes', () => {
+    expect(needsAttention(view(calm), view(alarm('waiting')), null, NOW)).toBe(true);
+    expect(needsAttention(view(alarm('waiting')), view(alarm('running-command')), null, NOW)).toBe(
+      false,
+    );
+    expect(needsAttention(view(alarm('running-command')), view(alarm('waiting')), null, NOW)).toBe(
+      false,
+    );
+  });
+  it('beeps again after needsUser went away and came back', () => {
+    expect(needsAttention(view(calm), view(alarm('waiting')), null, NOW)).toBe(true);
+  });
+  it('does not beep on first load', () => {
+    expect(needsAttention(null, view(alarm('waiting')), null, NOW)).toBe(false);
+  });
+  it('still respects the 30 s gap', () => {
+    expect(needsAttention(view(calm), view(alarm('waiting')), NOW - 1000, NOW)).toBe(false);
+  });
+});

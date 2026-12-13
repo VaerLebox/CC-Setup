@@ -98,3 +98,16 @@ describe('parseLobbyResponse (T-4)', () => {
     expect(parse({ ...snapshot(), idle: [null] })).toBeNull();
   });
 });
+
+describe('needsUser', () => {
+  const withField = (needsUser: unknown) =>
+    parse(snapshot({ active: [{ ...member(), needsUser } as never] }));
+  it('accepts true and rejects every other value', () => {
+    expect(withField(true)?.active[0]?.needsUser).toBe(true);
+    for (const bad of [false, 'true', 1, null, {}]) expect(withField(bad)).toBeNull();
+  });
+  it('accepts waiting-for-checks', () => {
+    const m = member({ state: 'paused', activity: 'waiting-for-checks' });
+    expect(parse(snapshot({ active: [m] }))?.active[0]).toEqual(m);
+  });
+});

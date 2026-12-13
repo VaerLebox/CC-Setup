@@ -3,7 +3,10 @@ import type { SourceError } from './dashboard-types.js';
 /** Version des Formats der Zustandsdateien; bei inkompatiblen Änderungen erhöhen. */
 export const LOBBY_RECORD_VERSION = 1;
 
-/** SessionEnd/SubagentStop löschen die Datei und tauchen darin nie auf. */
+/**
+ * SessionEnd löscht die Datei und taucht darin nie auf. `SubagentStop` kommt nur in Grabsteinen
+ * vor (`marker: 'agent-gone'`, ADR 0009).
+ */
 export const LOBBY_HOOK_EVENTS = [
   'SessionStart',
   'UserPromptSubmit',
@@ -16,6 +19,7 @@ export const LOBBY_HOOK_EVENTS = [
   'Stop',
   'StopFailure',
   'Interrupt',
+  'SubagentStop',
 ] as const;
 export type LobbyHookEvent = (typeof LOBBY_HOOK_EVENTS)[number];
 
@@ -64,6 +68,14 @@ export const LOBBY_ERRORS = [
 ] as const;
 export type LobbyError = (typeof LOBBY_ERRORS)[number];
 
+/** Worauf der Moderator nach einem `Stop` noch wartet (aus `background_tasks` des Hooks). */
+export const LOBBY_WAITING_ON = ['agents', 'checks'] as const;
+export type LobbyWaitingOn = (typeof LOBBY_WAITING_ON)[number];
+
+/** Merk-/Grabstein-Datensätze statt Zustand: 'needs-user' (Stop) und 'agent-gone' (SubagentStop). */
+export const LOBBY_MARKERS = ['needs-user', 'agent-gone'] as const;
+export type LobbyMarker = (typeof LOBBY_MARKERS)[number];
+
 /**
  * Inhalt genau einer Zustandsdatei (vom Hook überschrieben, vom Dienst validiert).
  * Nur das letzte Ereignis des Mitglieds, kein Verlauf, kein freier Text.
@@ -86,6 +98,13 @@ export interface LobbyMemberRecord {
   notification?: LobbyNotification;
   /** Nur StopFailure; unbekannte Werte werden zu 'unknown' */
   error?: LobbyError;
+  /** Nur bei event 'Stop' */
+  waitingOn?: LobbyWaitingOn;
+  /**
+   * 'needs-user' ⇔ event 'Stop' ohne agentId; 'agent-gone' ⇔ event 'SubagentStop' mit agentId.
+   * Marker erscheinen nie selbst als Mitglied.
+   */
+  marker?: LobbyMarker;
 }
 
 export const LOBBY_SNAPSHOT_VERSION = 1;
@@ -99,6 +118,7 @@ export const LOBBY_ACTIVITIES = [
   'error',
   'waiting',
   'waiting-for-agents',
+  'waiting-for-checks',
   'analyzing-security',
   'designing',
   'testing',
@@ -120,6 +140,7 @@ export const LOBBY_ACTIVITY_LABELS: Readonly<Record<LobbyActivity, string>> = {
   error: 'hat sich verschluckt',
   waiting: 'wartet auf dich',
   'waiting-for-agents': 'wartet auf Agenten',
+  'waiting-for-checks': 'wartet auf GitHub-Prüfungen',
   'analyzing-security': 'analysiert Sicherheit',
   designing: 'entwirft Ideen',
   testing: 'testet',
@@ -146,6 +167,11 @@ export interface LobbyMember {
   activity: LobbyActivity;
   /** Nur bei `waiting-for-agents`: Namen der laufenden Unter-Agenten, 1 bis LOBBY_MAX_WAITING_FOR, ohne Duplikate */
   waitingFor?: string[];
+  /**
+   * true ⇔ gültige, nicht veraltete Merkdatei „braucht Marc“ der Sitzung (nur Moderator), sonst
+   * weggelassen. Unabhängig von state/activity: steuert „!“, orange Box, Sortierung und Ton.
+   */
+  needsUser?: true;
   /** ISO 8601, Zeit des letzten Ereignisses */
   since: string;
 }
@@ -174,3 +200,5 @@ export const LOBBY_MAX_RECORDS = 50;
 export const LOBBY_MAX_WAITING_FOR = 5;
 /** Weitere Grenzen: Hook-stdin ≤ 64 KiB, Snapshot-Antwort ≤ 64 KiB. */
 export const LOBBY_MAX_RECORD_BYTES = 1024;
+/** Nach so langer Zeit räumt der Hook Grabsteine auf (hier nur gespiegelt; die Ableitung nutzt sie nicht). */
+export const LOBBY_GONE_MARKER_MS = 10 * 60_000;

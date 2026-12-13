@@ -17,7 +17,7 @@ import { REPO_ROOT } from './snapshot-source.js';
 // Auf Windows nicht definiert; dort wird nach dem Öffnen auf Symlinks geprüft.
 const NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
 const NONBLOCK = (constants as { O_NONBLOCK?: number }).O_NONBLOCK ?? 0;
-const MEMBER_FILE = /^(?:session|agent)-[A-Za-z0-9_-]{1,64}\.json$/;
+const MEMBER_FILE = /^(?:session|agent|needs-user|gone)-[A-Za-z0-9_-]{1,64}\.json$/;
 export const AGENTS_CACHE_MS = 60_000;
 
 // Fester Meldungskatalog (I-3): keine Pfade, keine Rohausgaben.
