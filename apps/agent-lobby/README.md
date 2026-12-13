@@ -21,7 +21,7 @@ Starten: Doppelklick auf „Agenten-Lobby“. Das startet bei Bedarf den Dashboa
 und danach die Lobby. Ein zweiter Doppelklick startet keine zweite Lobby. Fehlt die Lobby,
 erscheint der Hinweis, `pnpm lobby:install` auszuführen.
 
-- **Verstecken / zurückholen:** der −Knopf in der Spalte rechts (unter ×) minimiert das Fenster;
+- **Verstecken / zurückholen:** die Knöpfe × und − in der schmalen Spalte rechts; − minimiert das Fenster;
   zurückholen über die Taskleiste.
 - **Lautstärke:** Windows-Lautstärkemixer (Rechtsklick auf den Lautsprecher, „Lautstärkemixer“),
   Regler von `agent-lobby.exe`.
