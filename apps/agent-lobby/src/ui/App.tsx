@@ -21,8 +21,8 @@ export function Header({ onHide, onClose }: { onHide: () => void; onClose: () =>
       <button type="button" onClick={onHide}>
         Verstecken
       </button>
-      <button type="button" onClick={onClose}>
-        Schließen
+      <button type="button" aria-label="Lobby schließen" onClick={onClose}>
+        ×
       </button>
     </header>
   );

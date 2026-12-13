@@ -125,7 +125,9 @@ describe('Header', () => {
   it('has a labelled close button that calls onClose', () => {
     const onClose = vi.fn();
     const header = Header({ onHide: () => undefined, onClose });
-    expect(renderToStaticMarkup(header)).toMatch(/<button[^>]*>Schließen<\/button>/);
+    expect(renderToStaticMarkup(header)).toMatch(
+      /<button[^>]*aria-label="Lobby schließen"[^>]*>×<\/button>/,
+    );
     const buttons = allButtons(header);
     expect(buttons).toHaveLength(2);
     buttons[1]?.props.onClick();
