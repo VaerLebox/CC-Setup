@@ -66,7 +66,7 @@ describe('needsAttention', () => {
   });
 });
 
-describe('needsAttention with needsUser (ADR 0009)', () => {
+describe('needsAttention with the question board (ADR 0009 addendum, #243)', () => {
   const calm = member({
     key: 'session:s',
     role: 'moderator',
@@ -74,14 +74,18 @@ describe('needsAttention with needsUser (ADR 0009)', () => {
     state: 'paused',
     activity: 'waiting-for-checks',
   });
-  const alarm = (activity: 'waiting' | 'running-command'): ReturnType<typeof member> =>
+  const alarm = (
+    activity: 'waiting' | 'running-command',
+    questionIds: string[] = ['q1'],
+  ): ReturnType<typeof member> =>
     member({
       ...calm,
       activity,
       state: activity === 'waiting' ? 'paused' : 'working',
       needsUser: true,
+      questionIds,
     });
-  it('beeps once when needsUser turns true, not for later text changes', () => {
+  it('beeps once for a new question, not for later activity changes', () => {
     expect(needsAttention(view(calm), view(alarm('waiting')), null, NOW)).toBe(true);
     expect(needsAttention(view(alarm('waiting')), view(alarm('running-command')), null, NOW)).toBe(
       false,
@@ -90,10 +94,21 @@ describe('needsAttention with needsUser (ADR 0009)', () => {
       false,
     );
   });
-  it('beeps again after needsUser went away and came back', () => {
+  it('beeps when a second question with a new id joins', () => {
+    const next = view(alarm('waiting', ['q1', 'q2']));
+    expect(needsAttention(view(alarm('waiting')), next, null, NOW)).toBe(true);
+  });
+  it('stays silent when a question is answered and the others remain', () => {
+    const prev = view(alarm('waiting', ['q1', 'q2']));
+    expect(needsAttention(prev, view(alarm('waiting', ['q2'])), null, NOW)).toBe(false);
+  });
+  it('beeps again when the board was empty in between and the id comes back', () => {
     expect(needsAttention(view(calm), view(alarm('waiting')), null, NOW)).toBe(true);
   });
-  it('does not beep on first load', () => {
+  it('known behavior: a member returning to the list with board entries beeps again', () => {
+    expect(needsAttention(view(), view(alarm('waiting')), null, NOW)).toBe(true);
+  });
+  it('does not beep on first load or restart for known entries', () => {
     expect(needsAttention(null, view(alarm('waiting')), null, NOW)).toBe(false);
   });
   it('still respects the 30 s gap', () => {

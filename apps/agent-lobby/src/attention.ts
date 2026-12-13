@@ -6,9 +6,9 @@ export const ALERT_GAP_MS = 30_000;
 const ATTENTION_STATES = new Set(['permission', 'question']);
 
 /**
- * Ton nur, wenn ein Mitglied neu in `permission`/`question` wechselt oder `needsUser` neu wird
- * (ADR 0009; Wechsel des Tätigkeitstexts bei bleibendem `needsUser` bleibt still). `prev === null` heißt
- * erstes Laden (App-Start, Neuverbindung): kein Ton für bestehende Zustände. Den Zeitstempel
+ * Ton nur, wenn ein Mitglied neu in `permission`/`question` wechselt oder eine neue Frage-ID auf dem
+ * Board erscheint (ADR 0009 Nachtrag; Wechsel des Tätigkeitstexts bei bleibendem Board bleibt
+ * still). `prev === null` heißt erstes Laden (App-Start, Neuverbindung): kein Ton für bestehende Zustände. Den Zeitstempel
  * `lastAlertAt` setzt der Aufrufer nur bei einem Ton; eine Neuverbindung ändert ihn nicht.
  */
 export function needsAttention(
@@ -23,7 +23,8 @@ export function needsAttention(
   return next.active.some((m) => {
     const old = before.get(m.key);
     const stateChanged = ATTENTION_STATES.has(m.state) && old?.state !== m.state;
-    const alarmStarted = m.needsUser === true && old?.needsUser !== true;
-    return stateChanged || alarmStarted;
+    const known = new Set(old?.questionIds ?? []);
+    const newQuestion = (m.questionIds ?? []).some((id) => !known.has(id));
+    return stateChanged || newQuestion;
   });
 }

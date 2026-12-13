@@ -1,6 +1,7 @@
 import {
   AGENT_COLORS,
   LOBBY_ACTIVITIES,
+  LOBBY_BOARD_MAX_ENTRIES,
   LOBBY_MAX_RECORDS,
   LOBBY_MAX_WAITING_FOR,
   LOBBY_SNAPSHOT_VERSION,
@@ -20,6 +21,7 @@ export interface LobbyView {
 }
 
 const KEY = /^(?:session|agent):[A-Za-z0-9_-]{1,64}$/;
+const QUESTION_ID = /^[A-Za-z0-9_-]{1,24}$/;
 const NAME = /^[A-Za-z0-9:_-]{1,64}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const STATES = ['working', 'thinking', 'permission', 'question', 'paused'] as const;
@@ -51,6 +53,16 @@ function parseWaitingFor(raw: unknown, activity: string): string[] | null | unde
   return new Set(names).size === names.length ? (names as string[]) : null;
 }
 
+/** `questionIds` gehört genau zu `needsUser`: 1 bis 5 IDs, ohne Duplikate. */
+function parseQuestionIds(raw: unknown, needsUser: boolean): string[] | null | undefined {
+  if (raw === undefined) return needsUser ? null : undefined;
+  if (!needsUser || !Array.isArray(raw)) return null;
+  if (raw.length < 1 || raw.length > LOBBY_BOARD_MAX_ENTRIES) return null;
+  const ids = raw as unknown[];
+  if (!ids.every((id) => matches(id, QUESTION_ID))) return null;
+  return new Set(ids).size === ids.length ? ids : null;
+}
+
 function parseMember(raw: unknown): LobbyMember | null {
   if (!isFields(raw)) return null;
   const { key, role, agentName, instance, state, activity, since } = raw;
@@ -74,9 +86,12 @@ function parseMember(raw: unknown): LobbyMember | null {
   if (waitingFor === null) return null;
   const needsUser = raw['needsUser'];
   if (needsUser !== undefined && needsUser !== true) return null;
+  const questionIds = parseQuestionIds(raw['questionIds'], needsUser === true);
+  if (questionIds === null) return null;
   const base = { key, role, agentName, instance, state, activity, since };
   const withWaiting = waitingFor === undefined ? base : { ...base, waitingFor };
-  return needsUser === true ? { ...withWaiting, needsUser } : withWaiting;
+  if (needsUser !== true || questionIds === undefined) return withWaiting;
+  return { ...withWaiting, needsUser, questionIds };
 }
 
 function parseIdleName(raw: unknown): string | null {

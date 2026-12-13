@@ -100,7 +100,7 @@ const WAITING_ACTIVITIES: ReadonlySet<LobbyActivity> = new Set([
 ]);
 
 /**
- * Wartet das Mitglied auf Marc (Merkdatei `needsUser`, Erlaubnis, Rückfrage oder entsprechende
+ * Wartet das Mitglied auf Marc (Fragen-Board `needsUser`, Erlaubnis, Rückfrage oder entsprechende
  * Aktivität)? `waiting-for-agents`/`waiting-for-checks` allein zählen nicht.
  */
 export function waitsForUser(

@@ -99,12 +99,34 @@ describe('parseLobbyResponse (T-4)', () => {
   });
 });
 
-describe('needsUser', () => {
-  const withField = (needsUser: unknown) =>
-    parse(snapshot({ active: [{ ...member(), needsUser } as never] }));
-  it('accepts true and rejects every other value', () => {
-    expect(withField(true)?.active[0]?.needsUser).toBe(true);
-    for (const bad of [false, 'true', 1, null, {}]) expect(withField(bad)).toBeNull();
+describe('needsUser and questionIds', () => {
+  const withFields = (needsUser: unknown, questionIds: unknown) =>
+    parse(snapshot({ active: [{ ...member(), needsUser, questionIds } as never] }));
+  it('accepts needsUser true with 1 to 5 distinct valid ids', () => {
+    expect(withFields(true, ['q1'])?.active[0]).toMatchObject({
+      needsUser: true,
+      questionIds: ['q1'],
+    });
+    expect(withFields(true, ['a', 'b', 'c', 'd', 'e'])).not.toBeNull();
+  });
+  it('rejects every other needsUser value', () => {
+    for (const bad of [false, 'true', 1, null, {}]) expect(withFields(bad, ['q1'])).toBeNull();
+  });
+  it('rejects needsUser without ids and ids without needsUser', () => {
+    expect(withFields(true, undefined)).toBeNull();
+    expect(withFields(undefined, ['q1'])).toBeNull();
+  });
+  it('rejects empty, too many, duplicate, malformed or non-array ids', () => {
+    const bad = [
+      [],
+      ['a', 'b', 'c', 'd', 'e', 'f'],
+      ['q1', 'q1'],
+      ['a b'],
+      ['a'.repeat(25)],
+      [1],
+      'q1',
+    ];
+    for (const ids of bad) expect(withFields(true, ids)).toBeNull();
   });
   it('accepts waiting-for-checks', () => {
     const m = member({ state: 'paused', activity: 'waiting-for-checks' });

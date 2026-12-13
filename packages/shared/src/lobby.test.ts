@@ -15,6 +15,7 @@ import {
   buildLobbySnapshot,
   deriveLobbyActivity,
   deriveLobbyState,
+  parseLobbyBoard,
   parseLobbyMemberRecord,
   parseLobbyUsage,
 } from './index.js';
@@ -559,10 +560,12 @@ describe('buildLobbySnapshot', () => {
 });
 
 describe('ADR 0009: markers, waitingOn, needsUser, tombstones', () => {
-  const needy = (extra: Partial<LobbyMemberRecord> = {}): LobbyMemberRecord =>
-    rec('Stop', { marker: 'needs-user', ts: iso(-2 * MIN), ...extra });
+  const board = (sessionId = 's1', entries = [{ id: 'q1', text: 'Frage', ts: iso(-2 * MIN) }]) =>
+    ({ v: 1, sessionId, entries }) as const;
+  const withBoard = (records: LobbyMemberRecord[], boards = [board()]) =>
+    buildLobbySnapshot(records, [], NOW, null, boards);
   const moderator = (r: LobbyMemberRecord) =>
-    buildLobbySnapshot([needy(), r], [], NOW).active.find((m) => m.role === 'moderator');
+    withBoard([r]).active.find((m) => m.role === 'moderator');
 
   describe('parseLobbyMemberRecord', () => {
     const bad = (extra: Record<string, unknown>) => parseLobbyMemberRecord(text(extra), NOW);
@@ -571,7 +574,6 @@ describe('ADR 0009: markers, waitingOn, needsUser, tombstones', () => {
       expect(bad({ event: 'Stop', tool: undefined, waitingOn: 'checks' })?.waitingOn).toBe(
         'checks',
       );
-      expect(bad({ event: 'Stop', marker: 'needs-user' })?.marker).toBe('needs-user');
       const gone = bad({ event: 'SubagentStop', agentId: 'a1', marker: 'agent-gone' });
       expect(gone?.event).toBe('SubagentStop');
     });
@@ -582,9 +584,8 @@ describe('ADR 0009: markers, waitingOn, needsUser, tombstones', () => {
       expect(bad({ event: 'SubagentStop', marker: 'agent-gone' })).toBeNull();
       expect(bad({ event: 'Stop', agentId: 'a1', marker: 'agent-gone' })).toBeNull();
     });
-    it('rejects needs-user with agentId or on another event', () => {
-      expect(bad({ event: 'Stop', agentId: 'a1', marker: 'needs-user' })).toBeNull();
-      expect(bad({ event: 'PreToolUse', marker: 'needs-user' })).toBeNull();
+    it('rejects the removed needs-user marker', () => {
+      expect(bad({ event: 'Stop', marker: 'needs-user' })).toBeNull();
     });
     it('rejects waitingOn on another event or with an unknown value', () => {
       expect(bad({ event: 'PreToolUse', waitingOn: 'checks' })).toBeNull();
@@ -594,17 +595,16 @@ describe('ADR 0009: markers, waitingOn, needsUser, tombstones', () => {
   });
 
   describe('needsUser is decoupled from the activity text', () => {
-    it('PreToolUse Bash after the marker: needsUser and running-command', () => {
+    it('PreToolUse Bash with an open question: needsUser and running-command', () => {
       const m = moderator(rec('PreToolUse', { tool: 'Bash' }));
       expect(m).toMatchObject({ needsUser: true, activity: 'running-command' });
     });
     it('running agent frontend: needsUser wins over waiting-for-agents', () => {
       const records = [
-        needy(),
         rec('Stop'),
         rec('PreToolUse', { agentId: 'a1', agentType: 'frontend', tool: 'Edit' }),
       ];
-      const m = buildLobbySnapshot(records, [], NOW).active.find((x) => x.role === 'moderator');
+      const m = withBoard(records).active.find((x) => x.role === 'moderator');
       expect(m).toMatchObject({
         needsUser: true,
         activity: 'waiting',
@@ -638,31 +638,98 @@ describe('ADR 0009: markers, waitingOn, needsUser, tombstones', () => {
       const m = moderator(rec('StopFailure', { error: 'rate_limit' }));
       expect(m).toMatchObject({ needsUser: true, activity: 'error' });
     });
-    it('never sets needsUser without a marker or for subagents', () => {
+    it('never sets needsUser without a board entry or for subagents', () => {
       const none = buildLobbySnapshot([rec('Stop')], [], NOW).active[0];
       expect(none).not.toHaveProperty('needsUser');
-      const records = [needy(), rec('Stop'), rec('PreToolUse', { agentId: 'a1', agentType: 'x' })];
-      const sub = buildLobbySnapshot(records, [], NOW).active.find((m) => m.role === 'subagent');
+      expect(none).not.toHaveProperty('questionIds');
+      const records = [rec('Stop'), rec('PreToolUse', { agentId: 'a1', agentType: 'x' })];
+      const sub = withBoard(records).active.find((m) => m.role === 'subagent');
       expect(sub).not.toHaveProperty('needsUser');
+    });
+    it('a Stop alone no longer raises the alarm (no board)', () => {
+      expect(buildLobbySnapshot([rec('Stop')], [], NOW).active[0]).toMatchObject({
+        activity: 'waiting',
+      });
     });
   });
 
-  describe('markers', () => {
-    it('never shows a marker as a member and ignores a marker without a live session', () => {
-      expect(buildLobbySnapshot([needy()], [], NOW).active).toEqual([]);
-      const snap = buildLobbySnapshot([needy(), rec('Stop')], [], NOW);
-      expect(snap.active).toHaveLength(1);
+  describe('question board', () => {
+    it('sets needsUser and questionIds exactly when the board has an entry', () => {
+      const entries = [
+        { id: 'q1', text: 'a', ts: iso(-MIN) },
+        { id: 'q2', text: 'b', ts: iso(-MIN) },
+      ];
+      const m = withBoard([rec('Stop')], [board('s1', entries)]).active[0];
+      expect(m).toMatchObject({ needsUser: true, questionIds: ['q1', 'q2'] });
+      expect(withBoard([rec('Stop')], [board('s1', [])]).active[0]).not.toHaveProperty('needsUser');
     });
-    it('ignores markers older than LOBBY_STALE_WAITING_MS', () => {
-      const old = needy({ ts: iso(-LOBBY_STALE_WAITING_MS - MIN) });
-      const records = [old, rec('Stop', { ts: iso(-MIN) })];
-      expect(buildLobbySnapshot(records, [], NOW).active[0]).not.toHaveProperty('needsUser');
+    it('ignores a board without a live session', () => {
+      expect(withBoard([]).active).toEqual([]);
+    });
+    it('ignores entries older than LOBBY_STALE_WAITING_MS, keeps newer ones', () => {
+      const entries = [
+        { id: 'old', text: 'a', ts: iso(-LOBBY_STALE_WAITING_MS - MIN) },
+        { id: 'new', text: 'b', ts: iso(-MIN) },
+      ];
+      const m = withBoard([rec('Stop')], [board('s1', entries)]).active[0];
+      expect(m?.questionIds).toEqual(['new']);
+      const onlyOld = withBoard([rec('Stop')], [board('s1', entries.slice(0, 1))]).active[0];
+      expect(onlyOld).not.toHaveProperty('needsUser');
     });
     it('keeps two moderator sessions apart', () => {
-      const records = [needy({ sessionId: 's1' }), rec('Stop'), rec('Stop', { sessionId: 's2' })];
-      const active = buildLobbySnapshot(records, [], NOW).active;
+      const active = withBoard([rec('Stop'), rec('Stop', { sessionId: 's2' })]).active;
       expect(active.find((m) => m.key === 'session:s1')?.needsUser).toBe(true);
       expect(active.find((m) => m.key === 'session:s2')).not.toHaveProperty('needsUser');
+    });
+  });
+
+  describe('parseLobbyBoard', () => {
+    const file = (extra: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        v: 1,
+        sessionId: 's1',
+        entries: [{ id: 'q1', text: 'Soll ich mergen?', ts: iso(-MIN) }],
+        ...extra,
+      });
+    it('accepts a valid board', () => {
+      expect(parseLobbyBoard(file())?.entries).toHaveLength(1);
+    });
+    it('accepts an empty entry list', () => {
+      expect(parseLobbyBoard(file({ entries: [] }))?.entries).toEqual([]);
+    });
+    it.each([
+      ['not JSON', '{nope'],
+      ['wrong version', file({ v: 2 })],
+      ['bad session id', file({ sessionId: '../x' })],
+      ['entries not an array', file({ entries: {} })],
+      [
+        'more than 5 entries',
+        file({
+          entries: Array.from({ length: 6 }, (_, i) => ({
+            id: `q${String(i)}`,
+            text: 'x',
+            ts: iso(-MIN),
+          })),
+        }),
+      ],
+      ['bad id', file({ entries: [{ id: 'a b', text: 'x', ts: iso(-MIN) }] })],
+      ['id too long', file({ entries: [{ id: 'a'.repeat(25), text: 'x', ts: iso(-MIN) }] })],
+      ['text with newline', file({ entries: [{ id: 'q', text: 'a\nb', ts: iso(-MIN) }] })],
+      ['text with angle brackets', file({ entries: [{ id: 'q', text: '<b>', ts: iso(-MIN) }] })],
+      ['text too long', file({ entries: [{ id: 'q', text: 'x'.repeat(61), ts: iso(-MIN) }] })],
+      ['bad timestamp', file({ entries: [{ id: 'q', text: 'x', ts: 'gestern' }] })],
+      [
+        'duplicate ids',
+        file({
+          entries: [
+            { id: 'q', text: 'x', ts: iso(-MIN) },
+            { id: 'q', text: 'y', ts: iso(-MIN) },
+          ],
+        }),
+      ],
+      ['over 1 KiB', file({ pad: 'x'.repeat(LOBBY_MAX_RECORD_BYTES) })],
+    ])('rejects %s', (_name, input) => {
+      expect(parseLobbyBoard(input)).toBeNull();
     });
   });
 
