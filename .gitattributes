@@ -3,3 +3,4 @@
 *.jpg binary
 *.ico binary
 *.cmd text eol=crlf
+*.wav binary
