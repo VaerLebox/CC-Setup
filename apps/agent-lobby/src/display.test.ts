@@ -142,6 +142,7 @@ describe('attention order', () => {
       'wartet auf frontend, reviewer',
     );
     expect(activityText({ activity: 'waiting' })).toBe('wartet');
+    expect(activityText({ activity: 'waiting', needsUser: true })).toBe('wartet auf dich');
   });
 
   it('sorts waiting members first and keeps the order inside both groups', () => {

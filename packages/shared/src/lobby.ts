@@ -421,7 +421,7 @@ export function buildLobbySnapshot(
     ) {
       const waitingFor = runningAgentNames(entries, entry.record.sessionId);
       if (needy.has(entry.record.sessionId)) {
-        // Alarm steht: "wartet auf dich" hat Vorrang vor "wartet auf Agenten/Prüfungen".
+        // Alarm steht: einfaches "wartet" hat Vorrang vor "wartet auf Agenten/Prüfungen".
         member.activity = 'waiting';
       } else if (waitingFor.length > 0) {
         member.activity = 'waiting-for-agents';

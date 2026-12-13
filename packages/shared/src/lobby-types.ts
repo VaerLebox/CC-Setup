@@ -159,7 +159,7 @@ export const LOBBY_ACTIVITY_LABELS: Readonly<Record<LobbyActivity, string>> = {
   'needs-you': 'braucht dich',
   'has-question': 'hat eine Frage',
   error: 'hat sich verschluckt',
-  waiting: 'wartet auf dich',
+  waiting: 'wartet',
   'waiting-for-agents': 'wartet auf Agenten',
   'waiting-for-checks': 'wartet auf GitHub-Prüfungen',
   'analyzing-security': 'analysiert Sicherheit',
