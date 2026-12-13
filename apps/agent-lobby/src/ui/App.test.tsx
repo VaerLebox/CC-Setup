@@ -3,22 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { member } from '../fixtures.test-helper.js';
 import type { LobbyView } from '../validate.js';
-import { Header, Lobby } from './App.js';
+import { Lobby, WindowControls } from './App.js';
 
 const view = (active: LobbyView['active'], idle: string[] = []): LobbyView => ({ active, idle });
 const html = (v: LobbyView | null, connected = true) =>
   renderToStaticMarkup(<Lobby view={v} connected={connected} />);
-
-function findButton(node: ReactNode): ReactElement<{ onClick: () => void }> | null {
-  if (!isValidElement<{ children?: ReactNode; onClick?: () => void }>(node)) return null;
-  if (node.type === 'button') return node as ReactElement<{ onClick: () => void }>;
-  const children = node.props.children;
-  for (const child of Array.isArray(children) ? (children as ReactNode[]) : [children]) {
-    const found = findButton(child);
-    if (found !== null) return found;
-  }
-  return null;
-}
 
 function allButtons(node: ReactNode): ReactElement<{ onClick: () => void }>[] {
   if (!isValidElement<{ children?: ReactNode }>(node)) return [];
@@ -54,11 +43,11 @@ describe('Lobby', () => {
   });
 
   it('shows idle members as gray avatars in a row below', () => {
-    const out = html(view([], ['backend', 'moderator']));
+    const out = html(view([], ['backend', 'reviewer']));
     expect(out).toContain('class="idle"');
     expect(out).toContain('avatar idle-avatar');
     expect(out).toContain('title="backend"');
-    expect(out).toContain('title="Moderator"');
+    expect(out).toContain('title="reviewer"');
   });
 
   it('renders duplicate idle names without duplicate React keys', () => {
@@ -131,9 +120,43 @@ describe('Lobby', () => {
     expect(out).not.toContain('frontend');
   });
 
-  it('shows an empty hint and a loading state', () => {
-    expect(html(view([]))).toContain('Niemand arbeitet gerade');
+  it('shows a loading state', () => {
     expect(html(null)).toContain('Lade');
+  });
+
+  it('puts the moderator first, even before waiting members', () => {
+    const mod = (key: string) =>
+      member({ key, role: 'moderator', agentName: 'moderator', instance: 1 });
+    const out = html(
+      view([
+        member({ key: 'a', agentName: 'backend', state: 'question', activity: 'has-question' }),
+        mod('m1'),
+        mod('m2'),
+      ]),
+    );
+    expect(out.indexOf('Moderator')).toBeLessThan(out.indexOf('backend'));
+    expect(out.lastIndexOf('Moderator')).toBeLessThan(out.indexOf('backend'));
+    expect(out).not.toContain('schläft');
+  });
+
+  it('never shows the moderator in the idle row', () => {
+    const out = html(view([], ['backend', 'moderator']));
+    expect(out).not.toContain('title="Moderator"');
+    expect(out).toContain('title="backend"');
+  });
+
+  it('shows a sleeping moderator row without badge when no moderator session is active', () => {
+    const out = html(view([member()]));
+    expect(out).toContain('schläft…');
+    expect(out.indexOf('Moderator')).toBeLessThan(out.indexOf('frontend'));
+    expect(out).not.toContain('badge');
+    expect(html(view([]))).toContain('schläft…');
+  });
+
+  it('marks free areas as drag regions', () => {
+    const out = html(view([]));
+    expect(out).toMatch(/<ul class="active"[^>]*data-tauri-drag-region/);
+    expect(out).toMatch(/<ul class="idle"[^>]*data-tauri-drag-region/);
   });
 
   it('keeps many members in a scrollable list', () => {
@@ -141,38 +164,34 @@ describe('Lobby', () => {
       member({ key: `agent:${String(i)}`, agentName: `a${String(i)}`, instance: 1 }),
     );
     const out = html(view(many));
-    expect(out.match(/<li/g)).toHaveLength(50);
+    expect(out.match(/<li/g)).toHaveLength(51);
     expect(out).toContain('class="active"');
   });
 });
 
-describe('Header', () => {
-  it('has a drag region and a separate hide button that calls onHide', () => {
+describe('WindowControls', () => {
+  it('has round close then hide buttons with accessible names and callbacks', () => {
     const onHide = vi.fn();
-    const header = Header({ onHide, onClose: () => undefined });
-    const out = renderToStaticMarkup(header);
-    expect(out).toContain('data-tauri-drag-region');
-    expect(out).toContain('Verstecken');
-    const button = findButton(header);
-    expect(button).not.toBeNull();
-    button?.props.onClick();
+    const onClose = vi.fn();
+    const controls = WindowControls({ onHide, onClose });
+    const out = renderToStaticMarkup(controls);
+    expect(out.indexOf('Lobby schließen')).toBeLessThan(out.indexOf('Lobby verstecken'));
+    expect(out).toMatch(/<button[^>]*aria-label="Lobby schließen"[^>]*>×<\/button>/);
+    expect(out).toMatch(/<button[^>]*aria-label="Lobby verstecken"[^>]*>−<\/button>/);
+    const buttons = allButtons(controls);
+    expect(buttons).toHaveLength(2);
+    buttons[0]?.props.onClick();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onHide).not.toHaveBeenCalled();
+    buttons[1]?.props.onClick();
     expect(onHide).toHaveBeenCalledTimes(1);
   });
 
-  it('has a labelled close button that calls onClose', () => {
-    const onClose = vi.fn();
-    const header = Header({ onHide: () => undefined, onClose });
-    expect(renderToStaticMarkup(header)).toMatch(
-      /<button[^>]*aria-label="Lobby schließen"[^>]*>×<\/button>/,
+  it('is a drag region itself while the buttons are not', () => {
+    const out = renderToStaticMarkup(
+      WindowControls({ onHide: () => undefined, onClose: () => undefined }),
     );
-    const buttons = allButtons(header);
-    expect(buttons).toHaveLength(2);
-    buttons[1]?.props.onClick();
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the button outside of the element with the drag region', () => {
-    const out = renderToStaticMarkup(Header({ onHide: () => undefined, onClose: () => undefined }));
-    expect(out).toMatch(/<span[^>]*data-tauri-drag-region[^>]*>[^<]*<\/span>/);
+    expect(out).toMatch(/^<aside[^>]*data-tauri-drag-region/);
+    expect(out).not.toMatch(/<button[^>]*data-tauri-drag-region/);
   });
 });
