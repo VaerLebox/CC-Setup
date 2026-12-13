@@ -3,6 +3,7 @@ rem Startet das Agenten-Dashboard (Dienst in WSL) und oeffnet es in einem Edge-A
 rem Aufrufe:  (ohne)    sichtbar mit Konsolenfenstern (Notfall-/Entwickler-Weg)
 rem           --hidden  ohne Konsolenfenster, Meldungen als Dialog + Logdatei (Desktop-Verknuepfung)
 rem           --stop    beendet den Dienst (nur zusammen mit --hidden als Desktop-Verknuepfung)
+rem           --lobby   startet statt Edge die Agenten-Lobby (Installation: pnpm lobby:install in WSL)
 rem Die Verknuepfungen legt scripts/install-dashboard-shortcuts.ps1 an, siehe apps/agent-dashboard/README.md.
 rem Der Repo-Pfad und die WSL-Distribution werden aus dem Ort dieser Datei abgeleitet (%~dp0).
 rem Der Port muss zu DEFAULT_PORT in apps/agent-dashboard/src/server/config.ts passen.
@@ -17,15 +18,20 @@ set "POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 
 set "HIDDEN="
 set "STOP="
+set "LOBBY="
 for %%A in (%*) do (
   if /i "%%~A"=="--hidden" set "HIDDEN=1"
   if /i "%%~A"=="--stop" set "STOP=1"
+  if /i "%%~A"=="--lobby" set "LOBBY=1"
 )
 set "LOGDIR=%LOCALAPPDATA%\ClaudeAgents"
 set "LOG=%LOGDIR%\dashboard.log"
 set "LOCK=%LOGDIR%\start.lock"
 set "CCFILTER="
+rem Fester Pfad, nie ueber PATH gesucht (Bedrohungsmodell E-6).
+set "LOBBYEXE=%LOCALAPPDATA%\ClaudeAgents\lobby\agent-lobby.exe"
 if defined HIDDEN if not exist "%LOGDIR%" mkdir "%LOGDIR%"
+if defined LOBBY if not defined STOP if not exist "%LOBBYEXE%" goto nolobby
 
 rem (Doppelte Anfuehrungszeichen um den ganzen Befehl in for /f: sonst entfernt cmd die inneren.)
 rem Distribution aus \\wsl$\<distro>\... oder \\wsl.localhost\<distro>\... lesen.
@@ -155,8 +161,27 @@ exit /b 0
 
 :open
 rmdir "%LOCK%" 2>nul
+if defined LOBBY goto openlobby
 start "" msedge --app=http://127.0.0.1:%PORT%/
 exit /b 0
+
+:openlobby
+rem Der Dienst hat ueber --probe eine gueltige Antwort mit passender Version geliefert (Bedrohungsmodell S-3).
+rem Laeuft die Lobby schon, wird keine zweite gestartet.
+"%SystemRoot%\System32\tasklist.exe" /nh /fi "imagename eq agent-lobby.exe" | "%SystemRoot%\System32\find.exe" /i "agent-lobby.exe" >nul && exit /b 0
+start "" "%LOBBYEXE%"
+exit /b 0
+
+:nolobby
+set "MSG=Die Agenten-Lobby ist nicht installiert. Bitte in WSL im Repo pnpm lobby:install ausfuehren."
+if defined HIDDEN (
+  echo %MSG% > "%LOG%"
+  set "CCTITLE=Claude Agents"
+  set "CCHEAD=Die Agenten-Lobby konnte nicht gestartet werden."
+  goto dialog
+)
+echo %MSG%
+goto failed
 
 :nowsl
 set "MSG=Der Pfad dieser Datei liegt nicht in WSL. Erwartet wird \\wsl$\^<Distribution^>\... oder \\wsl.localhost\^<Distribution^>\..."
