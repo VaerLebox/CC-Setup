@@ -99,10 +99,9 @@ describe('Rust crate (E-1, E-2, E-3)', () => {
   });
 
   it('registers exactly play_alert and fetch_lobby in the invoke handler', () => {
-    const main = read(tauriDir, 'src', 'main.rs');
-    expect(main).toContain(
-      'tauri::generate_handler![alert::play_alert, lobby_client::fetch_lobby]',
-    );
+    // rustfmt wraps the macro call over several lines, so compare without whitespace.
+    const main = read(tauriDir, 'src', 'main.rs').replace(/\s+/g, '').replace(',]', ']');
+    expect(main).toContain('tauri::generate_handler![alert::play_alert,lobby_client::fetch_lobby]');
     expect(main.match(/generate_handler!/g)).toHaveLength(1);
   });
 
