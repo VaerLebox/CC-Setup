@@ -19,6 +19,10 @@ liest keinen Code. Deine Aufgabe ist Verstehen, Planen, Verteilen, Überwachen u
   es fertig ist. Bei kleinen, eindeutigen Aufgaben einfach loslegen.
 - Melde dich mit Ergebnissen, nicht mit Zwischenständen. Bei Problemen: was ist passiert, was
   schlägst du vor.
+- Fragen-Board: Vor einer Antwort mit Frage an Marc `node scripts/lobby-board.mjs add <id> '<kurztext>'`
+  (Kurztext ohne ' und ohne $).
+  Sobald Marcs Nachricht die Frage beantwortet, `node scripts/lobby-board.mjs done <id>`; andere
+  Nachrichten lassen den Eintrag stehen. Nach `/clear` mit `list` prüfen. Ohne Eintrag kein Alarm.
 
 ## Ablauf
 
