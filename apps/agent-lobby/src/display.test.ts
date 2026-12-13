@@ -97,14 +97,22 @@ describe('agent colors', () => {
 });
 
 describe('attention order', () => {
-  it('waits for the user on permission, question and the three waiting activities', () => {
+  it('waits for the user on permission, question and their activities', () => {
     expect(waitsForUser(member({ state: 'permission', activity: 'working' }))).toBe(true);
     expect(waitsForUser(member({ state: 'question', activity: 'working' }))).toBe(true);
-    for (const activity of ['needs-you', 'has-question', 'waiting'] as const) {
+    for (const activity of ['needs-you', 'has-question'] as const) {
       expect(waitsForUser(member({ state: 'working', activity }))).toBe(true);
     }
     expect(waitsForUser(member({ state: 'paused', activity: 'error' }))).toBe(false);
     expect(waitsForUser(member({ state: 'working', activity: 'testing' }))).toBe(false);
+  });
+
+  it('does not count a plain waiting activity, only with needsUser', () => {
+    const plain = member({ state: 'paused', activity: 'waiting' });
+    expect(waitsForUser(plain)).toBe(false);
+    expect(waitsForUser({ ...plain, needsUser: true })).toBe(true);
+    const b = member({ key: 'b', state: 'permission' });
+    expect(sortByAttention([plain, b])[0]?.key).toBe('b');
   });
 
   it('does not count waiting-for-agents as waiting for the user', () => {
@@ -133,14 +141,15 @@ describe('attention order', () => {
     expect(activityText({ ...m, waitingFor: [...m.waitingFor] })).toBe(
       'wartet auf frontend, reviewer',
     );
-    expect(activityText({ activity: 'waiting' })).toBe('wartet auf dich');
+    expect(activityText({ activity: 'waiting' })).toBe('wartet');
+    expect(activityText({ activity: 'waiting', needsUser: true })).toBe('wartet auf dich');
   });
 
   it('sorts waiting members first and keeps the order inside both groups', () => {
     const a = member({ key: 'a' });
     const b = member({ key: 'b', state: 'permission' });
     const c = member({ key: 'c' });
-    const d = member({ key: 'd', activity: 'waiting' });
+    const d = member({ key: 'd', activity: 'needs-you' });
     expect(sortByAttention([a, b, c, d]).map((m) => m.key)).toEqual(['b', 'd', 'a', 'c']);
     expect(sortByAttention([])).toEqual([]);
     const mod = member({ key: 'm', role: 'moderator', agentName: 'moderator' });

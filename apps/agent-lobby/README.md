@@ -54,7 +54,7 @@ node scripts/lobby-board.mjs clear
 ```
 
 Die Sitzung erkennt das Kommando selbst (`CLAUDE_CODE_SESSION_ID`). Solange das Board einen Eintrag
-hat (höchstens 4 h alt), steht der Alarm-Stil; der Text zeigt weiter, was der Moderator tut. Der
+hat (höchstens 4 h alt), steht der Alarm-Stil; der Text zeigt „wartet auf dich“ (ohne Eintrag nur „wartet“), sonst weiter, was der Moderator tut. Der
 Ton erklingt nur bei einer neuen Eintrags-ID. Erlaubnis-Abfragen alarmieren unverändert direkt.
 Siehe ADR 0009 (Nachtrag) und das Bedrohungsmodell.
 

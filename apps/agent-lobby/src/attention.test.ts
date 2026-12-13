@@ -66,6 +66,19 @@ describe('needsAttention', () => {
   });
 });
 
+describe('needsAttention with plain waiting (#247)', () => {
+  it('does not beep when a member switches to waiting without a board entry', () => {
+    const working = member({
+      key: 'k',
+      role: 'moderator',
+      agentName: 'moderator',
+      state: 'working',
+    });
+    const waiting = member({ ...working, state: 'paused', activity: 'waiting' });
+    expect(needsAttention(view(working), view(waiting), null, NOW)).toBe(false);
+  });
+});
+
 describe('needsAttention with the question board (ADR 0009 addendum, #243)', () => {
   const calm = member({
     key: 'session:s',

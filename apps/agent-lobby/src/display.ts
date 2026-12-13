@@ -1,29 +1,15 @@
+import { LOBBY_ACTIVITY_LABELS } from '@cc-setup/shared';
 import type { LobbyActivity, LobbyMember, LobbyState, LobbyUsage } from '@cc-setup/shared';
 import type { LobbyView } from './validate.js';
 
 // Feste Zuordnungstabellen: Anzeigetexte und CSS-Klassen kommen nie aus der Antwort (T-4).
-export const ACTIVITY_TEXT: Readonly<Record<LobbyActivity, string>> = {
-  'needs-you': 'braucht dich',
-  'has-question': 'hat eine Frage',
-  error: 'hat sich verschluckt',
-  waiting: 'wartet auf dich',
-  'waiting-for-agents': 'wartet auf Agenten',
-  'waiting-for-checks': 'wartet auf GitHub-Prüfungen',
-  'analyzing-security': 'analysiert Sicherheit',
-  designing: 'entwirft Ideen',
-  testing: 'testet',
-  'running-command': 'tippt Befehle',
-  'writing-code': 'schreibt Code',
-  reading: 'liest sich ein',
-  researching: 'recherchiert',
-  delegating: 'holt Hilfe',
-  'using-tool': 'bastelt mit Werkzeug',
-  working: 'werkelt',
-  thinking: 'denkt nach',
-};
+export const ACTIVITY_TEXT: Readonly<Record<LobbyActivity, string>> = LOBBY_ACTIVITY_LABELS;
 
 /** Anzeigetext; bei `waiting-for-agents` mit den (bereits validierten) Namen, nur als Text. */
-export function activityText(member: Pick<LobbyMember, 'activity' | 'waitingFor'>): string {
+export function activityText(
+  member: Pick<LobbyMember, 'activity' | 'waitingFor' | 'needsUser'>,
+): string {
+  if (member.needsUser === true && member.activity === 'waiting') return 'wartet auf dich';
   if (member.activity === 'waiting-for-agents' && member.waitingFor !== undefined) {
     return `wartet auf ${member.waitingFor.join(', ')}`;
   }
@@ -93,15 +79,11 @@ export function agentColor(name: string): string {
 }
 
 const WAITING_STATES: ReadonlySet<LobbyState> = new Set(['permission', 'question']);
-const WAITING_ACTIVITIES: ReadonlySet<LobbyActivity> = new Set([
-  'needs-you',
-  'has-question',
-  'waiting',
-]);
+const WAITING_ACTIVITIES: ReadonlySet<LobbyActivity> = new Set(['needs-you', 'has-question']);
 
 /**
  * Wartet das Mitglied auf Marc (Fragen-Board `needsUser`, Erlaubnis, Rückfrage oder entsprechende
- * Aktivität)? `waiting-for-agents`/`waiting-for-checks` allein zählen nicht.
+ * Aktivität)? `waiting`, `waiting-for-agents` und `waiting-for-checks` allein zählen nicht.
  */
 export function waitsForUser(
   member: Pick<LobbyMember, 'state' | 'activity'> & { needsUser?: true },
