@@ -95,4 +95,13 @@ describe('mascot sizing', () => {
     expect(expanded).toContain('opacity: 1');
     expect(expanded).toContain('transform: none');
   });
+
+  it('lets mouse events pass through the controls container except on visible buttons', () => {
+    expect(rule('aside.controls')).toContain('pointer-events: none');
+    expect(rule('button.round')).toContain('pointer-events: auto');
+    // button.collapsible steht nach button.round bei gleicher Spezifität: eingeklappt bleibt inaktiv.
+    expect(css.indexOf('\nbutton.collapsible {')).toBeGreaterThan(css.indexOf('\nbutton.round {'));
+    expect(rule('button.collapsible')).toContain('pointer-events: none');
+    expect(rule('aside.expanded button.collapsible')).toContain('pointer-events: auto');
+  });
 });
