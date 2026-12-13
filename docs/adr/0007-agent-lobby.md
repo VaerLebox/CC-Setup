@@ -559,6 +559,11 @@ unverändert (Version 1).
   Web-Technik in WebView2, CSS-, Sprite- und Canvas-Animationen sowie transparente Fenster sind
   möglich. Der Leistungs-Richtwert aus #160 gilt dann weiter: Animationen laufen nur bei
   sichtbarem Fenster und GPU-beschleunigt (eigenes Issue).
+- **Ausnahme (Marc, 2026-12-13, #220):** Genau eine Animation ist erlaubt: das Ein- und
+  Ausklappen der Fensterknöpfe (× und −) über den Pfeil-Knopf, als CSS-Transition von
+  `transform` und `opacity` (180 ms), bei `prefers-reduced-motion` abgeschaltet. Alles andere
+  bleibt animationsfrei; `no-animation.test.ts` erlaubt nur diese Transition. Keine
+  `requestAnimationFrame`-Schleifen, kein Dauer-CPU-Verbrauch.
 
 ## Umsetzung
 

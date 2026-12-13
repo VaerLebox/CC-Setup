@@ -15,20 +15,76 @@ import { Mascot } from './Mascot.js';
 import { callBackend, closeWindow, hideWindow, playAlert } from '../tauri.js';
 import type { LobbyView } from '../validate.js';
 
-export function WindowControls({ onHide, onClose }: { onHide: () => void; onClose: () => void }) {
+interface ControlsViewProps {
+  expanded: boolean;
+  onToggle: () => void;
+  onHide: () => void;
+  onClose: () => void;
+}
+
+export function WindowControlsView({ expanded, onToggle, onHide, onClose }: ControlsViewProps) {
+  const inert = !expanded;
   return (
-    <aside className="controls" data-tauri-drag-region>
-      <button type="button" className="round" aria-label="Lobby schließen" onClick={onClose}>
+    <aside
+      className={expanded ? 'controls expanded' : 'controls'}
+      onKeyDown={(event) => {
+        if (expanded && event.key === 'Escape') onToggle();
+      }}
+    >
+      <button
+        type="button"
+        className="round"
+        aria-label="Fensterknöpfe zeigen/ausblenden"
+        aria-expanded={expanded}
+        data-arrow={expanded ? 'up' : 'down'}
+        onClick={onToggle}
+      >
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
+          <path
+            d={expanded ? 'M2 7.5L6 3.5L10 7.5' : 'M2 4.5L6 8.5L10 4.5'}
+            stroke="currentColor"
+            strokeWidth="1.5"
+            fill="none"
+          />
+        </svg>
+      </button>
+      <button
+        type="button"
+        className="round collapsible"
+        aria-label="Lobby schließen"
+        inert={inert}
+        onClick={onClose}
+      >
         <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
           <path d="M2 2L10 10M10 2L2 10" stroke="currentColor" strokeWidth="1.5" fill="none" />
         </svg>
       </button>
-      <button type="button" className="round" aria-label="Lobby verstecken" onClick={onHide}>
+      <button
+        type="button"
+        className="round collapsible"
+        aria-label="Lobby verstecken"
+        inert={inert}
+        onClick={onHide}
+      >
         <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
           <path d="M2 6H10" stroke="currentColor" strokeWidth="1.5" fill="none" />
         </svg>
       </button>
     </aside>
+  );
+}
+
+export function WindowControls({ onHide, onClose }: { onHide: () => void; onClose: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <WindowControlsView
+      expanded={expanded}
+      onToggle={() => {
+        setExpanded((value) => !value);
+      }}
+      onHide={onHide}
+      onClose={onClose}
+    />
   );
 }
 

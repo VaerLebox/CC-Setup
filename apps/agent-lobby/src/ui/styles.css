@@ -13,8 +13,7 @@ body,
   margin: 0;
 }
 #root {
-  display: flex;
-  flex-direction: row;
+  position: relative;
 }
 button {
   font: inherit;
@@ -141,21 +140,25 @@ ul {
   color: #cfcfd6;
 }
 aside.controls {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
   display: flex;
-  flex: none;
   flex-direction: column;
   align-items: center;
   gap: 0.5rem;
-  box-sizing: border-box;
-  width: 2.75rem;
-  padding: 0.5rem 0;
-  border-left: 1px solid #3b3b47;
   user-select: none;
+  /* Container ist immer so hoch wie der ausgeklappte Stapel: Maus geht durch, nur Knöpfe fangen sie. */
+  pointer-events: none;
+}
+.active li:first-child {
+  padding-right: 2.75rem;
 }
 button.round {
   width: 1.75rem;
   height: 1.75rem;
   padding: 0;
+  pointer-events: auto;
   border-radius: 50%;
   line-height: 1;
   display: inline-flex;
@@ -167,4 +170,23 @@ button.round svg {
 }
 button.round:hover {
   background: #55556a;
+}
+/* Einzige Animation der Lobby (ADR 0007, #220): Ein-/Ausklappen der Fensterknöpfe. */
+button.collapsible {
+  opacity: 0;
+  transform: translateY(-0.75rem);
+  pointer-events: none;
+  transition:
+    transform 180ms ease-out,
+    opacity 180ms ease-out;
+}
+aside.expanded button.collapsible {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  button.collapsible {
+    transition: none;
+  }
 }

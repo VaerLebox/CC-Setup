@@ -74,4 +74,34 @@ describe('mascot sizing', () => {
     }
     expect(rule('.mascot')).not.toMatch(/%/);
   });
+
+  it('overlays the window buttons top right without a column or divider', () => {
+    const controls = rule('aside.controls');
+    expect(controls).toContain('position: absolute');
+    expect(controls).toMatch(/top: [\d.]+rem/);
+    expect(controls).toMatch(/right: [\d.]+rem/);
+    expect(controls).not.toMatch(/border|flex: none/);
+    expect(rule('#root')).not.toContain('flex-direction: row');
+    // Erste Zeile lässt rechts Platz für den Pfeil-Knopf.
+    expect(rem(rule('.active li:first-child'), 'padding-right')).toBeGreaterThanOrEqual(2);
+  });
+
+  it('hides collapsed buttons with transform and opacity only', () => {
+    const collapsed = rule('button.collapsible');
+    expect(collapsed).toContain('opacity: 0');
+    expect(collapsed).toContain('transform:');
+    expect(collapsed).toContain('pointer-events: none');
+    const expanded = rule('aside.expanded button.collapsible');
+    expect(expanded).toContain('opacity: 1');
+    expect(expanded).toContain('transform: none');
+  });
+
+  it('lets mouse events pass through the controls container except on visible buttons', () => {
+    expect(rule('aside.controls')).toContain('pointer-events: none');
+    expect(rule('button.round')).toContain('pointer-events: auto');
+    // button.collapsible steht nach button.round bei gleicher Spezifität: eingeklappt bleibt inaktiv.
+    expect(css.indexOf('\nbutton.collapsible {')).toBeGreaterThan(css.indexOf('\nbutton.round {'));
+    expect(rule('button.collapsible')).toContain('pointer-events: none');
+    expect(rule('aside.expanded button.collapsible')).toContain('pointer-events: auto');
+  });
 });
