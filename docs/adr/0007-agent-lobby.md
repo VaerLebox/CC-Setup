@@ -157,13 +157,14 @@ Code 2.1.346.
   werden ignoriert (zweite Schicht neben der Drosselung in der Oberfläche, Bedrohungsmodell
   D-3, E-3).
 - **Fenster:** `decorations: false`, `alwaysOnTop: true`, `skipTaskbar: false`,
-  `resizable: false`, Größe zunächst 480 × 360 (Feinschliff später), Titel „Agenten-Lobby“.
+  `resizable: true` (Mindestgröße 320 × 240; rahmenlose Fenster bleiben unter Windows über den
+  Rand ziehbar, ohne zusätzliches Recht), Größe zunächst 480 × 360, Titel „Agenten-Lobby“.
   Ziehfläche mit `data-tauri-drag-region`; ein eigener Knopf „Verstecken“ ruft `minimize()`
-  auf (Zurückholen über die Taskleiste). Schließen ebenfalls über die Taskleiste.
+  auf (Zurückholen über die Taskleiste). Ein Knopf „Schließen“ ruft `close()` auf (Recht `core:window:allow-close`).
 - **Capabilities (Allowlist):** genau **eine** Capability-Datei für das Fenster `main`, die
   ausdrücklich über `app.security.capabilities` in `tauri.conf.json` eingetragen wird (sonst
   lädt Tauri alle Dateien in `capabilities/` automatisch). Sie enthält nur
-  `core:window:allow-start-dragging`, `core:window:allow-minimize` und `allow-play-alert`.
+  `core:window:allow-start-dragging`, `core:window:allow-minimize`, `core:window:allow-close` und `allow-play-alert`.
   Das Recht `allow-play-alert` wird im App-Manifest (per `tauri_build`) definiert. Kein
   `core:default`, kein `remote`, keine Plugins (kein Shell-, Dateisystem-, HTTP-, Opener- oder
   Updater-Plugin; keine `tauri-plugin-*`-Crates, keine `@tauri-apps/plugin-*`-Pakete).

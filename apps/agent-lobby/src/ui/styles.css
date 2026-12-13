@@ -24,6 +24,9 @@ header {
   background: #2d2d36;
   user-select: none;
 }
+header button + button {
+  margin-left: 0.5rem;
+}
 header .title {
   flex: 1;
   padding: 0.25rem 0;

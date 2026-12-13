@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { BackendCommand } from './client.js';
 
-/** Einzige Stelle mit Tauri-Zugriff: Befehle `fetch_lobby`/`play_alert` und `minimize`. */
+/** Einzige Stelle mit Tauri-Zugriff: Befehle `fetch_lobby`/`play_alert` und `minimize`/`close`. */
 export function callBackend(
   command: BackendCommand,
   args?: Record<string, unknown>,
@@ -16,4 +16,8 @@ export async function playAlert(): Promise<void> {
 
 export function hideWindow(): Promise<void> {
   return getCurrentWindow().minimize();
+}
+
+export function closeWindow(): Promise<void> {
+  return getCurrentWindow().close();
 }

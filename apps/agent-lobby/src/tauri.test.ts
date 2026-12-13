@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const minimize = vi.fn(() => Promise.resolve());
+const close = vi.fn(() => Promise.resolve());
 const invoke = vi.fn(() => Promise.resolve('result'));
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ minimize }) }));
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ minimize, close }) }));
 
-const { callBackend, hideWindow, playAlert } = await import('./tauri.js');
+const { callBackend, closeWindow, hideWindow, playAlert } = await import('./tauri.js');
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -16,6 +17,11 @@ describe('tauri wrapper', () => {
   it('hides the window with minimize()', async () => {
     await hideWindow();
     expect(minimize).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the window with close()', async () => {
+    await closeWindow();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it('calls play_alert without parameters', async () => {

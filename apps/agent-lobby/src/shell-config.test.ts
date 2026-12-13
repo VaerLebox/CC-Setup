@@ -35,7 +35,9 @@ describe('tauri.conf.json (ADR 0007, E-1, E-2)', () => {
       decorations: false,
       alwaysOnTop: true,
       skipTaskbar: false,
-      resizable: false,
+      resizable: true,
+      minWidth: 320,
+      minHeight: 240,
     });
   });
 
@@ -69,13 +71,14 @@ describe('capabilities (E-1)', () => {
     expect(readdirSync(path.join(tauriDir, 'capabilities'))).toEqual(['main-window.json']);
   });
 
-  it('allows only dragging, minimizing and the two own commands for window main', () => {
+  it('allows only dragging, minimizing, closing and the two own commands for window main', () => {
     const capability = readJson(tauriDir, 'capabilities', 'main-window.json');
     expect(capability['identifier']).toBe('main-window');
     expect(capability['windows']).toEqual(['main']);
     expect(capability['permissions']).toEqual([
       'core:window:allow-start-dragging',
       'core:window:allow-minimize',
+      'core:window:allow-close',
       'allow-play-alert',
       'allow-fetch-lobby',
     ]);
