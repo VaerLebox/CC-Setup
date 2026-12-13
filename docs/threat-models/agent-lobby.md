@@ -203,6 +203,27 @@ Bedrohungen und Gegenmaßnahmen (Tests in `.claude/hooks/lobby-event.test.mjs`):
   eine Agentendatei neu anlegen; sie altert nach 30 min aus. Praktisch unerreichbar, da async-Hooks
   nach Sekunden eintreffen.
 
+## Ergänzung: 5-Stunden-Nutzung per Statuszeile (#224, ADR 0010)
+
+Neue Eingabe von außen: das JSON, das Claude Code der Statuszeile auf stdin gibt, und die Datei
+`usage-5h.json` im Lobby-Ordner. Vom stdin werden **nur** `rate_limits.five_hour.used_percentage`
+und `.resets_at` gelesen; alles andere (Pfade, Modell, Sitzungs-ID) wird weder gespeichert noch
+ausgegeben. Die Datei enthält nur `v`, `fiveHourPercent`, `resetsAt` (Rechte `0600`, Ordner `0700`,
+höchstens 1 KiB). Tests in `.claude/hooks/lobby-statusline.test.mjs` und
+`packages/shared/src/lobby-statusline.test.ts`.
+
+| ID   | Bedrohung                                                                                 | Gegenmaßnahme                                                                                                                                                   |
+| ---- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T-9  | Steuerzeichen oder ANSI aus stdin gelangen ins Terminal (Terminal-Injektion).             | Ausgabe nur aus den zwei geprüften Zahlen (`5h 23 %` oder `5h –`), nie aus Texten der Eingabe; Test mit ANSI/Zeilenumbruch in anderen Feldern.                  |
+| D-7  | Riesiges oder hängendes stdin blockiert die Statuszeile; viele Schreibvorgänge.           | Höchstens 64 KiB, Abbruch nach 1 s ohne Schreiben, Exit 0; Schreiben nur bei geändertem Inhalt, damit der Ordner-Cache des Dienstes nicht ständig geleert wird. |
+| T-10 | Unplausible Werte (Prozent außerhalb 0–100, Reset in der Vergangenheit oder weit voraus). | Gleiche Grenzen im Skript und in `parseLobbyUsage`; ungültig heißt: nichts schreiben, vorhandene Datei bleibt, der Dienst verwirft Veraltetes selbst.           |
+| T-11 | Symlink statt `usage-5h.json` leitet das Schreiben auf eine fremde Datei um.              | Temp-Datei mit `O_EXCL`/`O_NOFOLLOW`, dann `rename` (ersetzt den Link, folgt ihm nie); Lesen mit `O_NOFOLLOW`; Test, dass das Ziel unverändert bleibt.          |
+| D-8  | Abbruch mitten im Schreiben (Claude Code bricht laufende Statuszeile ab).                 | Höchstens eine `.tmp-`-Datei bleibt; die 24-h-Alterung in `lobby-event.mjs` räumt sie auf (`TEMP_FILE`).                                                        |
+| T-12 | Pfad aus Eingabefeldern bestimmt den Zielordner.                                          | Ordner nur aus `XDG_STATE_HOME`/`HOME` (absolut), wie beim Hook; fehlt beides, wird nicht geschrieben, die Ausgabe bleibt.                                      |
+
+Restrisiko: Wer Schreibrechte im Lobby-Ordner hat, kann einen falschen Wert einsetzen (wie S-4);
+Folge ist nur eine falsche Zahl in der Anzeige, die nach `resetsAt` verschwindet.
+
 ## Prüfung im Review
 
 Der Security-Agent prüft jeden PR zu #157–#162 gegen die Kennungen oben. Ein PR, der eine als

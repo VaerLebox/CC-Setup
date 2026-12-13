@@ -133,6 +133,10 @@
       "mcp__n8n__add_data_table_rows"
     ]
   },
+  "statusLine": {
+    "type": "command",
+    "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/lobby-statusline.mjs\""
+  },
   "hooks": {
     "PreToolUse": [
       {

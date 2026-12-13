@@ -166,7 +166,7 @@ export function buildRecord(input, event, now) {
   return record;
 }
 
-function ensureDir(dir) {
+export function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const stat = fs.lstatSync(dir);
   const ownUser = process.getuid === undefined || stat.uid === process.getuid();
@@ -176,7 +176,7 @@ function ensureDir(dir) {
 }
 
 /** Atomar ersetzen: Temp-Datei im selben Ordner (O_EXCL, O_NOFOLLOW, 0600), dann rename. */
-function replaceFile(dir, name, content) {
+export function replaceFile(dir, name, content) {
   const flags =
     fs.constants.O_WRONLY |
     fs.constants.O_CREAT |
@@ -320,7 +320,7 @@ export function processEvent(input, env, now = new Date()) {
 }
 
 /** Liest stdin bis Ende, höchstens 64 KiB und 1 s; sonst null (Ereignis entfällt, D-1). */
-function readInput() {
+export function readInput() {
   return new Promise((resolve) => {
     const chunks = [];
     let size = 0;
