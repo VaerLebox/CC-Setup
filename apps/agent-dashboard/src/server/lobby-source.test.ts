@@ -463,7 +463,10 @@ describe('5-hour usage (ADR 0010)', () => {
     expect(logs).toEqual([]);
   });
 
-  it('does not count against the member file limits', async () => {
+  // Unter Windows ist jeder Zugriff auf frisch angelegte Dateien langsam (Virenscanner, im CI-Lauf
+  // rund 100 ms je Datei), 51 Dateien sprengen das Standard-Timeout: wie bei den D-2-Tests
+  // großzügiges Timeout, die Prüfungen bleiben unverändert.
+  it('does not count against the member file limits', { timeout: 60_000 }, async () => {
     write('usage-5h.json', valid);
     for (let i = 0; i < 50; i++)
       write(`session-s${String(i)}.json`, record({ sessionId: `s${String(i)}` }));
