@@ -19,8 +19,24 @@ function rem(block: string, property: string): number {
 
 describe('lobby layout', () => {
   it('overlaps idle avatars', () => {
-    expect(rem(rule('.idle li + li'), 'margin-left')).toBeLessThan(0);
+    const avatar = rule('.idle .idle-avatar');
+    expect(rem(avatar, 'margin-right')).toBeLessThan(0);
     expect(rule('.idle')).not.toMatch(/gap:/);
+    // Erste Figur einer umgebrochenen Zeile darf nicht nach links rutschen.
+    expect(css).not.toMatch(/\.idle li \+ li/);
+    expect(avatar).not.toMatch(/margin-left/);
+  });
+
+  it('clips idle avatars to a round container in the lobby background colour', () => {
+    const avatar = rule('.idle .idle-avatar');
+    const background = '#1e1e24';
+    expect(rule(':root')).toContain(`background: ${background}`);
+    expect(avatar).toContain('border-radius: 50%');
+    expect(avatar).toContain('overflow: hidden');
+    // Innenmaß (Kreis minus Rand und Padding) bleibt ca. so groß wie die alte Figur (2rem).
+    expect(rem(avatar, 'width') * 16 - 6 - 2).toBeGreaterThanOrEqual(30);
+    expect(avatar).toContain(`background: ${background}`);
+    expect(avatar).toContain(`border: 3px solid ${background}`);
   });
 
   it('keeps the badge no larger than the activity dot', () => {
