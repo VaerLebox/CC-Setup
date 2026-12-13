@@ -1,0 +1,131 @@
+/* Stufe 1: rein statische Darstellung (D-4). */
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+  color: #f0f0f0;
+  background: #1e1e24;
+}
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+#root {
+  display: flex;
+  flex-direction: column;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.25rem 0.5rem;
+  background: #2d2d36;
+  user-select: none;
+}
+header .title {
+  flex: 1;
+  padding: 0.25rem 0;
+  font-weight: 600;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: #3b3b47;
+  border: 1px solid #777;
+  border-radius: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  cursor: pointer;
+}
+button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem;
+}
+ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.active {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.active li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.5rem;
+}
+.active li.alert {
+  background: #4a2a2a;
+  outline: 2px solid #ff8a80;
+}
+.avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: #5c6bc0;
+  font-weight: 700;
+}
+.dot {
+  position: absolute;
+  right: -0.125rem;
+  bottom: -0.125rem;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  border: 2px solid #1e1e24;
+}
+.dot-working {
+  background: #43a047;
+}
+.dot-thinking {
+  background: #42a5f5;
+}
+.dot-permission {
+  background: #e53935;
+}
+.dot-question {
+  background: #fb8c00;
+}
+.dot-paused {
+  background: #bdbdbd;
+}
+.name {
+  font-weight: 600;
+}
+.activity {
+  color: #cfcfd6;
+}
+.idle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid #3b3b47;
+  max-height: 6rem;
+  overflow-y: auto;
+}
+.idle-avatar {
+  background: #5a5a62;
+  color: #d0d0d6;
+}
+.notice {
+  margin: 0.5rem;
+  color: #cfcfd6;
+}
