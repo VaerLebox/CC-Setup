@@ -9,10 +9,10 @@ import {
   idleLabel,
   memberLabels,
 } from '../display.js';
-import { callBackend, hideWindow, playAlert } from '../tauri.js';
+import { callBackend, closeWindow, hideWindow, playAlert } from '../tauri.js';
 import type { LobbyView } from '../validate.js';
 
-export function Header({ onHide }: { onHide: () => void }) {
+export function Header({ onHide, onClose }: { onHide: () => void; onClose: () => void }) {
   return (
     <header data-tauri-drag-region>
       <span className="title" data-tauri-drag-region>
@@ -20,6 +20,9 @@ export function Header({ onHide }: { onHide: () => void }) {
       </span>
       <button type="button" onClick={onHide}>
         Verstecken
+      </button>
+      <button type="button" aria-label="Lobby schließen" onClick={onClose}>
+        ×
       </button>
     </header>
   );
@@ -94,7 +97,7 @@ export function App() {
 
   return (
     <>
-      <Header onHide={() => void hideWindow()} />
+      <Header onHide={() => void hideWindow()} onClose={() => void closeWindow()} />
       <main>
         <Lobby view={view} connected={connected} />
       </main>

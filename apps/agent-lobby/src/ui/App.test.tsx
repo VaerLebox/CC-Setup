@@ -20,6 +20,16 @@ function findButton(node: ReactNode): ReactElement<{ onClick: () => void }> | nu
   return null;
 }
 
+function allButtons(node: ReactNode): ReactElement<{ onClick: () => void }>[] {
+  if (!isValidElement<{ children?: ReactNode }>(node)) return [];
+  const own = node.type === 'button' ? [node as ReactElement<{ onClick: () => void }>] : [];
+  const children = node.props.children;
+  return [
+    ...own,
+    ...(Array.isArray(children) ? (children as ReactNode[]) : [children]).flatMap(allButtons),
+  ];
+}
+
 describe('Lobby', () => {
   it('shows active members as rows with avatar, state dot and fixed activity text', () => {
     const out = html(
@@ -102,7 +112,7 @@ describe('Lobby', () => {
 describe('Header', () => {
   it('has a drag region and a separate hide button that calls onHide', () => {
     const onHide = vi.fn();
-    const header = Header({ onHide });
+    const header = Header({ onHide, onClose: () => undefined });
     const out = renderToStaticMarkup(header);
     expect(out).toContain('data-tauri-drag-region');
     expect(out).toContain('Verstecken');
@@ -112,8 +122,20 @@ describe('Header', () => {
     expect(onHide).toHaveBeenCalledTimes(1);
   });
 
+  it('has a labelled close button that calls onClose', () => {
+    const onClose = vi.fn();
+    const header = Header({ onHide: () => undefined, onClose });
+    expect(renderToStaticMarkup(header)).toMatch(
+      /<button[^>]*aria-label="Lobby schließen"[^>]*>×<\/button>/,
+    );
+    const buttons = allButtons(header);
+    expect(buttons).toHaveLength(2);
+    buttons[1]?.props.onClick();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the button outside of the element with the drag region', () => {
-    const out = renderToStaticMarkup(Header({ onHide: () => undefined }));
+    const out = renderToStaticMarkup(Header({ onHide: () => undefined, onClose: () => undefined }));
     expect(out).toMatch(/<span[^>]*data-tauri-drag-region[^>]*>[^<]*<\/span>/);
   });
 });

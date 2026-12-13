@@ -24,7 +24,8 @@ erscheint der Hinweis, `pnpm lobby:install` auszuführen.
 - **Verstecken / zurückholen:** Fenster minimieren; zurückholen über die Taskleiste.
 - **Lautstärke:** Windows-Lautstärkemixer (Rechtsklick auf den Lautsprecher, „Lautstärkemixer“),
   Regler von `agent-lobby.exe`.
-- **Beenden:** Fenster schließen oder im Task-Manager `agent-lobby.exe` beenden. Der
+- **Beenden:** Schließen über den ×-Knopf oben rechts. Die Größe lässt sich per Rand oder
+  Ecke ziehen (Mindestgröße 320×240); sie wird nicht gemerkt. Der
   Dashboard-Dienst läuft weiter; beenden mit der Verknüpfung „Claude Agents beenden“.
 
 ## Aufbau
