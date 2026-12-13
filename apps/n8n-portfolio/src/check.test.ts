@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { checkJsonTexts, checkPlainText, checkWorkflow } from './check.js';
+import { MAX_GROWTH, TIMEOUT_MS, measureGrowth } from './growth.test-helper.js';
 import { sanitizeWorkflow } from './sanitize.js';
 import type { Finding, FindingKind, WorkflowMeta } from './types.js';
 
@@ -357,21 +358,36 @@ describe('performance (N-D2)', () => {
     return out;
   }
 
-  it('checks 1 MB of random text in under 2 seconds', () => {
-    const workflow = makeWorkflow({ text: randomText(1_000_000) });
-    const started = performance.now();
-    checkWorkflow(workflow, makeMeta());
-    expect(performance.now() - started).toBeLessThan(2000);
-  });
+  // Wachstumsprüfung statt absoluter Zeit (gemeinsame Hilfsfunktion), plus großzügige Obergrenze.
+  const MAX_ABSOLUTE_MS = 10_000;
 
-  it('stays fast on adversarial repetitive input', () => {
-    const text = ['://:@', 'a@', 'http://', 'A'.repeat(40), '1.1.1.', 'C:\\']
-      .join(' ')
-      .repeat(15_000);
-    const started = performance.now();
-    checkWorkflow(makeWorkflow({ text: text.slice(0, 900_000) }), makeMeta());
-    expect(performance.now() - started).toBeLessThan(2000);
-  });
+  function expectLinear(make: (length: number) => string, length: number): void {
+    const { ratio, largeMs } = measureGrowth(make, length, (text) => {
+      checkWorkflow(makeWorkflow({ text }), makeMeta());
+    });
+    expect(ratio).toBeLessThan(MAX_GROWTH);
+    expect(largeMs).toBeLessThan(MAX_ABSOLUTE_MS);
+  }
+
+  it(
+    'scales linearly for 1 MB of random text',
+    () => {
+      expectLinear(randomText, 1_000_000);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'scales linearly on adversarial repetitive input',
+    () => {
+      const unit = ['://:@', 'a@', 'http://', 'A'.repeat(40), '1.1.1.', 'C:\\'].join(' ');
+      expectLinear(
+        (length) => unit.repeat(Math.ceil(length / unit.length)).slice(0, length),
+        900_000,
+      );
+    },
+    TIMEOUT_MS,
+  );
 });
 
 describe('companion texts (N-I2)', () => {
