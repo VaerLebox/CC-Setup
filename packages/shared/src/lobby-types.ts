@@ -216,6 +216,8 @@ export interface LobbySnapshot {
 
 export const LOBBY_STALE_ACTIVE_MS = 30 * 60_000;
 export const LOBBY_STALE_WAITING_MS = 4 * 60 * 60_000;
+/** Unter-Agent mit letztem Ereignis StopFailure verschwindet nach so langer Zeit (kein SubagentStop folgt). */
+export const LOBBY_STALE_FAILED_AGENT_MS = 2 * 60_000;
 export const LOBBY_MAX_RECORD_AGE_MS = 24 * 60 * 60_000;
 export const LOBBY_MAX_FUTURE_MS = 60_000;
 export const LOBBY_MAX_RECORDS = 50;

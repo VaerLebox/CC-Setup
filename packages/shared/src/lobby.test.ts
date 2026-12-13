@@ -8,6 +8,7 @@ import {
   LOBBY_MAX_RECORD_BYTES,
   LOBBY_SNAPSHOT_VERSION,
   LOBBY_STALE_ACTIVE_MS,
+  LOBBY_STALE_FAILED_AGENT_MS,
   LOBBY_STALE_WAITING_MS,
   LOBBY_USAGE_FILE,
   LOBBY_USAGE_MAX_AHEAD_MS,
@@ -397,6 +398,36 @@ describe('buildLobbySnapshot', () => {
         [],
       );
     }
+  });
+
+  it('removes a failed subagent (StopFailure) after 2 min, keeps it before', () => {
+    const main = rec('Stop');
+    const failed = (ms: number): LobbyMemberRecord =>
+      rec('StopFailure', { agentId: 'a1', agentType: 'qa', error: 'rate_limit', ts: iso(-ms) });
+    expect(LOBBY_STALE_FAILED_AGENT_MS).toBe(2 * MIN);
+    const shown = buildLobbySnapshot([main, failed(MIN)], [], NOW).active;
+    expect(shown.find((m) => m.key === 'agent:a1')?.activity).toBe('error');
+    expect(buildLobbySnapshot([main, failed(3 * MIN)], [], NOW).active.map((m) => m.key)).toEqual([
+      'session:s1',
+    ]);
+  });
+
+  it('keeps a moderator with StopFailure up to the normal waiting limit', () => {
+    const at = (ms: number): LobbyMemberRecord =>
+      rec('StopFailure', { error: 'rate_limit', ts: iso(-ms) });
+    expect(buildLobbySnapshot([at(3 * MIN)], [], NOW).active).toHaveLength(1);
+    expect(buildLobbySnapshot([at(LOBBY_STALE_WAITING_MS)], [], NOW).active).toHaveLength(1);
+    expect(buildLobbySnapshot([at(LOBBY_STALE_WAITING_MS + 1)], [], NOW).active).toEqual([]);
+  });
+
+  it('does not list an expired failed subagent in waitingFor', () => {
+    const main = rec('Stop');
+    const working = rec('PreToolUse', { agentId: 'a2', agentType: 'frontend', tool: 'Read' });
+    const failed = (ms: number): LobbyMemberRecord =>
+      rec('StopFailure', { agentId: 'a1', agentType: 'qa', error: 'rate_limit', ts: iso(-ms) });
+    const mod = (records: LobbyMemberRecord[]) =>
+      buildLobbySnapshot(records, [], NOW).active.find((m) => m.key === 'session:s1');
+    expect(mod([main, working, failed(3 * MIN)])?.waitingFor).toEqual(['frontend']);
   });
 
   it('removes permission, question and paused members after 4 h', () => {

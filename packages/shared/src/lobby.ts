@@ -13,6 +13,7 @@ import {
   LOBBY_RECORD_VERSION,
   LOBBY_SNAPSHOT_VERSION,
   LOBBY_STALE_ACTIVE_MS,
+  LOBBY_STALE_FAILED_AGENT_MS,
   LOBBY_STALE_WAITING_MS,
   LOBBY_TOOLS,
   LOBBY_USAGE_MAX_AHEAD_MS,
@@ -210,8 +211,10 @@ function keyOf(record: LobbyMemberRecord): string {
 }
 
 function isStale(entry: Entry, now: number): boolean {
-  const limit =
-    entry.state === 'working' || entry.state === 'thinking'
+  const failedAgent = entry.record.event === 'StopFailure' && entry.record.agentId !== undefined;
+  const limit = failedAgent
+    ? LOBBY_STALE_FAILED_AGENT_MS
+    : entry.state === 'working' || entry.state === 'thinking'
       ? LOBBY_STALE_ACTIVE_MS
       : LOBBY_STALE_WAITING_MS;
   return now - entry.time > limit;
