@@ -6,6 +6,7 @@
     "allow": [
       "Bash(pnpm *)",
       "Bash(node .claude/hooks/*)",
+      "Bash(node scripts/lobby-board.mjs *)",
       "Bash(git status*)",
       "Bash(git diff*)",
       "Bash(git log*)",
