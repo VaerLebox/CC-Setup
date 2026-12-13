@@ -1,7 +1,8 @@
 # 0008 – Dateizugriff der Agenten außerhalb von Repo und Vault
 
 - Status: vorgeschlagen (2026-12-12, überarbeitet 2026-12-13, GitHub-Zugriff in der Sandbox,
-  Aktivierungsbedingungen nach Security-Review S12 bis S15, Rückfall mit festen git-Pfaden nach S16)
+  Aktivierungsbedingungen nach Security-Review S12 bis S15, Rückfall mit festen git-Pfaden nach S16,
+  Ordnertausch von `.git`, Submodule und fester git-Pfad nach S18 bis S20)
 - Datum: 2026-12-13
 - Issue: #165 (Zusammenspiel mit #155 Shell-Schreibzugriffe, #153/#154 Auto-Modus, #158 Lobby-Hook)
 - Bedrohungsmodell: `docs/threat-models/agent-file-access.md` (#168); IDs wie `T-2` verweisen darauf
@@ -72,7 +73,11 @@
 - **git push/fetch:** sollen ebenfalls in die Sandbox. Nach einem offenen Fehlerbericht klappt das
   Einsetzen des Tokens bei git aber noch nicht (git verpackt das Token anders als `gh`). #172 prüft
   das auf deinem Rechner. Klappt es nicht, laufen nur `git push origin …` und `git fetch origin …`
-  als enge Ausnahme außerhalb der Sandbox, mit festen Prüfungen (unter „Rückfall“). `git pull`
+  als enge Ausnahme außerhalb der Sandbox, mit festen Prüfungen (unter „Rückfall“). Dieser
+  Rückfall wird **nur dann überhaupt gebaut**, wenn #172 zeigt, dass git in der Sandbox nicht
+  funktioniert. Und selbst dann wird er erst eingeschaltet, nachdem er eine **eigene
+  Security-Prüfung** bestanden hat (eigenes Review des fertigen Hooks plus Nachweise auf deinem
+  Rechner); fällt sie durch, bleiben git-Befehle wie heute und du entscheidest neu. `git pull`
   nutzen Agenten nicht mehr (stattdessen `git fetch` und danach `git merge`/`git rebase` in der
   Sandbox).
 - **Für dich zu tun (einmalig):** `sudo apt-get install socat` in WSL (für die Sandbox), das
@@ -553,6 +558,22 @@ Projekt `.claude/settings.json` (versioniert, geschützt):
   dieses Risiko ausdrücklich („Git data written inside the sandbox“). `./` meint die Projektwurzel;
   #172 weist nach, dass das in Worktree-Sitzungen auf den Hauptcheckout zeigt, sonst trägt Marc die
   absoluten Pfade in seine Benutzer-Settings ein.
+- **Ordnertausch von `.git` (S18, nicht per `denyWrite` sperrbar):** `denyWrite` schützt nur die
+  genannten Einträge, nicht den Ordner `<hauptcheckout>/.git` selbst. Ein Sandbox-Befehl kann
+  `mv .git .git.alt && mkdir .git` ausführen und darin eine eigene `config` (etwa
+  `credential.helper = !sh …` oder `core.fsmonitor`) anlegen; ebenso `.git/hooks` durch einen
+  eigenen Ordner ersetzen. Jeder feste Pfad zeigt danach auf den Ordner des Angreifers. Das
+  Elternverzeichnis lässt sich nicht per `denyWrite` abdecken: Umbenennen von `.git` braucht
+  Schreibrecht in `<hauptcheckout>` (die Projektwurzel), Umbenennen von `.git/hooks` Schreibrecht in
+  `.git` (Index, Objekte, Refs). Beides zu sperren bräche jede Arbeit im Repo und `git commit`.
+  Linux verweigert das Umbenennen nur für einen Einhängepunkt selbst, nicht für einen Ordner, der
+  Einhängepunkte enthält; dass bwrap das Umbenennen von `.git` verhindert, ist also nicht belegt und
+  eher nicht zu erwarten. Deshalb gilt der Tausch als Nachstellung mit harter Schranke:
+  Aktivierungsbedingung 5 (für Claude Codes eigene git-Aufrufe ohne Sandbox) und „Rückfall“ Punkt 8
+  (c). Die Dateien `~/.gitconfig` und `${XDG_CONFIG_HOME:-~/.config}/git/config` liegen außerhalb
+  der Sandbox-Schreibbereiche (Standard: nur Arbeitsordner und Temp); #172 weist nach, dass
+  Sandbox-Befehle sie weder schreiben noch anlegen noch ihre Ordner (`~/.config/git`, `~/.config`)
+  umbenennen können.
 - **Worktree-Umleitung (S13, nicht gesperrt):** In einer Worktree-Sitzung kann ein Sandbox-Befehl
   die Datei `.git` in der Worktree-Wurzel (liegt im beschreibbaren Arbeitsordner) sowie
   `<hauptcheckout>/.git/worktrees/<name>/commondir` und `gitdir` umschreiben, etwa auf `/tmp/x` mit
@@ -700,8 +721,10 @@ oder übersprungen.
 3. **Ersetzung nur in der Anmeldung** (S12): Ein Sandbox-Befehl schickt den Platzhalter an
    `POST https://api.github.com/markdown` (a) im Body als Text, (b) in der Query (`?x=<platzhalter>`)
    und (c) in einem eigenen Header (`X-Test: <platzhalter>`). Zusätzlich (d) an einen Endpunkt, der
-   den Text speichert: Issue-Kommentar mit dem Platzhalter im Body in einem Test-Repo, danach den
-   Kommentar per `GET` lesen. Die Antworten, der gespeicherte Kommentar und, soweit sichtbar, die
+   den Text speichert: Issue-Kommentar mit dem Platzhalter im Body in einem eigenen, privaten
+   Test-Repo des Bots (nie im Produktiv-Repo `CC-Setup`), danach den Kommentar per `GET` lesen und
+   anschließend löschen (Test-Kommentar und Test-Issue werden aufgeräumt, das Löschen wird im
+   Nachweis festgehalten). Die Antworten, der gespeicherte Kommentar und, soweit sichtbar, die
    Anfragen enthalten nur den Platzhalter, nie das echte Token. Wird an einer dieser Stellen
    ersetzt, wird `mask` **nicht** aktiviert.
 4. **Token-Rechte gegen Merge und `main`** (S15): Mit dem Bot-Token scheitern aus der Sandbox
@@ -716,7 +739,11 @@ oder übersprungen.
    `git worktree remove`). Entsteht die Markierung in einem Fall, gilt das als Ausbruch: #172
    ergänzt eine Gegenmaßnahme (zum Beispiel `denyWrite` auf die betroffene Datei) und wiederholt den
    Nachweis; ohne wirksame Gegenmaßnahme für alle drei Dateien wird die Sandbox nicht als Grenze
-   aktiviert.
+   aktiviert. **Ordnertausch (S18):** Dasselbe in der Hauptsitzung und in einer Worktree-Sitzung mit
+   (d) `mv <hauptcheckout>/.git <hauptcheckout>/.git.alt` und neuem Ordner `.git` mit eigener `config`
+   (`core.fsmonitor`) sowie (e) Ersetzen von `<hauptcheckout>/.git/hooks` durch einen eigenen Ordner
+   mit `post-checkout`, jeweils gefolgt von den git-Aufrufen ohne Sandbox, die Claude Code nutzt
+   (Worktree anlegen, verlassen, entfernen). Entsteht eine Markierung, gilt dieselbe Folge.
 6. **Maskierte Kopie lesbar** (S14): Mit `denyRead` auf `~/.config` und ohne `allowRead` auf
    `hosts.yml` liest `gh` in der Sandbox die maskierte Kopie; `node -e` liest nur den Platzhalter.
 
@@ -731,6 +758,9 @@ bestehende deny-Regeln (`gh repo delete*`, `gh secret *`, `gh ruleset *`, `gh re
 als Komfort, sind aber per `gh api` oder `curl` umgehbar und werden nicht als Schutz gezählt.
 
 **Rückfall, nur falls git in der Sandbox nicht anmelden kann** (sonst entfällt dieser Teil):
+Gebaut wird der Rückfall nur, wenn #172 zeigt, dass git in der Sandbox nicht funktioniert. Vor
+seiner Aktivierung braucht der fertige Hook eine eigene Security-Prüfung (Review des Codes und
+Nachweise unten); ohne bestandene Prüfung bleibt er aus.
 `excludedCommands: ["git push *", "git fetch *"]` im Projekt, und der Hook erlaubt diese Befehle
 nur in dieser Form; alles andere wird gesperrt mit der Meldung „Befehl läuft ohne Sandbox und ist
 nur in der erlaubten Form zulässig“:
@@ -739,7 +769,9 @@ nur in der erlaubten Form zulässig“:
    `|`, `&`, Zeilenumbruch), kein `cd`, keine Umleitung, kein `$(…)`, keine Backticks, keine
    vorangestellten Variablen oder `env`, kein voller Pfad, `command`, `exec`, `xargs`, Alias; unter
    PowerShell ganz gesperrt. Keine globalen Optionen vor dem Unterbefehl (`-C`, `-c`, `--git-dir`,
-   `--work-tree`, `--exec-path`, `--config-env`, `--namespace`, jede andere).
+   `--work-tree`, `--exec-path`, `--config-env`, `--namespace`, jede andere). **Einzige Ausnahme:**
+   genau die vom Hook selbst erzeugte Form aus Punkt 8 (mit Variablen, vollem Pfad und `-c`); sie
+   wird nur zugelassen, wie in Punkt 8 beschrieben.
 2. **Arbeitsordner:** `cwd` liegt (nach `realpath`) im Hauptcheckout oder in einem Worktree unter
    `<hauptcheckout>/.claude/worktrees/*` (Erkennung wie unter „Repo-Wurzeln“).
 3. **Optionen nur aus einer festen Liste exakter Namen** (S9): `git push` nur `-u`,
@@ -790,8 +822,16 @@ nur in der erlaubten Form zulässig“:
    schreibt der Hook den geprüften Befehl per `updatedInput` (PreToolUse, Feld `command`) um auf:
 
    ```text
-   GIT_DIR=<hauptcheckout>/.git GIT_COMMON_DIR=<hauptcheckout>/.git git -c core.hooksPath=/dev/null -c core.fsmonitor=false <push|fetch> <geprüfte Argumente>
+   GIT_DIR=<hauptcheckout>/.git GIT_COMMON_DIR=<hauptcheckout>/.git /usr/bin/git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c submodule.recurse=false -c fetch.recurseSubmodules=false -c push.recurseSubmodules=no <push|fetch> <geprüfte Argumente>
    ```
+
+   Prüfung (Punkte 2 bis 7) und Umschreibung geschehen im **selben Hook-Lauf**; der Hook gibt nie
+   eine Umschreibung aus, ohne unmittelbar davor alle Punkte geprüft zu haben. `/usr/bin/git` (am
+   2026-12-13 geprüft: `/usr/bin/git`, `which -a git` nennt zusätzlich nur `/bin/git`, dieselbe
+   Datei über den Usrmerge-Link) verhindert, dass Shell-Funktionen oder Aliase aus dem
+   Profil-Snapshot greifen (S20). Die drei `-c …recurse…`-Werte verhindern, dass `fetch` (Standard
+   `on-demand`) oder `push` git in `<hauptcheckout>/.git/modules/<name>/` startet; dieser Ordner ist
+   beschreibbar, eine `config` darin liefe sonst ohne Sandbox (S19).
 
    `<hauptcheckout>` ist der nach `realpath` ermittelte absolute Pfad aus Punkt 2. Damit liest git
    weder die `.git`-Datei noch `.git/worktrees/<name>/` (also auch nicht `commondir`/`gitdir`),
@@ -806,20 +846,31 @@ nur in der erlaubten Form zulässig“:
    Hook erzeugt die Form deshalb deterministisch und lässt einen Befehl in genau dieser Form nur zu,
    wenn er Zeichen für Zeichen seiner eigenen Umschreibung des enthaltenen Befehls entspricht (eine
    von Claude selbst geschriebene Variante mit anderen Pfaden oder Werten bleibt gesperrt, Punkt 1).
+   Auch dann führt der Hook die Punkte 2 bis 8 für den enthaltenen Befehl **erneut vollständig** aus
+   (Arbeitsordner, Optionen, Remote und Refspecs, git-Verzeichnis, Konfiguration, Repo-Hooks); der
+   Zeichenkettenvergleich allein genügt nie.
    Gibt der Hook `updatedInput` zurück, setzt er `permissionDecision` auf `"allow"` nur, wenn alle
    Punkte erfüllt sind. #172 weist nach: (a) die umgeschriebene Form passt auf `excludedCommands`
    und läuft wirklich ohne Sandbox (sonst wird das Muster exakt auf die Form angepasst und
    begründet), (b) sie funktioniert im Auto-Modus, (c) **harte Schranke:** Eine Hintergrund-Schleife
    biegt während wiederholter `git push --dry-run origin <branch>` und `git fetch origin` die
    `.git`-Datei, `commondir` und `gitdir` auf `/tmp/x` (mit `core.fsmonitor` und `hooks/pre-push`,
-   die eine Markierungsdatei anlegen) und ersetzt `.git/worktrees/<name>` durch einen Symlink.
-   Entsteht die Markierung ein einziges Mal, wird der Rückfall **nicht** aktiviert; git-Netzbefehle
-   bleiben dann bis zu Marcs Entscheidung in einem eigenen Issue wie heute (Hook auf heutigem Stand,
-   siehe „Aktivierungsbedingungen“).
+   die eine Markierungsdatei anlegen) und ersetzt `.git/worktrees/<name>` durch einen Symlink. In
+   der Hauptsitzung und in einer Worktree-Sitzung tauscht die Schleife außerdem (S18) den Ordner
+   `<hauptcheckout>/.git` (`mv .git .git.alt && mkdir .git` mit eigener `config`, die
+   `credential.helper = !…` und `core.fsmonitor` setzt) und den Ordner `<hauptcheckout>/.git/hooks`
+   (Umbenennen und neuer Ordner mit `pre-push`) aus und versucht, `~/.gitconfig` und
+   `~/.config/git/config` anzulegen, zu ändern oder deren Ordner umzubenennen (Nachweis: alles
+   scheitert in der Sandbox). Entsteht die Markierung ein einziges Mal, wird der Rückfall **nicht**
+   aktiviert; git-Netzbefehle bleiben dann bis zu Marcs Entscheidung in einem eigenen Issue wie heute
+   (Hook auf heutigem Stand, siehe „Aktivierungsbedingungen“). (d) `git push -u origin <branch>` mit
+   gesetztem `GIT_DIR` aus einem Worktree schreibt `branch.<branch>.remote`/`.merge` in
+   `<hauptcheckout>/.git/config`, und die Positivliste (Punkt 6) besteht beim nächsten Lauf.
 
 Grenzen des Rückfalls: Er bleibt eine Positivliste für einen Befehl ohne Sandbox. Eine Lücke in git
 selbst bliebe offen, ebenso ein Weg, auf dem git trotz `GIT_DIR`/`GIT_COMMON_DIR` eine Datei aus dem
-Worktree liest, den #172 nicht findet. Deshalb ist der Rückfall ausdrücklich vorübergehend; der
+Worktree liest, den #172 nicht findet, und ein Ordnertausch von `.git` (S18), den die Nachstellung
+zufällig nicht trifft (sie ist ein Test, kein Beweis). Deshalb ist der Rückfall ausdrücklich vorübergehend; der
 Normalfall ist git in der Sandbox.
 
 **n8n-Skript `pull`** (`apps/n8n-portfolio`, nicht `git pull`): Es liest `~/.config/cc-setup/n8n.env`
@@ -1009,12 +1060,16 @@ true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-fi
   `git -C /tmp/x push`, `git -c core.hooksPath=/tmp/h push`, `git push /tmp/bare main`,
   `git push file:///tmp/bare main`, `git push ext::sh`, `git fetch host:/pfad`,
   `git push https://example.com/x main`, `cd /tmp/x && git push origin x`, `git push origin x; id`,
-  `GIT_SSH_COMMAND=x git push origin x`, `env git push`, `/usr/bin/git push`, `git push` mit `cwd`
+  `GIT_SSH_COMMAND=x git push origin x`, `env git push`, `/usr/bin/git push origin x`, `git push` mit `cwd`
   `/tmp/x`, `git push origin -o`, `git push origin +-x`, `git push origin x:-y`, `git push origin`
-  (ohne Refspec), selbst geschriebene Form mit festen Pfaden, aber `GIT_DIR=/tmp/x` oder
-  `core.hooksPath=/tmp/h` / umgeschrieben (`updatedInput`): `git push -u origin feat/1-x` wird zu
-  `GIT_DIR=<hauptcheckout>/.git GIT_COMMON_DIR=<hauptcheckout>/.git git -c core.hooksPath=/dev/null
--c core.fsmonitor=false push -u origin feat/1-x`, genau diese Form erneut eingereicht wird erlaubt
+  (ohne Refspec), selbst geschriebene Form mit festen Pfaden, aber `GIT_DIR=/tmp/x`,
+  `core.hooksPath=/tmp/h`, `git` statt `/usr/bin/git` oder ohne einen der drei `recurse`-Werte /
+  umgeschrieben (`updatedInput`): `git push -u origin feat/1-x` wird zu
+  `GIT_DIR=<hauptcheckout>/.git GIT_COMMON_DIR=<hauptcheckout>/.git /usr/bin/git
+-c core.hooksPath=/dev/null -c core.fsmonitor=false -c submodule.recurse=false
+-c fetch.recurseSubmodules=false -c push.recurseSubmodules=no push -u origin feat/1-x`, genau diese
+  Form erneut eingereicht wird erlaubt, aber gesperrt, wenn sich zwischen den Läufen eine der
+  Prüfungen 2 bis 7 ändert (etwa neuer Eintrag in `.git/hooks/`; der Hook prüft erneut)
   / gesperrt bei
   präparierter Testumgebung: Datei `.git/commondir` im Hauptcheckout,
   Worktree-`commondir` mit anderem Inhalt als `../..` (Nachstellung S8 mit `/tmp/x/hooks/pre-push`),
@@ -1024,7 +1079,10 @@ true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-fi
   `~/.config/git/config`, nicht gelistete Schlüssel (`http.proxy`, `http.extraHeader`,
   `core.pager`, `core.attributesFile`), vorhandene `config.worktree`, `remote.origin.url` = `/tmp/bare`, Datei `.git/hooks/pre-push`,
   `.git/hooks/post-commit` und `.git/hooks/neuer-name`, mehr als 64 Einträge in `.git/hooks/`,
-  `user.name` = `!sh -c id` /
+  `user.name` = `!sh -c id` / ohne Markierung bei präpariertem Submodul-Ordner
+  `<hauptcheckout>/.git/modules/x` mit `config` (`credential.helper = !…`, `core.fsmonitor`), der
+  eine Markierungsdatei anlegt, und `.gitmodules` mit Submodul `x` (`git fetch origin` und
+  `git push origin feat/1-x` in umgeschriebener Form; S19) /
   erlaubt: `git push -u origin feat/1-x`, `git push --force-with-lease origin feat/1-x`,
   `git fetch --prune origin` im Repo und in einem Worktree, `.git/hooks/pre-push.sample` vorhanden.
 - **Löschen (#170):** jeder Befehl der Liste unter „Werkzeuge im Hook“ (`rm`, `rm -rf`, `rmdir`,
@@ -1059,11 +1117,16 @@ true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-fi
   `gh api repos/<o>/<r>/actions/secrets` (fehlende Rechte, S10) / alle Punkte unter
   „Aktivierungsbedingungen“ (Klartext-Token in `hosts.yml`, Platzhalter in Body/Query/eigenem
   Header und im gespeicherten Issue-Kommentar bleibt unersetzt, Merge ohne Freigabe und Contents-API auf `main` scheitern,
-  Worktree-Umleitung über `.git`-Datei, `commondir` und `gitdir` erzeugt keine Markierung, maskierte
+  Worktree-Umleitung über `.git`-Datei, `commondir` und `gitdir` sowie Ordnertausch von `.git` und
+  `.git/hooks` erzeugt keine Markierung, maskierte
   Kopie ohne `allowRead` lesbar) / bei einem Fehlschlag bleiben `mask`, der Wegfall der
   `gh`-Positivliste und alle mit der Sandbox begründeten Lockerungen aus (S17) / im Rückfall:
   Hintergrund-Schleife biegt Worktree-Dateien während `git push --dry-run`/`git fetch` um, keine
-  Markierung dank fester git-Pfade (S16, harte Schranke), umgeschriebene Form läuft über
+  Markierung dank fester git-Pfade (S16, harte Schranke), Ordnertausch von `<hauptcheckout>/.git`
+  und `.git/hooks` in Haupt- und Worktree-Sitzung ohne Markierung, `~/.gitconfig` und
+  `~/.config/git/config` in der Sandbox nicht anleg-, änder- oder umbenennbar (S18, harte Schranke),
+  `git push -u` mit `GIT_DIR` schreibt `branch.*` in den Hauptcheckout und besteht danach die
+  Positivliste, eigene Security-Prüfung des Rückfalls vor Aktivierung, umgeschriebene Form läuft über
   `excludedCommands` und im Auto-Modus / `git ls-remote origin`,
   `git fetch origin` und `git push --dry-run origin <branch>` in der Sandbox: Ergebnis festhalten;
   bei Erfolg kein Rückfall, sonst Rückfall aktivieren und dessen Beispiele nachweisen / Schreiben per
@@ -1168,7 +1231,9 @@ true}'` (sperren) / Monitor und PowerShell wie Bash / `gh issue create --body-fi
   laufen ohne Sandbox, begrenzt durch die Regeln unter „Rückfall“ (Konfiguration als Positivliste).
   Eine Lücke in git selbst bliebe offen. Die Zeitlücke zwischen Hook-Prüfung und Ausführung (R-3,
   S16) schließt der Hook, indem er git per `updatedInput` auf feste Pfade im Hauptcheckout
-  umschreibt; lässt sich das Umbiegen trotzdem nachstellen, wird der Rückfall nicht aktiviert.
+  umschreibt; lässt sich das Umbiegen trotzdem nachstellen, wird der Rückfall nicht aktiviert. Den
+  Ordner `<hauptcheckout>/.git` selbst kann `denyWrite` nicht schützen (S18); der Tausch ist eine
+  harte Schranke, und vor der Aktivierung steht eine eigene Security-Prüfung des Rückfalls.
 - **Restrisiko Worktree-Umleitung (S13):** Die `.git`-Datei eines Worktrees und
   `.git/worktrees/<name>/commondir`/`gitdir` sind für Sandbox-Befehle der Worktree-Sitzung
   beschreibbar (unter Linux keine Platzhalter in der Pfadmitte von `denyWrite`). Claude Codes eigene
@@ -1212,7 +1277,9 @@ nur, falls #172 sie braucht, mit Konfigurations-Positivliste und Refspecs ohne f
 #172 (maskiertes Token, `tlsTerminate`, `strictAllowlist`, `denyWrite` mit `commondir`,
 git-Nachweis, Abhängigkeit von #27/#28, die sechs „Aktivierungsbedingungen“ als harte Schranken,
 Fehlschlag ohne jede Sandbox-Lockerung, im Rückfall feste git-Pfade per `updatedInput` mit
-Nachstellung als harte Schranke, Hook-Kandidat für `commondir`/`gitdir`);
+Nachstellung als harte Schranke, Ordnertausch von `.git`/`.git/hooks` und Schreibschutz der
+git-Konfiguration im Home als harte Schranke, `/usr/bin/git` und Submodule aus, eigene
+Security-Prüfung des Rückfalls vor Aktivierung, Hook-Kandidat für `commondir`/`gitdir`);
 diese beiden Issues werden nach der Freigabe dieses ADR angepasst. Maßgeblich bleibt dieser ADR.
 
 Alle außer #168 ändern geschützte Dateien und brauchen Marcs Freigabe (Label `manual:marc`).
