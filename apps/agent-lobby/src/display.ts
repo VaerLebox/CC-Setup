@@ -58,9 +58,47 @@ export function idleLabel(name: string): string {
   return name === MODERATOR_NAME ? 'Moderator' : name;
 }
 
-/** Erster Buchstabe als feste "Bild"-Darstellung des Avatars (Stufe 1, keine Icons aus Daten). */
-export function avatarLetter(name: string): string {
-  return Array.from(name)[0]?.toUpperCase() ?? '?';
+/** Farbe je Agent (feste Tabelle; Namen von außen sind nur Schlüssel, nie selbst eine Farbe, T-4). */
+export const AGENT_COLORS: Readonly<Record<string, string>> = {
+  moderator: '#d97757',
+  architect: '#8e6bd8',
+  backend: '#3f8fe0',
+  frontend: '#2fb59a',
+  mobile: '#e0709f',
+  devops: '#8a9a2b',
+  n8n: '#e8b923',
+  reviewer: '#b0623a',
+  security: '#d94b4b',
+  'test-engineer': '#4cb050',
+  efficiency: '#4fb8d8',
+};
+
+export const FALLBACK_COLOR = '#9a9aa6';
+export const IDLE_COLOR = '#5a5a62';
+
+export function agentColor(name: string): string {
+  return Object.hasOwn(AGENT_COLORS, name)
+    ? (AGENT_COLORS[name] ?? FALLBACK_COLOR)
+    : FALLBACK_COLOR;
+}
+
+const WAITING_STATES: ReadonlySet<LobbyState> = new Set(['permission', 'question']);
+const WAITING_ACTIVITIES: ReadonlySet<LobbyActivity> = new Set([
+  'needs-you',
+  'has-question',
+  'waiting',
+]);
+
+/** Wartet das Mitglied auf Marc (Erlaubnis, Rückfrage oder entsprechende Aktivität)? */
+export function waitsForUser(member: Pick<LobbyMember, 'state' | 'activity'>): boolean {
+  return WAITING_STATES.has(member.state) || WAITING_ACTIVITIES.has(member.activity);
+}
+
+/** Wartende zuerst; innerhalb der Gruppen bleibt die bisherige Reihenfolge (stabil). */
+export function sortByAttention<T extends Pick<LobbyMember, 'state' | 'activity'>>(
+  members: readonly T[],
+): T[] {
+  return [...members.filter(waitsForUser), ...members.filter((m) => !waitsForUser(m))];
 }
 
 /** Vergleichsschlüssel: gleiche Anzeige → gleicher Schlüssel (ohne `generatedAt`). */

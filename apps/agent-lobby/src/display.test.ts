@@ -4,7 +4,11 @@ import {
   ACTIVITY_TEXT,
   STATE_CLASS,
   STATE_TEXT,
-  avatarLetter,
+  AGENT_COLORS,
+  FALLBACK_COLOR,
+  agentColor,
+  sortByAttention,
+  waitsForUser,
   contentKey,
   idleLabel,
   memberLabels,
@@ -48,9 +52,7 @@ describe('memberLabels', () => {
 });
 
 describe('small helpers', () => {
-  it('uses the first letter as avatar and the exact name for idle moderator', () => {
-    expect(avatarLetter('backend')).toBe('B');
-    expect(avatarLetter('')).toBe('?');
+  it('uses the exact name for the idle moderator', () => {
     expect(idleLabel('moderator')).toBe('Moderator');
     expect(idleLabel('backend')).toBe('backend');
   });
@@ -60,5 +62,56 @@ describe('small helpers', () => {
       contentKey({ active: [member()], idle: ['a'] }),
     );
     expect(contentKey({ active: [], idle: ['a'] })).not.toBe(contentKey({ active: [], idle: [] }));
+  });
+});
+
+describe('agent colors', () => {
+  const names = [
+    'moderator',
+    'architect',
+    'backend',
+    'frontend',
+    'mobile',
+    'devops',
+    'n8n',
+    'reviewer',
+    'security',
+    'test-engineer',
+    'efficiency',
+  ];
+
+  it('has a distinct color for every known agent, moderator in original orange', () => {
+    const colors = names.map((n) => agentColor(n));
+    expect(new Set(colors).size).toBe(names.length);
+    expect(colors).not.toContain(FALLBACK_COLOR);
+    expect(AGENT_COLORS['moderator']).toBe('#d97757');
+  });
+
+  it('uses the fixed fallback for unknown names and prototype keys', () => {
+    expect(agentColor('plugin:new')).toBe(FALLBACK_COLOR);
+    expect(agentColor('toString')).toBe(FALLBACK_COLOR);
+    expect(agentColor('__proto__')).toBe(FALLBACK_COLOR);
+  });
+});
+
+describe('attention order', () => {
+  it('waits for the user on permission, question and the three waiting activities', () => {
+    expect(waitsForUser(member({ state: 'permission', activity: 'working' }))).toBe(true);
+    expect(waitsForUser(member({ state: 'question', activity: 'working' }))).toBe(true);
+    for (const activity of ['needs-you', 'has-question', 'waiting'] as const) {
+      expect(waitsForUser(member({ state: 'working', activity }))).toBe(true);
+    }
+    expect(waitsForUser(member({ state: 'paused', activity: 'error' }))).toBe(false);
+    expect(waitsForUser(member({ state: 'working', activity: 'testing' }))).toBe(false);
+  });
+
+  it('sorts waiting members first and keeps the order inside both groups', () => {
+    const a = member({ key: 'a' });
+    const b = member({ key: 'b', state: 'permission' });
+    const c = member({ key: 'c' });
+    const d = member({ key: 'd', activity: 'waiting' });
+    expect(sortByAttention([a, b, c, d]).map((m) => m.key)).toEqual(['b', 'd', 'a', 'c']);
+    expect(sortByAttention([])).toEqual([]);
+    expect(sortByAttention([a, c]).map((m) => m.key)).toEqual(['a', 'c']);
   });
 });

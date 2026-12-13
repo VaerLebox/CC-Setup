@@ -48,7 +48,8 @@ describe('Lobby', () => {
     expect(out).toContain('braucht dich');
     expect(out).toContain('dot-working');
     expect(out).toContain('dot-permission');
-    expect(out).toContain('>F<');
+    expect(out).toContain('<svg');
+    expect(out).toContain('fill="#2fb59a"');
     expect(out).toContain('Erlaubnis nötig');
   });
 
@@ -66,6 +67,25 @@ describe('Lobby', () => {
     expect(out.match(/idle-avatar/g)).toHaveLength(2);
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
+  });
+
+  it('shows the badge only for waiting members and lists them first', () => {
+    const out = html(
+      view([
+        member({ key: 'agent:1', agentName: 'frontend' }),
+        member({
+          key: 'agent:2',
+          agentName: 'backend',
+          state: 'question',
+          activity: 'has-question',
+        }),
+      ]),
+    );
+    expect(out.match(/class="badge"/g)).toHaveLength(1);
+    expect(out).toContain('aria-label="wartet auf dich"');
+    expect(out.indexOf('backend')).toBeLessThan(out.indexOf('frontend'));
+    expect(html(view([member()]))).not.toContain('badge');
+    expect(html(view([]))).not.toContain('badge');
   });
 
   it('numbers duplicate agent types', () => {

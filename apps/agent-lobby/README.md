@@ -28,6 +28,12 @@ erscheint der Hinweis, `pnpm lobby:install` auszuführen.
   Ecke ziehen (Mindestgröße 320×240); sie wird nicht gemerkt. Der
   Dashboard-Dienst läuft weiter; beenden mit der Verknüpfung „Claude Agents beenden“.
 
+## Anzeige
+
+Jeder Agent ist das nachgebaute Claude-Code-Maskottchen als Inline-Pixel-SVG, je Agent in
+fester Farbe (Tabelle in `display.ts`, unbekannte Namen grau). Wer auf dich wartet (Erlaubnis,
+Rückfrage), steht oben und trägt ein rotes „!“-Abzeichen an der Figur.
+
 ## Aufbau
 
 - `src/` – Oberfläche und Logik (TypeScript, getestet mit Vitest): strenge Prüfung der
