@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 const css = readFileSync(path.join(import.meta.dirname, 'ui', 'styles.css'), 'utf8');
 
 function rule(selector: string): string {
-  const escaped = selector.replace(/[.+]/g, '\\$&');
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = new RegExp(`(?:^|\\n)${escaped} \\{([^}]*)\\}`).exec(css);
   if (!match?.[1]) throw new Error(`rule not found: ${selector}`);
   return match[1];
