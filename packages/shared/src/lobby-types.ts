@@ -181,6 +181,27 @@ export interface LobbyIdleAgent {
   color?: string;
 }
 
+export const LOBBY_USAGE_FILE = 'usage-5h.json';
+export const LOBBY_USAGE_VERSION = 1;
+/** Längstes plausibles Fenster bis zum Reset: 5 h plus 60 s Uhrenabweichung. */
+export const LOBBY_USAGE_MAX_AHEAD_MS = 5 * 60 * 60_000 + 60_000;
+
+/** Inhalt von usage-5h.json (vom Statuszeilen-Skript geschrieben). */
+export interface LobbyUsageRecord {
+  v: typeof LOBBY_USAGE_VERSION;
+  /** Ganze Zahl 0–100 */
+  fiveHourPercent: number;
+  /** Unix-Epoch-Sekunden, ganze Zahl */
+  resetsAt: number;
+}
+
+/** Im Snapshot, nur solange gültig. */
+export interface LobbyUsage {
+  fiveHourPercent: number;
+  /** ISO 8601 */
+  resetsAt: string;
+}
+
 export interface LobbySnapshot {
   version: typeof LOBBY_SNAPSHOT_VERSION;
   /** Nicht Teil des ETag */
@@ -189,6 +210,8 @@ export interface LobbySnapshot {
   active: LobbyMember[];
   idle: LobbyIdleAgent[];
   errors: SourceError[];
+  /** 5-Stunden-Nutzung; fehlt, wenn unbekannt oder abgelaufen (ADR 0010) */
+  usage?: LobbyUsage;
 }
 
 export const LOBBY_STALE_ACTIVE_MS = 30 * 60_000;

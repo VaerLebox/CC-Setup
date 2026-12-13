@@ -9,10 +9,13 @@ import {
   LOBBY_SNAPSHOT_VERSION,
   LOBBY_STALE_ACTIVE_MS,
   LOBBY_STALE_WAITING_MS,
+  LOBBY_USAGE_FILE,
+  LOBBY_USAGE_MAX_AHEAD_MS,
   buildLobbySnapshot,
   deriveLobbyActivity,
   deriveLobbyState,
   parseLobbyMemberRecord,
+  parseLobbyUsage,
 } from './index.js';
 
 const NOW = new Date('2026-12-12T12:00:00.000Z');
@@ -669,5 +672,66 @@ describe('ADR 0009: markers, waitingOn, needsUser, tombstones', () => {
   it('has the label for waiting-for-checks and a 10 minute tombstone limit', () => {
     expect(LOBBY_ACTIVITY_LABELS['waiting-for-checks']).toBe('wartet auf GitHub-Prüfungen');
     expect(LOBBY_GONE_MARKER_MS).toBe(10 * MIN);
+  });
+});
+
+describe('parseLobbyUsage (ADR 0010)', () => {
+  const resets = Math.floor((NOW.getTime() + HOUR) / 1000);
+  const usage = (extra: Record<string, unknown> = {}): string =>
+    JSON.stringify({ v: 1, fiveHourPercent: 23, resetsAt: resets, ...extra });
+
+  it('accepts a valid record and the limits 0 and 100', () => {
+    expect(parseLobbyUsage(usage(), NOW)).toEqual({ v: 1, fiveHourPercent: 23, resetsAt: resets });
+    expect(parseLobbyUsage(usage({ fiveHourPercent: 0 }), NOW)?.fiveHourPercent).toBe(0);
+    expect(parseLobbyUsage(usage({ fiveHourPercent: 100 }), NOW)?.fiveHourPercent).toBe(100);
+  });
+
+  it('rejects invalid percentages, extra fields, wrong version and broken JSON', () => {
+    for (const bad of [101, -1, 23.5, 'x', null]) {
+      expect(parseLobbyUsage(usage({ fiveHourPercent: bad }), NOW), String(bad)).toBeNull();
+    }
+    expect(parseLobbyUsage('{"v":1,"fiveHourPercent":NaN,"resetsAt":1}', NOW)).toBeNull();
+    expect(parseLobbyUsage(usage({ extra: 1 }), NOW)).toBeNull();
+    expect(parseLobbyUsage(usage({ v: 2 }), NOW)).toBeNull();
+    expect(parseLobbyUsage(usage({ resetsAt: 1.5 }), NOW)).toBeNull();
+    expect(parseLobbyUsage(usage({ resetsAt: '1' }), NOW)).toBeNull();
+    expect(parseLobbyUsage('{nope', NOW)).toBeNull();
+    expect(parseLobbyUsage('[]', NOW)).toBeNull();
+    expect(parseLobbyUsage(`${usage()}${' '.repeat(LOBBY_MAX_RECORD_BYTES)}`, NOW)).toBeNull();
+  });
+
+  it('rejects stale values (resetsAt equal to now) and implausibly far ones', () => {
+    const nowSec = NOW.getTime() / 1000;
+    expect(parseLobbyUsage(usage({ resetsAt: nowSec }), NOW)).toBeNull();
+    expect(parseLobbyUsage(usage({ resetsAt: nowSec + 1 }), NOW)).not.toBeNull();
+    const max = nowSec + LOBBY_USAGE_MAX_AHEAD_MS / 1000;
+    expect(parseLobbyUsage(usage({ resetsAt: max }), NOW)).not.toBeNull();
+    expect(parseLobbyUsage(usage({ resetsAt: max + 1 }), NOW)).toBeNull();
+  });
+});
+
+describe('buildLobbySnapshot usage (ADR 0010)', () => {
+  const resets = Math.floor((NOW.getTime() + HOUR) / 1000);
+  const record = { v: 1, fiveHourPercent: 23, resetsAt: resets } as const;
+
+  it('sets usage with an ISO reset time only while the value is current', () => {
+    const snap = buildLobbySnapshot([], [], NOW, record);
+    expect(snap.usage).toEqual({
+      fiveHourPercent: 23,
+      resetsAt: new Date(resets * 1000).toISOString(),
+    });
+    const later = new Date(resets * 1000);
+    expect(buildLobbySnapshot([], [], later, record)).not.toHaveProperty('usage');
+  });
+
+  it('omits the field without a value and keeps old calls unchanged', () => {
+    expect(buildLobbySnapshot([], [], NOW)).not.toHaveProperty('usage');
+    expect(buildLobbySnapshot([], [], NOW, null)).not.toHaveProperty('usage');
+    expect(buildLobbySnapshot([], [], NOW, undefined)).toEqual(buildLobbySnapshot([], [], NOW));
+  });
+
+  it('keeps the snapshot version at 1', () => {
+    expect(LOBBY_SNAPSHOT_VERSION).toBe(1);
+    expect(LOBBY_USAGE_FILE).toBe('usage-5h.json');
   });
 });
