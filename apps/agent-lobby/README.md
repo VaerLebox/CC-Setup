@@ -42,6 +42,10 @@ Rückfrage), steht oben und trägt ein rotes „!“-Abzeichen an der Figur.
 - `src-tauri/` – Rust-Hülle: Fensterkonfiguration, genau eine Capability, zwei Befehle:
   `fetch_lobby` (bedingte Abfrage mit ETag/304 gegen `127.0.0.1:4317`) und `play_alert`
   (eingebettete WAV per `PlaySoundW`, höchstens alle 5 s).
+- App-Icon: `src-tauri/icons/icon.ico` zeigt das Maskottchen und wird aus `src/mascot-pixels.json`
+  (gemeinsame Quelle mit `Mascot.tsx`) erzeugt: `node scripts/generate-icon.mjs`. Nach einem Update
+  `pnpm lobby:install` und `scripts/install-dashboard-shortcuts.cmd` erneut ausführen. Zeigt Windows
+  kurz noch das alte Symbol, liegt das am Icon-Cache; Verknüpfung neu anlegen oder neu anmelden.
 - Die App speichert nichts (kein `localStorage`, keine Dateien).
 
 ## Befehle
