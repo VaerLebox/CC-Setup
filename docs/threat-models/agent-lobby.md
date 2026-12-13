@@ -193,7 +193,10 @@ Bedrohungen und Gegenmaßnahmen (Tests in `.claude/hooks/lobby-event.test.mjs`):
   Eintrag aus `AUTOMATIC_PROMPT_PREFIXES` beginnt; Startwerte `<task-notification>` (Task-
   Benachrichtigungen) und `Another Claude session sent a message:` (Rückmeldungen von
   Hintergrund-Agenten, danach `<agent-message from=…>`), seit #232 auch `<agent-message` (so
-  steht die Rückmeldung in der Warteschlange) und `<system-reminder>`. Die Präfixe stammen aus Beobachtung der
+  steht die Rückmeldung in der Warteschlange) und `<system-reminder>`, seit #236 auch
+  `[Subagent hand-back]` und `Your claude.ai usage limit has reset.` (Fortsetzung nach dem Limit).
+  Beleg #236: Die Hook-Eingabe von `UserPromptSubmit` hat nur `session_id`, `transcript_path`, `cwd`,
+  `prompt_id`, `permission_mode`, `hook_event_name`, `prompt`; kein `origin`-Feld (Mitschnitt). Die Präfixe stammen aus Beobachtung der
   Moderator-Sitzung, nicht aus offizieller Doku; es sind keine dokumentierten Eigenschaften von
   Claude Code. Veraltet es, gilt
   jede Automatik-Eingabe als Marc: Der Alarm endet früher, es entsteht nie ein Dauer-Alarm. Ein

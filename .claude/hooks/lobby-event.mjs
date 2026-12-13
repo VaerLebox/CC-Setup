@@ -24,12 +24,15 @@ const MAX_PROMPT_PREFIX_CHARS = 100;
 // aus offizieller Doku: Task-Benachrichtigungen beginnen mit <task-notification>. Agenten-
 // Rückmeldungen stehen in der Warteschlange als <agent-message from=...>; "Another Claude session
 // sent a message:" ist die Darstellung davon im Transkript. <system-reminder> sind eingeschobene
-// Systemhinweise. Ohne Treffer gilt die Eingabe als Marc (Rückfall: Alarm endet früher, nie länger).
+// Systemhinweise. Seit #236: Hand-back-Rumpf und Fortsetzung nach dem Nutzungslimit (Transkript:
+// origin.kind auto-continuation; die Hook-Eingabe hat kein origin-Feld, belegt per Mitschnitt). Ohne Treffer gilt die Eingabe als Marc (Rückfall: Alarm endet früher, nie länger).
 export const AUTOMATIC_PROMPT_PREFIXES = [
   '<task-notification>',
   'Another Claude session sent a message:',
   '<agent-message',
   '<system-reminder>',
+  '[Subagent hand-back]',
+  'Your claude.ai usage limit has reset.',
 ];
 
 const WRITE_EVENTS = [

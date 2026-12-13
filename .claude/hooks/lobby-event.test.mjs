@@ -633,6 +633,9 @@ describe('Merkdatei löschen und behalten (ADR 0009, Abschnitt 2)', () => {
     'Another Claude session sent a message:\n<agent-message from="reviewer">ok</agent-message>',
     '<agent-message from="a7a01b49dbd7e617b">\n[Subagent hand-back] text',
     '<system-reminder>\nhinweis',
+    // Mitschnitt (Transkript origin.kind): Hand-back-Rumpf ohne Rahmen, Fortsetzung nach dem Limit.
+    '[Subagent hand-back] The text below is the final report of a subagent',
+    'Your claude.ai usage limit has reset. Continue the task you were working on',
   ];
   for (const prompt of automatic) {
     it(`Automatik-Präfix ${JSON.stringify(prompt)} lässt sie stehen`, () => {
