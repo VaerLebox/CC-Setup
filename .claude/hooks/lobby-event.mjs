@@ -19,14 +19,17 @@ const GONE_MARKER_MS = 10 * 60_000;
 const MAX_BACKGROUND_TASKS = 50;
 const MAX_COMMAND_CHARS = 300;
 const MAX_PROMPT_PREFIX_CHARS = 100;
-// Feste Liste automatischer Eingaben, die kein Mensch getippt hat (ADR 0009, Abschnitt 2). Das
-// Beide Präfixe stammen aus Beobachtung der Moderator-Sitzung, nicht aus offizieller Doku:
-// Task-Benachrichtigungen erscheinen als <task-notification>..., Agenten-Rückmeldungen als
-// "Another Claude session sent a message:". Ohne Treffer gilt die Eingabe als Marc (Rückfall:
-// Alarm endet früher, nie länger).
+// Feste Liste automatischer Eingaben, die kein Mensch getippt hat (ADR 0009, Abschnitt 2). Die
+// Präfixe stammen aus Beobachtung (Transkript der Moderator-Sitzung, Test-Sitzung mit Hook), nicht
+// aus offizieller Doku: Task-Benachrichtigungen beginnen mit <task-notification>. Agenten-
+// Rückmeldungen stehen in der Warteschlange als <agent-message from=...>; "Another Claude session
+// sent a message:" ist die Darstellung davon im Transkript. <system-reminder> sind eingeschobene
+// Systemhinweise. Ohne Treffer gilt die Eingabe als Marc (Rückfall: Alarm endet früher, nie länger).
 export const AUTOMATIC_PROMPT_PREFIXES = [
   '<task-notification>',
   'Another Claude session sent a message:',
+  '<agent-message',
+  '<system-reminder>',
 ];
 
 const WRITE_EVENTS = [
