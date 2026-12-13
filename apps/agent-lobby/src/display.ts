@@ -6,7 +6,7 @@ export const ACTIVITY_TEXT: Readonly<Record<LobbyActivity, string>> = {
   'needs-you': 'braucht dich',
   'has-question': 'hat eine Frage',
   error: 'hat sich verschluckt',
-  waiting: 'wartet auf dich',
+  waiting: 'wartet',
   'waiting-for-agents': 'wartet auf Agenten',
   'waiting-for-checks': 'wartet auf GitHub-Prüfungen',
   'analyzing-security': 'analysiert Sicherheit',
@@ -93,15 +93,11 @@ export function agentColor(name: string): string {
 }
 
 const WAITING_STATES: ReadonlySet<LobbyState> = new Set(['permission', 'question']);
-const WAITING_ACTIVITIES: ReadonlySet<LobbyActivity> = new Set([
-  'needs-you',
-  'has-question',
-  'waiting',
-]);
+const WAITING_ACTIVITIES: ReadonlySet<LobbyActivity> = new Set(['needs-you', 'has-question']);
 
 /**
  * Wartet das Mitglied auf Marc (Fragen-Board `needsUser`, Erlaubnis, Rückfrage oder entsprechende
- * Aktivität)? `waiting-for-agents`/`waiting-for-checks` allein zählen nicht.
+ * Aktivität)? `waiting`, `waiting-for-agents` und `waiting-for-checks` allein zählen nicht.
  */
 export function waitsForUser(
   member: Pick<LobbyMember, 'state' | 'activity'> & { needsUser?: true },
