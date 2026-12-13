@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { LOBBY_ACTIVITIES, type AgentInfo, type LobbyMemberRecord } from '@cc-setup/shared';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOBBY_MAX_SCANNED, createLobbySource, lobbyDir, lobbyEtag } from './lobby-source.js';
 
 const NOW = new Date('2026-12-12T10:00:00.000Z');
@@ -56,11 +56,35 @@ describe('lobbyDir', () => {
     expect(lobbyDir({ XDG_STATE_HOME: 'relative', HOME: '/h' })).toBe(
       path.join('/h', '.local', 'state', 'cc-setup', 'lobby'),
     );
-    expect(lobbyDir({})).toBe(path.join(os.homedir(), '.local', 'state', 'cc-setup', 'lobby'));
+  });
+
+  it('returns null without an absolute HOME (#177)', () => {
+    expect(lobbyDir({})).toBeNull();
+    expect(lobbyDir({ HOME: 'relative' })).toBeNull();
+    expect(lobbyDir({ HOME: '' })).toBeNull();
+    expect(lobbyDir({ XDG_STATE_HOME: 'relative' })).toBeNull();
   });
 });
 
 describe('reading the lobby folder', () => {
+  it('(#177) does nothing without an absolute HOME: empty snapshot, no error', async () => {
+    vi.stubEnv('XDG_STATE_HOME', '');
+    vi.stubEnv('HOME', '');
+    try {
+      const logs: string[] = [];
+      const snapshot = await createLobbySource({
+        now: () => NOW.getTime(),
+        readAgentList: () => Promise.resolve({ agents: [AGENT], unreadable: 0 }),
+        log: (m) => logs.push(m),
+      })();
+      expect(snapshot.active).toEqual([]);
+      expect(snapshot.errors).toEqual([]);
+      expect(logs).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('returns members with a category from LOBBY_ACTIVITIES and does not modify the folder', async () => {
     write('session-abc-1.json', record());
     write('agent-a1.json', record({ agentId: 'a1', agentType: 'security', event: 'PreToolUse' }));

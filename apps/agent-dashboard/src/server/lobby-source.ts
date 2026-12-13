@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import {
   LOBBY_MAX_RECORDS,
@@ -28,14 +27,16 @@ const INVALID_MESSAGE = 'Eine Zustandsdatei ist ungültig';
 const TRUNCATED_MESSAGE = 'Zu viele Zustandsdateien, Anzeige unvollständig';
 const AGENTS_MESSAGE = 'Agentenliste konnte nicht gelesen werden';
 
-/** `${XDG_STATE_HOME:-$HOME/.local/state}/cc-setup/lobby`; gleiche Regeln wie der Hook (#158). */
-export function lobbyDir(env: Record<string, string | undefined>): string {
+/**
+ * `${XDG_STATE_HOME:-$HOME/.local/state}/cc-setup/lobby`; gleiche Regeln wie der Hook (#158).
+ * Ohne absolutes XDG_STATE_HOME und ohne absolutes HOME gibt es keinen Ordner (null, #177).
+ */
+export function lobbyDir(env: Record<string, string | undefined>): string | null {
   const xdg = env['XDG_STATE_HOME'];
-  const base =
-    xdg !== undefined && path.isAbsolute(xdg)
-      ? xdg
-      : path.join(env['HOME'] ?? os.homedir(), '.local', 'state');
-  return path.join(base, 'cc-setup', 'lobby');
+  if (xdg !== undefined && path.isAbsolute(xdg)) return path.join(xdg, 'cc-setup', 'lobby');
+  const home = env['HOME'];
+  if (home === undefined || !path.isAbsolute(home)) return null;
+  return path.join(home, '.local', 'state', 'cc-setup', 'lobby');
 }
 
 /** ETag über den Inhalt ohne `generatedAt` (ändert sich sonst bei jeder Anfrage). */
@@ -172,6 +173,7 @@ export function createLobbySource(options: LobbySourceOptions = {}): () => Promi
   let cachedAgents: { at: number; result: AgentsResult | null } | undefined;
 
   async function folder(): Promise<FolderRead> {
+    if (dir === null) return { texts: [], folderError: false };
     try {
       const info = await lstat(dir);
       if (!info.isDirectory()) return { texts: [], folderError: true };
