@@ -90,15 +90,15 @@ ul {
   position: absolute;
   top: -0.25rem;
   right: -0.25rem;
-  min-width: 1rem;
-  height: 1rem;
+  min-width: 0.75rem;
+  height: 0.75rem;
   border-radius: 50%;
   border: 2px solid #1e1e24;
   background: #e53935;
   color: #fff;
-  font-size: 0.7rem;
+  font-size: 0.5rem;
   font-weight: 800;
-  line-height: 1rem;
+  line-height: 0.75rem;
   text-align: center;
 }
 .dot {
@@ -134,11 +134,13 @@ ul {
 .idle {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
   padding-top: 0.5rem;
   border-top: 1px solid #3b3b47;
   max-height: 6rem;
   overflow-y: auto;
+}
+.idle li + li {
+  margin-left: -0.75rem;
 }
 .notice {
   margin: 0.5rem;
