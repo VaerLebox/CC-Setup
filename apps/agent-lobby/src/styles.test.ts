@@ -33,6 +33,8 @@ describe('lobby layout', () => {
     expect(rule(':root')).toContain(`background: ${background}`);
     expect(avatar).toContain('border-radius: 50%');
     expect(avatar).toContain('overflow: hidden');
+    // Innenmaß (Kreis minus Rand und Padding) bleibt ca. so groß wie die alte Figur (2rem).
+    expect(rem(avatar, 'width') * 16 - 6 - 2).toBeGreaterThanOrEqual(30);
     expect(avatar).toContain(`background: ${background}`);
     expect(avatar).toContain(`border: 3px solid ${background}`);
   });

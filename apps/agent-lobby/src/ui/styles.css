@@ -141,8 +141,10 @@ ul {
 }
 .idle .idle-avatar {
   box-sizing: border-box;
-  margin-right: -0.75rem;
-  padding: 0.25rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-right: -0.625rem;
+  padding: 1px;
   overflow: hidden;
   border: 3px solid #1e1e24;
   border-radius: 50%;
