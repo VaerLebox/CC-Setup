@@ -157,20 +157,22 @@ export function Lobby({ view, connected }: { view: LobbyView | null; connected: 
   return (
     <>
       <ActiveList members={view.active} />
-      <ul className="idle" data-tauri-drag-region>
-        {view.idle
-          .filter((name) => !isModerator({ role: 'moderator', agentName: name }))
-          .map((name, index) => (
-            <li
-              key={`${name}-${String(index)}`}
-              className="avatar idle-avatar"
-              title={idleLabel(name)}
-            >
-              <Mascot name={name} idle />
-            </li>
-          ))}
-      </ul>
-      {view.usage !== undefined && <UsageCorner usage={view.usage} />}
+      <div className="lobby-footer">
+        <ul className="idle" data-tauri-drag-region>
+          {view.idle
+            .filter((name) => !isModerator({ role: 'moderator', agentName: name }))
+            .map((name, index) => (
+              <li
+                key={`${name}-${String(index)}`}
+                className="avatar idle-avatar"
+                title={idleLabel(name)}
+              >
+                <Mascot name={name} idle />
+              </li>
+            ))}
+        </ul>
+        {view.usage !== undefined && <UsageCorner usage={view.usage} />}
+      </div>
     </>
   );
 }

@@ -116,11 +116,34 @@ describe('mascot sizing', () => {
     expect(rule('aside.expanded button.collapsible')).toContain('pointer-events: auto');
   });
 
-  it('fixes the usage display bottom right, clear of the controls, without layout impact', () => {
+  it('lays the usage ring out in the footer row instead of fixing it over the content', () => {
     const usage = rule('.usage');
-    expect(usage).toContain('position: fixed');
-    expect(usage).toMatch(/bottom: [\d.]+rem/);
-    expect(usage).toMatch(/right: [\d.]+rem/);
-    expect(usage).not.toMatch(/top:|animation|transition/);
+    expect(usage).not.toMatch(
+      /position: fixed|position: absolute|bottom:|right:|top:|animation|transition/,
+    );
+    expect(usage).toContain('flex: none');
+    const footer = rule('.lobby-footer');
+    expect(footer).toContain('display: flex');
+    expect(footer).toContain('align-items: center');
+    expect(footer).toContain('border-top: 1px solid');
+  });
+
+  it('takes ring distance to divider, bottom, right edge and idle list from one variable', () => {
+    expect(css).toMatch(/--ring-gap: [\d.]+rem;/);
+    const footer = rule('.lobby-footer');
+    expect(footer).toContain('padding: var(--ring-gap)');
+    expect(footer).toContain('gap: var(--ring-gap)');
+    expect(footer).not.toMatch(/padding: [\d.]+rem/);
+    // Footer sits flush: its negative margin cancels the main padding (same variable),
+    // and the margin-free top keeps the divider across the full window width.
+    expect(rule('main')).toContain('padding: var(--edge)');
+    expect(footer).toContain('margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge))');
+  });
+
+  it('lets the idle list fill the free width and wrap before the ring', () => {
+    const idle = rule('.idle');
+    expect(idle).toContain('flex: 1');
+    expect(idle).toContain('flex-wrap: wrap');
+    expect(idle).not.toContain('border-top');
   });
 });

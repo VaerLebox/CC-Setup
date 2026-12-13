@@ -35,7 +35,8 @@ main {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 0.5rem;
+  --edge: 0.5rem;
+  padding: var(--edge);
 }
 ul {
   list-style: none;
@@ -117,11 +118,20 @@ ul {
 .activity {
   color: #cfcfd6;
 }
+.lobby-footer {
+  --ring-gap: 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: var(--ring-gap);
+  padding: var(--ring-gap);
+  margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge));
+  border-top: 1px solid #3b3b47;
+}
 .idle {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  padding-top: 0.5rem;
-  border-top: 1px solid #3b3b47;
   max-height: 6rem;
   overflow-y: auto;
 }
@@ -191,11 +201,10 @@ aside.expanded button.collapsible {
     transition: none;
   }
 }
-/* 5-Stunden-Nutzung (ADR 0010): fest unten rechts, die Fensterknöpfe sitzen oben rechts. */
+/* 5-Stunden-Nutzung (ADR 0010): rechts in der Fußzeile, Abstand überall --ring-gap. */
 .usage {
-  position: fixed;
-  bottom: 0.25rem;
-  right: 0.5rem;
+  position: relative;
+  flex: none;
   width: 2.5rem;
   height: 2.5rem;
   display: grid;
