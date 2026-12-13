@@ -626,11 +626,13 @@ describe('Merkdatei löschen und behalten (ADR 0009, Abschnitt 2)', () => {
     assert.equal(needs(), false);
   });
 
-  // Beide Präfixe stammen aus Beobachtung der Moderator-Sitzung, nicht aus offizieller Doku.
+  // Die Präfixe stammen aus Beobachtung der Moderator-Sitzung, nicht aus offizieller Doku.
   const automatic = [
     '<task-notification>x',
     '  \n<task-notification> y',
     'Another Claude session sent a message:\n<agent-message from="reviewer">ok</agent-message>',
+    '<agent-message from="a7a01b49dbd7e617b">\n[Subagent hand-back] text',
+    '<system-reminder>\nhinweis',
   ];
   for (const prompt of automatic) {
     it(`Automatik-Präfix ${JSON.stringify(prompt)} lässt sie stehen`, () => {
@@ -639,6 +641,15 @@ describe('Merkdatei löschen und behalten (ADR 0009, Abschnitt 2)', () => {
       assert.equal(readRecord(`session-${SESSION}.json`).event, 'UserPromptSubmit');
     });
   }
+
+  it('Stop(needs-user), Automatik-Eingabe, Stop mit Hintergrund-Aufgaben: Merkdatei bleibt', () => {
+    run(sample('UserPromptSubmit', { prompt: '<agent-message from="x">\n[Subagent hand-back]' }));
+    run(stopWith([{ type: 'subagent', id: 'x' }]));
+    run(sample('UserPromptSubmit', { prompt: '<task-notification>\n<task-id>x' }));
+    run(stopWith([{ type: 'shell', command: 'gh pr checks 1 --watch' }]));
+    assert.equal(needs(), true);
+    assert.equal(readRecord(`session-${SESSION}.json`).waitingOn, 'checks');
+  });
 
   it('Präfix nicht am Anfang oder hinter 100 Zeichen zählt als Marc', () => {
     run(sample('UserPromptSubmit', { prompt: 'bitte <task-notification>' }));

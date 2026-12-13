@@ -192,7 +192,8 @@ Bedrohungen und Gegenmaßnahmen (Tests in `.claude/hooks/lobby-event.test.mjs`):
   per Feld. Der Hook prüft nur, ob der Prompt (nach `trimStart`, erste 100 Zeichen) mit einem
   Eintrag aus `AUTOMATIC_PROMPT_PREFIXES` beginnt; Startwerte `<task-notification>` (Task-
   Benachrichtigungen) und `Another Claude session sent a message:` (Rückmeldungen von
-  Hintergrund-Agenten, danach `<agent-message from=…>`). Beide Präfixe stammen aus Beobachtung der
+  Hintergrund-Agenten, danach `<agent-message from=…>`), seit #232 auch `<agent-message` (so
+  steht die Rückmeldung in der Warteschlange) und `<system-reminder>`. Die Präfixe stammen aus Beobachtung der
   Moderator-Sitzung, nicht aus offizieller Doku; es sind keine dokumentierten Eigenschaften von
   Claude Code. Veraltet es, gilt
   jede Automatik-Eingabe als Marc: Der Alarm endet früher, es entsteht nie ein Dauer-Alarm. Ein
