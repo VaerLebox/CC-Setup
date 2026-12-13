@@ -14,6 +14,15 @@ export const MAX_STDIN_BYTES = 64 * 1024;
 export const STDIN_TIMEOUT_MS = 1000;
 const MAX_RECORD_BYTES = 1024;
 const MAX_FILE_AGE_MS = 24 * 60 * 60_000;
+// Spiegelt LOBBY_GONE_MARKER_MS (packages/shared): Grabsteine älter als 10 min werden aufgeräumt.
+const GONE_MARKER_MS = 10 * 60_000;
+const MAX_BACKGROUND_TASKS = 50;
+const MAX_COMMAND_CHARS = 300;
+const MAX_PROMPT_PREFIX_CHARS = 100;
+// Feste Liste automatischer Eingaben, die kein Mensch getippt hat (ADR 0009, Abschnitt 2). Das
+// Präfix ist ANGENOMMEN (Hintergrund-Agent meldet sich per <task-notification>), nicht
+// dokumentiert; ohne Treffer gilt die Eingabe als Marc (Rückfall: Alarm endet früher, nie länger).
+export const AUTOMATIC_PROMPT_PREFIXES = ['<task-notification>'];
 
 const WRITE_EVENTS = [
   'SessionStart',
@@ -62,10 +71,19 @@ const AGENT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const AGENT_TYPE = /^[A-Za-z0-9:_-]{1,64}$/;
 const SESSION_FILE = /^session-[A-Za-z0-9-]{1,64}\.json$/;
 const AGENT_FILE = /^agent-[A-Za-z0-9_-]{1,64}\.json$/;
+const GONE_FILE = /^gone-[A-Za-z0-9_-]{1,64}\.json$/;
+const NEEDS_USER_FILE = /^needs-user-[A-Za-z0-9-]{1,64}\.json$/;
 const TEMP_FILE = /^\.tmp-/;
 // Feste Testbefehl-Liste (nur der Anfang des Befehls, ohne verschachtelte Wiederholungen).
 const TEST_COMMAND =
   /^(?:(?:pnpm|npm) (?:run )?(?:test|verify)(?::[a-z-]{1,20})?|(?:pnpm exec |npx )?vitest|node --test)(?: |$)/;
+
+// Wartet auf GitHub-Prüfungen: nur `gh pr checks … --watch` und `gh run watch`, am Anfang des
+// Befehls oder nach `&&`/`;`, optional mit einfachem Präfix `timeout <n> `. Keine Verschachtelung,
+// linear auf höchstens 300 Zeichen. Nicht erkannt (Alarm statt "wartet auf Prüfungen"):
+// Subshells, `env X=1 gh …`, `watch gh …`, Pipes, andere Präfixe, Befehle nach `||`.
+const CHECKS_COMMAND =
+  /(?:^|&&\s*|;\s*)(?:timeout \d{1,6}[smhd]? )?gh (?:pr checks\b[^;&|]*--watch\b|run watch\b)/;
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
@@ -91,6 +109,31 @@ function commandKind(input) {
   return TEST_COMMAND.test(command.slice(0, 200).trimStart()) ? 'test' : 'other';
 }
 
+/**
+ * Wertet background_tasks eines Stop aus: 'agents', 'checks' oder null ("braucht Marc").
+ * Liest nur type und die ersten 300 Zeichen von command; nichts davon wird gespeichert.
+ */
+export function classifyBackgroundTasks(tasks) {
+  if (!Array.isArray(tasks)) return null;
+  const entries = tasks.slice(0, MAX_BACKGROUND_TASKS).filter(isObject);
+  if (entries.some((task) => task.type === 'subagent')) return 'agents';
+  const watching = entries.some(
+    (task) =>
+      (task.type === 'shell' || task.type === 'monitor') &&
+      typeof task.command === 'string' &&
+      CHECKS_COMMAND.test(task.command.slice(0, MAX_COMMAND_CHARS).trimStart()),
+  );
+  return watching ? 'checks' : null;
+}
+
+/** Automatische Eingabe (z. B. Hintergrund-Agent meldet sich) statt Marc; nur der Anfang zählt. */
+export function isAutomaticPrompt(prompt) {
+  if (typeof prompt !== 'string') return false;
+  const start = prompt.slice(0, MAX_PROMPT_PREFIX_CHARS * 2).trimStart();
+  const head = start.slice(0, MAX_PROMPT_PREFIX_CHARS);
+  return AUTOMATIC_PROMPT_PREFIXES.some((prefix) => head.startsWith(prefix));
+}
+
 /** Baut den Datensatz aus einem neuen Objekt; unbekannte Eingabefelder gehen nie hinein. */
 export function buildRecord(input, event, now) {
   const record = { v: RECORD_VERSION, ts: now.toISOString(), event, sessionId: input.session_id };
@@ -108,6 +151,10 @@ export function buildRecord(input, event, now) {
     }
   }
   if (event === 'Notification') record.notification = input.notification_type;
+  if (event === 'Stop' && input.agent_id === undefined) {
+    const waitingOn = classifyBackgroundTasks(input.background_tasks);
+    if (waitingOn !== null) record.waitingOn = waitingOn;
+  }
   if (event === 'StopFailure') {
     record.error = ERRORS.includes(input.error) ? input.error : 'unknown';
   }
@@ -171,14 +218,57 @@ function readSessionIdOf(dir, name) {
 
 function removeSessionFiles(dir, sessionId) {
   removeFile(dir, `session-${sessionId}.json`);
+  removeFile(dir, `needs-user-${sessionId}.json`);
   for (const name of fs.readdirSync(dir)) {
-    if (AGENT_FILE.test(name) && readSessionIdOf(dir, name) === sessionId) removeFile(dir, name);
+    const ownable = AGENT_FILE.test(name) || GONE_FILE.test(name);
+    if (ownable && readSessionIdOf(dir, name) === sessionId) removeFile(dir, name);
   }
+}
+
+/** Grabsteine älter als 10 min samt eventuell nachträglich entstandener Agentendatei löschen. */
+function removeOldGraves(dir, nowMs) {
+  for (const name of fs.readdirSync(dir)) {
+    if (!GONE_FILE.test(name)) continue;
+    try {
+      const stat = fs.lstatSync(path.join(dir, name));
+      if (!stat.isFile() || nowMs - stat.mtimeMs <= GONE_MARKER_MS) continue;
+      removeFile(dir, name);
+      removeFile(dir, `agent-${name.slice('gone-'.length)}`);
+    } catch {
+      // Datei ist inzwischen weg (anderer Hook): nichts zu tun.
+    }
+  }
+}
+
+/** Grabstein zuerst, dann Agentendatei löschen: ein später Hook darf sie nicht neu anlegen. */
+function writeGrave(dir, input, now) {
+  const record = {
+    v: RECORD_VERSION,
+    ts: now.toISOString(),
+    event: 'SubagentStop',
+    sessionId: input.session_id,
+    agentId: input.agent_id,
+    marker: 'agent-gone',
+  };
+  replaceFile(dir, `gone-${input.agent_id}.json`, JSON.stringify(record));
+  removeFile(dir, `agent-${input.agent_id}.json`);
+}
+
+function writeNeedsUser(dir, input, now) {
+  const record = {
+    v: RECORD_VERSION,
+    ts: now.toISOString(),
+    event: 'Stop',
+    sessionId: input.session_id,
+    marker: 'needs-user',
+  };
+  replaceFile(dir, `needs-user-${input.session_id}.json`, JSON.stringify(record));
 }
 
 function removeOldFiles(dir, nowMs) {
   for (const name of fs.readdirSync(dir)) {
-    if (!SESSION_FILE.test(name) && !AGENT_FILE.test(name) && !TEMP_FILE.test(name)) continue;
+    const known = [SESSION_FILE, AGENT_FILE, GONE_FILE, NEEDS_USER_FILE, TEMP_FILE];
+    if (!known.some((pattern) => pattern.test(name))) continue;
     try {
       const stat = fs.lstatSync(path.join(dir, name));
       if (stat.isFile() && nowMs - stat.mtimeMs > MAX_FILE_AGE_MS) removeFile(dir, name);
@@ -197,20 +287,31 @@ export function processEvent(input, env, now = new Date()) {
   const event = input.hook_event_name;
   if (event === 'SessionEnd') return removeSessionFiles(dir, input.session_id);
   if (event === 'SubagentStop') {
-    return input.agent_id === undefined
-      ? undefined
-      : removeFile(dir, `agent-${input.agent_id}.json`);
+    if (input.agent_id === undefined) return;
+    writeGrave(dir, input, now);
+    return removeOldGraves(dir, now.getTime());
   }
   if (!WRITE_EVENTS.includes(event)) return;
   if (event === 'Notification' && !NOTIFICATIONS.includes(input.notification_type)) return;
   if (event === 'SessionStart') removeOldFiles(dir, now.getTime());
+  const isMain = input.agent_id === undefined;
+  // Marc hat geantwortet (oder neu gestartet): Merkdatei weg. Automatik-Eingaben lassen sie stehen.
+  const clearsNeedsUser =
+    isMain &&
+    (event === 'SessionStart' ||
+      event === 'Interrupt' ||
+      (event === 'UserPromptSubmit' && !isAutomaticPrompt(input.prompt)));
+  if (clearsNeedsUser) removeFile(dir, `needs-user-${input.session_id}.json`);
+  // Grabstein vorhanden: späte Ereignisse dieses Agenten dürfen keine Datei mehr anlegen.
+  if (!isMain && fs.existsSync(path.join(dir, `gone-${input.agent_id}.json`))) return;
   const content = JSON.stringify(buildRecord(input, event, now));
   if (Buffer.byteLength(content) > MAX_RECORD_BYTES) return;
-  const name =
-    input.agent_id === undefined
-      ? `session-${input.session_id}.json`
-      : `agent-${input.agent_id}.json`;
+  const name = isMain ? `session-${input.session_id}.json` : `agent-${input.agent_id}.json`;
   replaceFile(dir, name, content);
+  if (event === 'Stop' && isMain) {
+    if (classifyBackgroundTasks(input.background_tasks) === null) writeNeedsUser(dir, input, now);
+    removeOldGraves(dir, now.getTime());
+  }
 }
 
 /** Liest stdin bis Ende, höchstens 64 KiB und 1 s; sonst null (Ereignis entfällt, D-1). */

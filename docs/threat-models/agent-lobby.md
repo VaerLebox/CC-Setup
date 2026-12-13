@@ -149,6 +149,58 @@ Kennungen werden in den Akzeptanzkriterien der Teil-Issues referenziert.
   Eigene Cache-Dateien von WebView2 enthalten keine Lobby-Daten (`Cache-Control: no-store`).
 - **Verlorene Updates** bei gleichzeitigen Hooks: kurz falscher Zustand, die Alterung korrigiert ihn.
 
+## Ergänzung: Alarm-Merkdatei, Hintergrund-Aufgaben und Grabsteine (#213, ADR 0009)
+
+Neue Eingaben des Hooks, alle nur gegen feste Muster geprüft und **nie gespeichert**:
+
+| Eingabe                             | Genutzt für                                             | Grenzen                                                                    |
+| ----------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `background_tasks` (nur bei `Stop`) | `waitingOn` (`agents`/`checks`) oder Merkdatei          | höchstens 50 Einträge, nur `type` und die ersten 300 Zeichen von `command` |
+| `prompt` (bei `UserPromptSubmit`)   | Marc oder Automatik, nur der Anfang (erste 100 Zeichen) | Vergleich mit fester Präfixliste, kein Speichern, kein Protokoll           |
+| `description`, `agent_type` (Tasks) | nichts                                                  | werden nicht gelesen                                                       |
+
+Neue Dateien im Zustandsordner (gleiche Schutzmaßnahmen wie bisher: Ordner `0700`, Dateien `0600`,
+höchstens 1 KiB, atomar ersetzt, Dienst begrenzt auf 50 Dateien und 24 h):
+
+- `needs-user-<sessionId>.json`: Merkdatei „braucht Marc“, nur Felder `v`, `ts`, `event`,
+  `sessionId`, `marker`. Je Sitzung genau eine; gelöscht bei Marcs Eingabe, `Interrupt`,
+  `SessionStart`, `SessionEnd` und Alterung. Nie durch Werkzeug-, Notification- oder
+  Subagent-Ereignisse.
+- `gone-<agentId>.json`: Grabstein, nur IDs und feste Kennwerte. Erst schreiben, dann
+  `agent-<id>.json` löschen; spätere Ereignisse des Agenten legen keine Agentendatei mehr an.
+  Grabsteine älter als 10 min werden bei `SubagentStop` und `Stop` samt Agentendatei gelöscht,
+  damit sie die Grenze von 50 Dateien nicht verdrängen; `SessionEnd` löscht die der Sitzung.
+
+Bedrohungen und Gegenmaßnahmen (Tests in `.claude/hooks/lobby-event.test.mjs`):
+
+| ID  | Bedrohung                                                                                 | Gegenmaßnahme                                                                                                                                 |
+| --- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| T-6 | Riesige oder verschachtelte `background_tasks`, sehr lange `command` (ReDoS, Absturz).    | Nur Array, höchstens 50 Einträge, `command` auf 300 Zeichen gekürzt, Regex ohne Verschachtelung (linear); jeder Fehler endet in Exit 0 (T-1). |
+| T-7 | Befehls- oder Prompt-Text landet in Dateien (I-1).                                        | Es werden nur Ergebnisse (`waitingOn`, Markerart) und geprüfte IDs geschrieben; Test mit Geheimnis in `command`, `description`, `agent_type`. |
+| T-8 | Pfadzeichen in `session_id`/`agent_id` führen zu fremden Dateinamen.                      | IDs werden wie bisher gegen feste Muster geprüft, sonst entfällt das Ereignis; Dateinamen nur aus geprüften IDs.                              |
+| D-5 | Geister durch Hook-Aufrufe in beliebiger Reihenfolge (`PostToolUse` nach `SubagentStop`). | Grabstein vor dem Löschen; Hook legt für Agenten mit Grabstein keine Datei an; die Ableitung ignoriert sie ebenfalls (#212).                  |
+| D-6 | Grabsteine und Merkdateien füllen die 50-Dateien-Grenze und verdrängen echte Mitglieder.  | Aufräumen nach 10 min (`LOBBY_GONE_MARKER_MS`), 24-h-Alterung bei `SessionStart` für alle Dateimuster, `SessionEnd` löscht je Sitzung.        |
+| S-5 | Gefälschte Merkdatei (A4) erzeugt Dauer-Alarm.                                            | Wie S-4: Dateirechte, strenge Validierung im Dienst, Alarm erlischt nach 4 h; ohnehin nur Anzeige und Ton (gedrosselt, D-3).                  |
+
+### Bekannte Grenzen und Rückfallverhalten
+
+- **Prüf-Befehle:** Erkannt werden `gh pr checks … --watch` und `gh run watch` am Anfang des Befehls
+  oder nach `&&`/`;`, nach `trimStart` und mit optionalem `timeout <n> `-Präfix. Nicht erkannt
+  werden z. B. Subshells, `env X=1 gh …`, `watch gh …`, Pipes oder Befehle nach `||`. Folge: Alarm
+  statt „wartet auf GitHub-Prüfungen“, also zu laut, nie zu leise.
+- **Präfixliste für Automatik-Eingaben:** `UserPromptSubmit` unterscheidet Marc und Automatik nicht
+  per Feld. Der Hook prüft nur, ob der Prompt (nach `trimStart`, erste 100 Zeichen) mit einem
+  Eintrag aus `AUTOMATIC_PROMPT_PREFIXES` beginnt; Startwert `<task-notification>`. Dieses Präfix
+  ist **angenommen** (Benachrichtigung eines Hintergrund-Agenten) und wurde nicht an einer echten
+  Sitzung bestätigt; es ist keine dokumentierte Eigenschaft von Claude Code. Veraltet es, gilt
+  jede Automatik-Eingabe als Marc: Der Alarm endet früher, es entsteht nie ein Dauer-Alarm. Ein
+  falscher Treffer (Marc beginnt seinen Text mit dem Präfix) hält den Alarm nur bis zur nächsten
+  Eingabe ohne Präfix.
+- **Kein zweiter Ton** bei erneutem `Stop`, solange die Merkdatei besteht (gewollt, ADR 0009 R4).
+- **Verspätete Hook-Aufrufe** nach mehr als 10 min (nach dem Aufräumen des Grabsteins) könnten
+  eine Agentendatei neu anlegen; sie altert nach 30 min aus. Praktisch unerreichbar, da async-Hooks
+  nach Sekunden eintreffen.
+
 ## Prüfung im Review
 
 Der Security-Agent prüft jeden PR zu #157–#162 gegen die Kennungen oben. Ein PR, der eine als
