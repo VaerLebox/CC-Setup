@@ -10,6 +10,7 @@ import {
   memberLabels,
   sortByAttention,
   usageDisplay,
+  ringFill,
   waitsForUser,
 } from '../display.js';
 import { Mascot } from './Mascot.js';
@@ -134,7 +135,18 @@ function UsageCorner({ usage }: { usage: NonNullable<LobbyView['usage']> }) {
   const { text, label } = usageDisplay(usage);
   return (
     <span className="usage" role="img" title={label} aria-label={label}>
-      {text}
+      <svg className="usage-ring" viewBox="0 0 36 36" aria-hidden="true">
+        <circle className="usage-track" cx="18" cy="18" r="15" pathLength="100" />
+        <circle
+          className="usage-arc"
+          cx="18"
+          cy="18"
+          r="15"
+          pathLength="100"
+          strokeDasharray={ringFill(usage.fiveHourPercent)}
+        />
+      </svg>
+      <span className="usage-text">{text}</span>
     </span>
   );
 }
