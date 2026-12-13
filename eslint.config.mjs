@@ -21,13 +21,20 @@ export default tseslint.config(
   },
   {
     // Oberfläche des Dashboards (#11): läuft im Browser, nicht in Node (Bedrohungsmodell T-1, I-5).
-    files: ['apps/agent-dashboard/src/ui/**/*.{ts,tsx}'],
-    ignores: ['apps/agent-dashboard/src/ui/**/*.test.{ts,tsx}'],
+    files: ['apps/agent-dashboard/src/ui/**/*.{ts,tsx}', 'apps/agent-lobby/src/**/*.{ts,tsx}'],
+    ignores: [
+      'apps/agent-dashboard/src/ui/**/*.test.{ts,tsx}',
+      'apps/agent-lobby/src/**/*.test.{ts,tsx}',
+    ],
     languageOptions: { globals: { ...globals.browser } },
   },
   {
-    // Kein HTML-Einschleusen, kein eval, kein Browser-Speicher in der Oberfläche.
-    files: ['apps/agent-dashboard/src/ui/**/*.{ts,tsx}'],
+    // Kein HTML-Einschleusen, kein eval, kein Browser-Speicher in der Oberfläche (Lobby: I-4).
+    files: ['apps/agent-dashboard/src/ui/**/*.{ts,tsx}', 'apps/agent-lobby/src/**/*.{ts,tsx}'],
+    ignores: [
+      'apps/agent-lobby/src/**/*.test.{ts,tsx}',
+      'apps/agent-lobby/src/**/*.test-helper.ts',
+    ],
     rules: {
       'no-restricted-globals': [
         'error',
