@@ -5,6 +5,8 @@
 - Issue: #152 (Teil der Vision #149)
 - Baut auf ADR 0002 (Agenten-Dashboard) auf. Alles dort Entschiedene gilt weiter, außer wo
   diese ADR es ausdrücklich ändert.
+- Ergänzt durch ADR 0009 (#210): Alarm bis Marc antwortet, „wartet auf GitHub-Prüfungen“,
+  Grabsteine gegen Geister.
 - Bedrohungsmodell: `docs/threat-models/agent-lobby.md` (#156). Die dort festgelegten
   Gegenmaßnahmen sind Teil dieser Entscheidung.
 - Entscheidungen Marc (2026-12-12, Kommentare in #152): (1) Laufzeit Tauri 2. (2) **Kein
