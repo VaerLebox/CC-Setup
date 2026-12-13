@@ -291,10 +291,13 @@ describe('usage corner (ADR 0010)', () => {
     minute: '2-digit',
   });
 
-  it('shows 5h and percent with title and aria-label including the local reset time', () => {
+  it('shows a progress ring with only the percent, title and aria-label including the local reset time', () => {
     const out = html({ ...view([]), usage });
     expect(out).toContain('class="usage"');
-    expect(out).toContain('>5h 23 %<');
+    expect(out).toContain('>23 %<');
+    expect(out).not.toContain('5h');
+    expect(out).toContain('<svg');
+    expect(out).toContain('stroke-dasharray="23 100"');
     expect(out).toContain(`title="5-Stunden-Nutzung 23 %, zurückgesetzt um ${time}"`);
     expect(out).toContain(`aria-label="5-Stunden-Nutzung 23 %, zurückgesetzt um ${time}"`);
     expect(time).toMatch(/^\d{2}:\d{2}$/);
