@@ -43,7 +43,8 @@ const EXTRA: Record<string, Record<string, unknown>> = {
 };
 
 describe('Hook-Ausgabe entspricht parseLobbyMemberRecord', () => {
-  for (const event of LOBBY_HOOK_EVENTS) {
+  // SubagentStop (Grabstein) schreibt erst der Hook aus #213.
+  for (const event of LOBBY_HOOK_EVENTS.filter((e) => e !== 'SubagentStop')) {
     it(`${event}: Datei wird vom Schema akzeptiert`, () => {
       const text = runHook({ hook_event_name: event, ...EXTRA[event] });
       expect(parseLobbyMemberRecord(text, new Date())).not.toBeNull();

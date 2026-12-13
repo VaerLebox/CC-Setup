@@ -181,6 +181,20 @@ describe('reading the lobby folder', () => {
     expect(snapshot.active.map((m) => m.key)).toEqual(['session:good']);
   });
 
+  it('reads needs-user and gone files, ignores other prefixes and bad names (ADR 0009)', async () => {
+    write('session-s1.json', record({ sessionId: 's1', event: 'Stop' }));
+    write('needs-user-s1.json', record({ sessionId: 's1', event: 'Stop', marker: 'needs-user' }));
+    write('agent-a1.json', record({ agentId: 'a1', agentType: 'security', event: 'PreToolUse' }));
+    write('gone-a1.json', record({ event: 'SubagentStop', agentId: 'a1', marker: 'agent-gone' }));
+    write('needs-user-..json', record({ sessionId: 'x', event: 'Stop', marker: 'needs-user' }));
+    write('needs-user-s1.json.tmp', record({ sessionId: 'tmp' }));
+    write('gone-.json', record({ sessionId: 'y' }));
+    write('other-s1.json', record({ sessionId: 'z' }));
+    const snapshot = await source()();
+    expect(snapshot.errors).toEqual([]);
+    expect(snapshot.active.map((m) => [m.key, m.needsUser])).toEqual([['session:s1', true]]);
+  });
+
   it('(T-5) does not follow symlinked files', async () => {
     const outside = path.join(root, 'outside.json');
     fs.writeFileSync(outside, JSON.stringify(record({ sessionId: 'evil' })));

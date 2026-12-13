@@ -3,6 +3,7 @@ import type { AgentInfo, LobbyMemberRecord } from './index.js';
 import {
   LOBBY_ACTIVITIES,
   LOBBY_ACTIVITY_LABELS,
+  LOBBY_GONE_MARKER_MS,
   LOBBY_MAX_RECORDS,
   LOBBY_MAX_RECORD_BYTES,
   LOBBY_SNAPSHOT_VERSION,
@@ -520,5 +521,153 @@ describe('buildLobbySnapshot', () => {
 
   it('reports no errors for a normal number of members', () => {
     expect(buildLobbySnapshot([rec('Stop')], [], NOW).errors).toEqual([]);
+  });
+});
+
+describe('ADR 0009: markers, waitingOn, needsUser, tombstones', () => {
+  const needy = (extra: Partial<LobbyMemberRecord> = {}): LobbyMemberRecord =>
+    rec('Stop', { marker: 'needs-user', ts: iso(-2 * MIN), ...extra });
+  const moderator = (r: LobbyMemberRecord) =>
+    buildLobbySnapshot([needy(), r], [], NOW).active.find((m) => m.role === 'moderator');
+
+  describe('parseLobbyMemberRecord', () => {
+    const bad = (extra: Record<string, unknown>) => parseLobbyMemberRecord(text(extra), NOW);
+    it('keeps old files valid and accepts the new fields', () => {
+      expect(bad({})).not.toBeNull();
+      expect(bad({ event: 'Stop', tool: undefined, waitingOn: 'checks' })?.waitingOn).toBe(
+        'checks',
+      );
+      expect(bad({ event: 'Stop', marker: 'needs-user' })?.marker).toBe('needs-user');
+      const gone = bad({ event: 'SubagentStop', agentId: 'a1', marker: 'agent-gone' });
+      expect(gone?.event).toBe('SubagentStop');
+    });
+    it('rejects SubagentStop without the tombstone marker', () => {
+      expect(bad({ event: 'SubagentStop', agentId: 'a1' })).toBeNull();
+    });
+    it('rejects agent-gone without agentId or on another event', () => {
+      expect(bad({ event: 'SubagentStop', marker: 'agent-gone' })).toBeNull();
+      expect(bad({ event: 'Stop', agentId: 'a1', marker: 'agent-gone' })).toBeNull();
+    });
+    it('rejects needs-user with agentId or on another event', () => {
+      expect(bad({ event: 'Stop', agentId: 'a1', marker: 'needs-user' })).toBeNull();
+      expect(bad({ event: 'PreToolUse', marker: 'needs-user' })).toBeNull();
+    });
+    it('rejects waitingOn on another event or with an unknown value', () => {
+      expect(bad({ event: 'PreToolUse', waitingOn: 'checks' })).toBeNull();
+      expect(bad({ event: 'Stop', waitingOn: 'everything' })).toBeNull();
+      expect(bad({ event: 'Stop', marker: 'other' })).toBeNull();
+    });
+  });
+
+  describe('needsUser is decoupled from the activity text', () => {
+    it('PreToolUse Bash after the marker: needsUser and running-command', () => {
+      const m = moderator(rec('PreToolUse', { tool: 'Bash' }));
+      expect(m).toMatchObject({ needsUser: true, activity: 'running-command' });
+    });
+    it('running agent frontend: needsUser and waiting-for-agents', () => {
+      const records = [
+        needy(),
+        rec('Stop'),
+        rec('PreToolUse', { agentId: 'a1', agentType: 'frontend', tool: 'Edit' }),
+      ];
+      const m = buildLobbySnapshot(records, [], NOW).active.find((x) => x.role === 'moderator');
+      expect(m).toMatchObject({
+        needsUser: true,
+        activity: 'waiting-for-agents',
+        waitingFor: ['frontend'],
+      });
+    });
+    it('Stop without anything running: needsUser and waiting', () => {
+      expect(moderator(rec('Stop'))).toMatchObject({ needsUser: true, activity: 'waiting' });
+    });
+    it('Stop with waitingOn checks: needsUser and waiting-for-checks', () => {
+      const m = moderator(rec('Stop', { waitingOn: 'checks' }));
+      expect(m).toMatchObject({ needsUser: true, state: 'paused', activity: 'waiting-for-checks' });
+    });
+    it('Stop with waitingOn agents but nothing running falls back to waiting', () => {
+      expect(moderator(rec('Stop', { waitingOn: 'agents' }))?.activity).toBe('waiting');
+    });
+    it('Stop with waitingOn checks and a running agent shows waiting-for-agents', () => {
+      const records = [
+        rec('Stop', { waitingOn: 'checks' }),
+        rec('PreToolUse', { agentId: 'a1', agentType: 'qa', tool: 'Read' }),
+      ];
+      const m = buildLobbySnapshot(records, [], NOW).active.find((x) => x.role === 'moderator');
+      expect(m?.activity).toBe('waiting-for-agents');
+      expect(m?.needsUser).toBeUndefined();
+    });
+    it('PermissionRequest: needsUser and permission', () => {
+      const m = moderator(rec('PermissionRequest', { tool: 'Edit' }));
+      expect(m).toMatchObject({ needsUser: true, state: 'permission', activity: 'needs-you' });
+    });
+    it('StopFailure: needsUser and error', () => {
+      const m = moderator(rec('StopFailure', { error: 'rate_limit' }));
+      expect(m).toMatchObject({ needsUser: true, activity: 'error' });
+    });
+    it('never sets needsUser without a marker or for subagents', () => {
+      const none = buildLobbySnapshot([rec('Stop')], [], NOW).active[0];
+      expect(none).not.toHaveProperty('needsUser');
+      const records = [needy(), rec('Stop'), rec('PreToolUse', { agentId: 'a1', agentType: 'x' })];
+      const sub = buildLobbySnapshot(records, [], NOW).active.find((m) => m.role === 'subagent');
+      expect(sub).not.toHaveProperty('needsUser');
+    });
+  });
+
+  describe('markers', () => {
+    it('never shows a marker as a member and ignores a marker without a live session', () => {
+      expect(buildLobbySnapshot([needy()], [], NOW).active).toEqual([]);
+      const snap = buildLobbySnapshot([needy(), rec('Stop')], [], NOW);
+      expect(snap.active).toHaveLength(1);
+    });
+    it('ignores markers older than LOBBY_STALE_WAITING_MS', () => {
+      const old = needy({ ts: iso(-LOBBY_STALE_WAITING_MS - MIN) });
+      const records = [old, rec('Stop', { ts: iso(-MIN) })];
+      expect(buildLobbySnapshot(records, [], NOW).active[0]).not.toHaveProperty('needsUser');
+    });
+    it('keeps two moderator sessions apart', () => {
+      const records = [needy({ sessionId: 's1' }), rec('Stop'), rec('Stop', { sessionId: 's2' })];
+      const active = buildLobbySnapshot(records, [], NOW).active;
+      expect(active.find((m) => m.key === 'session:s1')?.needsUser).toBe(true);
+      expect(active.find((m) => m.key === 'session:s2')).not.toHaveProperty('needsUser');
+    });
+  });
+
+  describe('tombstones', () => {
+    const gone = (extra: Partial<LobbyMemberRecord> = {}): LobbyMemberRecord =>
+      rec('SubagentStop', { agentId: 'a1', marker: 'agent-gone', ts: iso(-3 * MIN), ...extra });
+    const worker = (ts: number): LobbyMemberRecord =>
+      rec('PostToolUse', { agentId: 'a1', agentType: 'qa', tool: 'Read', ts: iso(ts) });
+    it('hides an agent with a tombstone even if its record is newer', () => {
+      const snap = buildLobbySnapshot([rec('Stop'), gone(), worker(-MIN)], [], NOW);
+      expect(snap.active.map((m) => m.key)).toEqual(['session:s1']);
+    });
+    it('hides it with identical timestamps and with a tombstone slightly in the future', () => {
+      const same = buildLobbySnapshot(
+        [rec('Stop'), gone({ ts: iso(-MIN) }), worker(-MIN)],
+        [],
+        NOW,
+      );
+      expect(same.active).toHaveLength(1);
+      const future = buildLobbySnapshot(
+        [rec('Stop'), gone({ ts: iso(30_000) }), worker(-MIN)],
+        [],
+        NOW,
+      );
+      expect(future.active).toHaveLength(1);
+    });
+    it('does not count a tombstoned agent for waiting-for-agents', () => {
+      const snap = buildLobbySnapshot([rec('Stop'), gone(), worker(-MIN)], [], NOW);
+      expect(snap.active[0]?.activity).toBe('waiting');
+    });
+    it('leaves other agents alone', () => {
+      const other = rec('PreToolUse', { agentId: 'a2', agentType: 'qa', tool: 'Read' });
+      const snap = buildLobbySnapshot([rec('Stop'), gone(), other], [], NOW);
+      expect(snap.active.map((m) => m.key).sort()).toEqual(['agent:a2', 'session:s1']);
+    });
+  });
+
+  it('has the label for waiting-for-checks and a 10 minute tombstone limit', () => {
+    expect(LOBBY_ACTIVITY_LABELS['waiting-for-checks']).toBe('wartet auf GitHub-Prüfungen');
+    expect(LOBBY_GONE_MARKER_MS).toBe(10 * MIN);
   });
 });

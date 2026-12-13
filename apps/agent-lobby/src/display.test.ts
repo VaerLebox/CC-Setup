@@ -112,6 +112,21 @@ describe('attention order', () => {
     expect(sortByAttention([m, member({ key: 'b', state: 'permission' })])[0]?.key).toBe('b');
   });
 
+  it('counts needsUser as waiting, also while working, and sorts it up below the moderator', () => {
+    const m = member({ key: 'a', state: 'working', activity: 'running-command', needsUser: true });
+    expect(waitsForUser(m)).toBe(true);
+    expect(waitsForUser(member({ state: 'paused', activity: 'waiting-for-checks' }))).toBe(false);
+    const mod = member({ key: 'm', role: 'moderator', agentName: 'moderator', state: 'working' });
+    const calm = member({ key: 'c' });
+    expect(sortByAttention([calm, m, mod]).map((x) => x.key)).toEqual(['m', 'a', 'c']);
+    const modAlarm = { ...mod, needsUser: true } as const;
+    expect(sortByAttention([m, modAlarm]).map((x) => x.key)).toEqual(['m', 'a']);
+  });
+
+  it('shows the checks text', () => {
+    expect(activityText({ activity: 'waiting-for-checks' })).toBe('wartet auf GitHub-Prüfungen');
+  });
+
   it('shows the names as plain text', () => {
     const m = { activity: 'waiting-for-agents', waitingFor: ['frontend', 'reviewer'] } as const;
     expect(activityText({ ...m, waitingFor: [...m.waitingFor] })).toBe(
