@@ -23,6 +23,7 @@ import {
   EXIT_NOT_RUNNING,
   EXIT_RUNNING,
   EXIT_STOPPED,
+  findServicePidInProc,
   main,
   parseListenerPid,
   parsePort,
@@ -253,10 +254,83 @@ describe('--stop', () => {
     }
   });
 
+  it('nennt im Fehlerfall den Grund (Probe-Ergebnis, PID)', async () => {
+    const { out, deps } = stopHarness({ states: ['foreign'], pid: null });
+    assert.equal(await main(['--stop'], deps), EXIT_ERROR);
+    assert.match(out.fail.join(), /Probe: foreign/);
+  });
+
   it('meldet einen Fehler, wenn der Dienst nicht reagiert', async () => {
     const { out, deps } = stopHarness({ states: ['ours'] });
     assert.equal(await stopDashboard(repoRoot, 4317, 1, deps), EXIT_ERROR);
     assert.match(out.fail.join(), /reagiert nicht/);
+  });
+});
+
+describe('findServicePidInProc (Ersatz, wenn ss keine PID liefert)', () => {
+  const appDir = '/repo/apps/agent-dashboard';
+  // Port 4317 = 0x10DD; Zustand 0A = LISTEN; Inode 555.
+  const tcp = [
+    '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+    '   0: 0100007F:10DD 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 555 1 x',
+    '   1: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 777 1 x',
+  ].join('\n');
+
+  /** Fake-/proc: pid -> { cmd, cwd, fds }. */
+  function fakeProc(procs, tcp6 = '') {
+    return {
+      readFile: (file) => {
+        if (file === '/proc/net/tcp') return tcp;
+        if (file === '/proc/net/tcp6') return tcp6;
+        const m = /^\/proc\/(\d+)\/cmdline$/.exec(file);
+        if (m && procs[m[1]]) return procs[m[1]].cmd;
+        throw new Error('ENOENT');
+      },
+      listDir: (dir) => {
+        if (dir === '/proc') return [...Object.keys(procs), 'net', 'self'];
+        const m = /^\/proc\/(\d+)\/fd$/.exec(dir);
+        if (m && procs[m[1]]) return procs[m[1]].fds.map((_, i) => String(i));
+        throw new Error('ENOENT');
+      },
+      readLink: (file) => {
+        const m = /^\/proc\/(\d+)\/(cwd|fd\/(\d+))$/.exec(file);
+        if (!m || !procs[m[1]]) throw new Error('ENOENT');
+        return m[3] === undefined ? procs[m[1]].cwd : procs[m[1]].fds[Number(m[3])];
+      },
+    };
+  }
+  const ours = { cmd: 'node\0dist/server/main.js\0', cwd: appDir, fds: ['socket:[555]'] };
+
+  it('findet den Dienst dieses Repos ueber Port-Socket, Startdatei und Arbeitsverzeichnis', () => {
+    assert.equal(findServicePidInProc(4317, appDir, fakeProc({ 11: ours })), 11);
+  });
+
+  it('findet den Socket auch ueber tcp6', () => {
+    const io = fakeProc(
+      { 11: ours },
+      tcp.replace('0100007F:10DD', '00000000000000000000000001000000:10DD'),
+    );
+    assert.equal(findServicePidInProc(4317, appDir, io), 11);
+  });
+
+  it('ignoriert fremde Prozesse: anderes Verzeichnis, andere Startdatei, anderer Socket', () => {
+    const procs = {
+      11: { ...ours, cwd: '/other/apps/agent-dashboard' },
+      12: { ...ours, cmd: 'node\0server.js\0' },
+      13: { ...ours, fds: ['socket:[777]'] },
+    };
+    assert.equal(findServicePidInProc(4317, appDir, fakeProc(procs)), null);
+  });
+
+  it('liefert null, wenn nichts auf dem Port lauscht oder /proc nicht lesbar ist', () => {
+    assert.equal(findServicePidInProc(5000, appDir, fakeProc({ 11: ours })), null);
+    const broken = {
+      ...fakeProc({}),
+      readFile: () => {
+        throw new Error('EACCES');
+      },
+    };
+    assert.equal(findServicePidInProc(4317, appDir, broken), null);
   });
 });
 

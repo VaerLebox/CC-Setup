@@ -5,7 +5,7 @@
 // Exit-Codes von --probe und --stop: 0 = läuft bzw. beendet, 2 = läuft nicht, 1 = Fehler.
 // Es wird nie `pnpm install` ausgeführt und nichts außerhalb des Repos verändert.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readlinkSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -87,9 +87,64 @@ export function parseListenerPid(ssOutput) {
   return match ? Number(match[1]) : null;
 }
 
-function listenerPid(port) {
+const SERVICE_ENTRY = 'dist/server/main.js';
+const procIo = {
+  readFile: (file) => readFileSync(file, 'utf8'),
+  listDir: (dir) => readdirSync(dir),
+  readLink: (file) => readlinkSync(file),
+};
+
+/** Inodes aller lauschenden TCP-Sockets (Zustand 0A) auf dem Port, aus /proc/net/tcp und tcp6. */
+function listeningInodes(port, io) {
+  const hexPort = port.toString(16).toUpperCase().padStart(4, '0');
+  const inodes = new Set();
+  for (const table of ['/proc/net/tcp', '/proc/net/tcp6']) {
+    let text = '';
+    try {
+      text = io.readFile(table);
+    } catch {
+      continue; // Tabelle nicht lesbar (z. B. IPv6 aus): die andere kann trotzdem reichen.
+    }
+    for (const line of text.split('\n')) {
+      const cols = line.trim().split(/\s+/);
+      if (cols[3] === '0A' && cols[1]?.endsWith(`:${hexPort}`)) inodes.add(cols[9]);
+    }
+  }
+  return inodes;
+}
+
+/**
+ * Ersatz für `ss`: sucht den Prozess, der (a) den Port-Socket hält, (b) die Dienst-Startdatei
+ * ausführt und (c) im Verzeichnis dieses Repos läuft. Liest nur /proc, kein externes Programm.
+ */
+export function findServicePidInProc(port, appDir, io = procIo) {
+  try {
+    const inodes = listeningInodes(port, io);
+    if (inodes.size === 0) return null;
+    for (const entry of io.listDir('/proc').filter((name) => /^\d+$/.test(name))) {
+      try {
+        const args = io.readFile(`/proc/${entry}/cmdline`).split('\0');
+        if (!args.includes(SERVICE_ENTRY) || io.readLink(`/proc/${entry}/cwd`) !== appDir) continue;
+        const holdsSocket = io
+          .listDir(`/proc/${entry}/fd`)
+          .some((fd) =>
+            inodes.has(/^socket:\[(\d+)\]$/.exec(io.readLink(`/proc/${entry}/fd/${fd}`))?.[1]),
+          );
+        if (holdsSocket) return Number(entry);
+      } catch {
+        continue; // Prozess beendet oder nicht lesbar: nicht unser Kandidat.
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function listenerPid(port, appDir) {
   const result = spawnSync('ss', ['-ltnpH', `sport = :${String(port)}`], { encoding: 'utf8' });
-  return result.status === 0 ? parseListenerPid(result.stdout) : null;
+  const pid = result.status === 0 ? parseListenerPid(result.stdout) : null;
+  return pid ?? findServicePidInProc(port, appDir);
 }
 
 /** Gehört der Prozess zu diesem Repo? Gleiche Startdatei und gleiches Arbeitsverzeichnis. */
@@ -123,10 +178,12 @@ export async function stopDashboard(repoRoot, port, version, deps = {}) {
     log('Das Dashboard läuft nicht.');
     return EXIT_NOT_RUNNING;
   }
-  const pid = state === 'ours' ? findPid(port) : null;
-  if (pid === null || !isOurs(pid, path.join(repoRoot, 'apps', 'agent-dashboard'))) {
+  const appDir = path.join(repoRoot, 'apps', 'agent-dashboard');
+  const pid = state === 'ours' ? findPid(port, appDir) : null;
+  if (pid === null || !isOurs(pid, appDir)) {
     fail(
-      `Auf Port ${String(port)} lauscht kein Dashboard-Dienst dieses Repos. Es wird nichts beendet.`,
+      `Auf Port ${String(port)} lauscht kein Dashboard-Dienst dieses Repos. Es wird nichts beendet. ` +
+        `(Probe: ${state}, PID: ${pid === null ? 'nicht gefunden' : String(pid)}, Verzeichnis: ${appDir})`,
     );
     return EXIT_ERROR;
   }
