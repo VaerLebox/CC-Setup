@@ -215,3 +215,28 @@ export const LOBBY_GONE_MARKER_MS = 10 * 60_000; // Aufräumgrenze im Hook (Kons
    (Text `waiting-for-checks`, Tests für Ton und „!“) – backend
 2. #213 – Hook `.claude/hooks/lobby-event.mjs` und Bedrohungsmodell – geschützt, Marcs Freigabe,
    security – devops. Hängt ab von #212.
+
+## Nachtrag (#243): Fragen-Board steuert den Alarm
+
+- Status: umgesetzt mit Issue #243, ersetzt die Abschnitte 1 und 2 und die Frageerkennung bei
+  `Stop` (R4 und Folgen dazu).
+- **Problem:** Die Merkdatei bei `Stop`, die Fragezeichen-Erkennung und die Präfixliste für
+  Automatik-Eingaben waren Vermutungen. Jede Eingabe von Marc löschte den Alarm, auch eine, die die
+  Frage nicht beantwortet („ich teste kurz“); danach entstand er neu mit Ton.
+- **Entscheidung:** Der Moderator legt offene Fragen an Marc selbst auf ein **Fragen-Board** und
+  nimmt sie erst herunter, wenn Marc geantwortet hat (`node scripts/lobby-board.mjs add|done|list|clear`).
+  Das Board ist die Datei `board-<sessionId>.json` im Zustandsordner (höchstens 5 Einträge, 1 KiB).
+  `needsUser` gilt genau dann, wenn das Board der Sitzung mindestens einen Eintrag hat, der nicht
+  älter als `LOBBY_STALE_WAITING_MS` ist; der Tätigkeitstext folgt wie bisher dem letzten Ereignis.
+- **Ton:** nur bei einer neuen Eintrags-ID (`questionIds` im Snapshot), nicht bei Tätigkeitswechseln
+  und nicht beim Neustart der Lobby. Erlaubnis-Abfragen alarmieren unverändert direkt.
+- **Entfällt:** Merkdatei `needs-user`, Marker `needs-user`, `endsWithQuestion`,
+  `AUTOMATIC_PROMPT_PREFIXES`, Löschen per `UserPromptSubmit`/`Interrupt`/`SessionStart`. `Stop`
+  allein löst keinen Alarm mehr aus.
+- **Sitzungs-ID:** Das Kommando liest `CLAUDE_CODE_SESSION_ID` aus der Bash-Umgebung von Claude
+  Code (entspricht der `session_id` der Hooks, am 13.12.2026 per Abgleich mit der Sitzungsdatei
+  belegt).
+- **Fail-visible:** Ist die Board-Datei beschädigt oder unlesbar, zeigt die Lobby den Alarm.
+- **Folgen:** Die Regel für den Moderator (Frage stellen → `add`, Antwort erhalten → `done`) steht in
+  `.claude/agents/moderator.md` (separat mit Marcs Freigabe). Ohne diese Regel gibt es keinen
+  Frage-Alarm. Klick-Abhaken in der Lobby ist ein möglicher späterer Schritt.

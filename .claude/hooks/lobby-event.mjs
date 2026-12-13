@@ -18,25 +18,6 @@ const MAX_FILE_AGE_MS = 24 * 60 * 60_000;
 const GONE_MARKER_MS = 10 * 60_000;
 const MAX_BACKGROUND_TASKS = 50;
 const MAX_COMMAND_CHARS = 300;
-const MAX_PROMPT_PREFIX_CHARS = 100;
-const QUESTION_TAIL_CHARS = 500;
-// Feste Liste automatischer Eingaben, die kein Mensch getippt hat (ADR 0009, Abschnitt 2). Die
-// Präfixe stammen aus Beobachtung (Transkript der Moderator-Sitzung, Test-Sitzung mit Hook), nicht
-// aus offizieller Doku: Task-Benachrichtigungen beginnen mit <task-notification>. Agenten-
-// Rückmeldungen stehen in der Warteschlange als <agent-message from=...>; "Another Claude session
-// sent a message:" ist die Darstellung davon im Transkript. <system-reminder> sind eingeschobene
-// Systemhinweise. Seit #236: Hand-back-Rumpf und Fortsetzung nach dem Nutzungslimit (Transkript:
-// origin.kind auto-continuation; die Hook-Eingabe hat kein origin-Feld, belegt per Mitschnitt).
-// Ohne Treffer gilt die Eingabe als Marc (Rückfall: Alarm endet früher, nie länger).
-export const AUTOMATIC_PROMPT_PREFIXES = [
-  '<task-notification>',
-  'Another Claude session sent a message:',
-  '<agent-message',
-  '<system-reminder>',
-  '[Subagent hand-back]',
-  'Your claude.ai usage limit has reset.',
-];
-
 const WRITE_EVENTS = [
   'SessionStart',
   'UserPromptSubmit',
@@ -85,7 +66,8 @@ const AGENT_TYPE = /^[A-Za-z0-9:_-]{1,64}$/;
 const SESSION_FILE = /^session-[A-Za-z0-9-]{1,64}\.json$/;
 const AGENT_FILE = /^agent-[A-Za-z0-9_-]{1,64}\.json$/;
 const GONE_FILE = /^gone-[A-Za-z0-9_-]{1,64}\.json$/;
-const NEEDS_USER_FILE = /^needs-user-[A-Za-z0-9-]{1,64}\.json$/;
+// Fragen-Board (scripts/lobby-board.mjs): der Hook schreibt es nie, räumt es aber auf.
+const BOARD_FILE = /^board-[A-Za-z0-9-]{1,64}\.json$/;
 const TEMP_FILE = /^\.tmp-/;
 // Feste Testbefehl-Liste (nur der Anfang des Befehls, ohne verschachtelte Wiederholungen).
 const TEST_COMMAND =
@@ -137,55 +119,6 @@ export function classifyBackgroundTasks(tasks) {
       CHECKS_COMMAND.test(task.command.slice(0, MAX_COMMAND_CHARS).trimStart()),
   );
   return watching ? 'checks' : null;
-}
-
-/** Automatische Eingabe (z. B. Hintergrund-Agent meldet sich) statt Marc; nur der Anfang zählt. */
-export function isAutomaticPrompt(prompt) {
-  if (typeof prompt !== 'string') return false;
-  const start = prompt.slice(0, MAX_PROMPT_PREFIX_CHARS * 2).trimStart();
-  const head = start.slice(0, MAX_PROMPT_PREFIX_CHARS);
-  return AUTOMATIC_PROMPT_PREFIXES.some((prefix) => head.startsWith(prefix));
-}
-
-const TRAILING_MARKUP = new Set([
-  ' ',
-  '\t',
-  '\r',
-  '\n',
-  '*',
-  '_',
-  ')',
-  '"',
-  "'",
-  '`',
-  '\u201D',
-  '\u201C',
-  '\u00BB',
-]);
-
-function trimTrailingMarkup(text) {
-  let end = text.length;
-  while (end > 0 && TRAILING_MARKUP.has(text[end - 1])) end -= 1;
-  return text.slice(0, end);
-}
-
-/**
- * Endet die letzte Antwort mit einer Frage an Marc? Nur die letzten 500 Zeichen, nur der letzte
- * Absatz (nach der letzten Leerzeile) und dessen Ende; nichts davon wird gespeichert. Markdown,
- * Anführungszeichen und Klammern am Ende zählen nicht; eine Klammergruppe ohne "?" nach dem "?"
- * (z. B. "(ja/nein)") ist erlaubt.
- */
-export function endsWithQuestion(message) {
-  if (typeof message !== 'string') return false;
-  const tail = message.slice(-QUESTION_TAIL_CHARS).trimEnd();
-  const blank = tail.lastIndexOf('\n\n');
-  const paragraph = blank < 0 ? tail : tail.slice(blank + 2);
-  const core = trimTrailingMarkup(paragraph);
-  if (core.endsWith('?')) return true;
-  const open = paragraph.lastIndexOf('(');
-  if (open < 0 || !paragraph.trimEnd().endsWith(')')) return false;
-  if (paragraph.slice(open).includes('?')) return false;
-  return trimTrailingMarkup(paragraph.slice(0, open)).endsWith('?');
 }
 
 /** Baut den Datensatz aus einem neuen Objekt; unbekannte Eingabefelder gehen nie hinein. */
@@ -272,7 +205,7 @@ function readSessionIdOf(dir, name) {
 
 function removeSessionFiles(dir, sessionId) {
   removeFile(dir, `session-${sessionId}.json`);
-  removeFile(dir, `needs-user-${sessionId}.json`);
+  removeFile(dir, `board-${sessionId}.json`);
   for (const name of fs.readdirSync(dir)) {
     const ownable = AGENT_FILE.test(name) || GONE_FILE.test(name);
     if (ownable && readSessionIdOf(dir, name) === sessionId) removeFile(dir, name);
@@ -308,20 +241,9 @@ function writeGrave(dir, input, now) {
   removeFile(dir, `agent-${input.agent_id}.json`);
 }
 
-function writeNeedsUser(dir, input, now) {
-  const record = {
-    v: RECORD_VERSION,
-    ts: now.toISOString(),
-    event: 'Stop',
-    sessionId: input.session_id,
-    marker: 'needs-user',
-  };
-  replaceFile(dir, `needs-user-${input.session_id}.json`, JSON.stringify(record));
-}
-
 function removeOldFiles(dir, nowMs) {
   for (const name of fs.readdirSync(dir)) {
-    const known = [SESSION_FILE, AGENT_FILE, GONE_FILE, NEEDS_USER_FILE, TEMP_FILE];
+    const known = [SESSION_FILE, AGENT_FILE, GONE_FILE, BOARD_FILE, TEMP_FILE];
     if (!known.some((pattern) => pattern.test(name))) continue;
     try {
       const stat = fs.lstatSync(path.join(dir, name));
@@ -349,27 +271,13 @@ export function processEvent(input, env, now = new Date()) {
   if (event === 'Notification' && !NOTIFICATIONS.includes(input.notification_type)) return;
   if (event === 'SessionStart') removeOldFiles(dir, now.getTime());
   const isMain = input.agent_id === undefined;
-  // Marc hat geantwortet (oder neu gestartet): Merkdatei weg. Automatik-Eingaben lassen sie stehen.
-  const clearsNeedsUser =
-    isMain &&
-    (event === 'SessionStart' ||
-      event === 'Interrupt' ||
-      (event === 'UserPromptSubmit' && !isAutomaticPrompt(input.prompt)));
-  if (clearsNeedsUser) removeFile(dir, `needs-user-${input.session_id}.json`);
   // Grabstein vorhanden: späte Ereignisse dieses Agenten dürfen keine Datei mehr anlegen.
   if (!isMain && fs.existsSync(path.join(dir, `gone-${input.agent_id}.json`))) return;
   const content = JSON.stringify(buildRecord(input, event, now));
   if (Buffer.byteLength(content) > MAX_RECORD_BYTES) return;
   const name = isMain ? `session-${input.session_id}.json` : `agent-${input.agent_id}.json`;
   replaceFile(dir, name, content);
-  if (event === 'Stop' && isMain) {
-    // Ohne Hintergrund-Aufgaben immer Alarm; mit ihnen nur, wenn die Antwort mit einer Frage endet.
-    const alarm =
-      classifyBackgroundTasks(input.background_tasks) === null ||
-      endsWithQuestion(input.last_assistant_message);
-    if (alarm) writeNeedsUser(dir, input, now);
-    removeOldGraves(dir, now.getTime());
-  }
+  if (event === 'Stop' && isMain) removeOldGraves(dir, now.getTime());
 }
 
 /** Liest stdin bis Ende, höchstens 64 KiB und 1 s; sonst null (Ereignis entfällt, D-1). */

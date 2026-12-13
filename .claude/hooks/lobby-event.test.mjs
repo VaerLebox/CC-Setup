@@ -347,6 +347,8 @@ describe('Dateien und Aufräumen (I-4, T-2)', () => {
     run(sample('Stop'));
     run(sample('SubagentStart', { agent_id: AGENT, agent_type: 'x' }));
     run({ ...sample('Stop'), session_id: 'other-1' });
+    writeFileSync(path.join(lobbyDir, `board-${SESSION}.json`), '{}');
+    writeFileSync(path.join(lobbyDir, 'board-other-1.json'), '{}');
     run({
       ...sample('SubagentStart', { agent_id: 'zzz', agent_type: 'x' }),
       session_id: 'other-1',
@@ -358,7 +360,7 @@ describe('Dateien und Aufräumen (I-4, T-2)', () => {
       'agent-gross.json',
       'agent-kaputt.json',
       'agent-zzz.json',
-      'needs-user-other-1.json',
+      'board-other-1.json',
       'session-other-1.json',
     ]);
   });
@@ -366,14 +368,16 @@ describe('Dateien und Aufräumen (I-4, T-2)', () => {
   it('SessionStart löscht Dateien älter als 24 h, behält frische', () => {
     run({ ...sample('Stop'), session_id: 'old-1' });
     run({ ...sample('Stop'), session_id: 'new-1' });
+    writeFileSync(path.join(lobbyDir, 'board-old-1.json'), '{}');
+    writeFileSync(path.join(lobbyDir, 'board-new-1.json'), '{}');
     const old = new Date(Date.now() - 25 * 60 * 60_000);
-    for (const name of ['session-old-1.json', 'needs-user-old-1.json']) {
+    for (const name of ['session-old-1.json', 'board-old-1.json']) {
       utimesSync(path.join(lobbyDir, name), old, old);
     }
     run(sample('SessionStart', { source: 'startup' }));
     assert.deepEqual(
       files(),
-      ['needs-user-new-1.json', 'session-new-1.json', `session-${SESSION}.json`].sort(),
+      ['board-new-1.json', 'session-new-1.json', `session-${SESSION}.json`].sort(),
     );
   });
 
@@ -460,7 +464,7 @@ describe('Dateien und Aufräumen (I-4, T-2)', () => {
         }),
     );
     assert.ok((await Promise.all(runs)).every((code) => code === 0));
-    assert.deepEqual(files(), [`needs-user-${SESSION}.json`, `session-${SESSION}.json`]);
+    assert.deepEqual(files(), [`session-${SESSION}.json`]);
     assert.equal(readRecord(`session-${SESSION}.json`).v, 1);
   });
 });
@@ -495,10 +499,9 @@ describe('Zeitgrenzen (D-1)', () => {
 });
 
 const stopWith = (tasks, extra = {}) => sample('Stop', { background_tasks: tasks, ...extra });
-const NEEDS = `needs-user-${SESSION}.json`;
 const GONE = `gone-${AGENT}.json`;
 
-describe('Stop: waitingOn und Merkdatei (ADR 0009, Abschnitte 1 und 3)', () => {
+describe('Stop: waitingOn, nie eine Merkdatei (ADR 0009, Abschnitt 1; Nachtrag #243)', () => {
   const waiting = {
     'Subagent läuft': [[{ type: 'subagent', id: 'x' }], 'agents'],
     'Subagent hinter vielen Einträgen': [
@@ -521,7 +524,7 @@ describe('Stop: waitingOn und Merkdatei (ADR 0009, Abschnitte 1 und 3)', () => {
     Semikolon: [[{ type: 'shell', command: 'cd /x; gh run watch' }], 'checks'],
   };
   for (const [name, [tasks, expected]] of Object.entries(waiting)) {
-    it(`${name}: waitingOn ${expected}, keine Merkdatei`, () => {
+    it(`${name}: waitingOn ${expected}`, () => {
       run(stopWith(tasks));
       assert.equal(readRecord(`session-${SESSION}.json`).waitingOn, expected);
       assert.deepEqual(files(), [`session-${SESSION}.json`]);
@@ -538,91 +541,23 @@ describe('Stop: waitingOn und Merkdatei (ADR 0009, Abschnitte 1 und 3)', () => {
     'leere Liste': [],
   };
   for (const [name, tasks] of Object.entries(alarm)) {
-    it(`${name}: Merkdatei, kein waitingOn`, () => {
+    it(`${name}: kein waitingOn`, () => {
       run(stopWith(tasks));
       assert.equal(readRecord(`session-${SESSION}.json`).waitingOn, undefined);
-      const marker = readRecord(NEEDS);
-      assert.deepEqual(
-        { event: marker.event, marker: marker.marker, sessionId: marker.sessionId },
-        { event: 'Stop', marker: 'needs-user', sessionId: SESSION },
-      );
+      assert.deepEqual(files(), [`session-${SESSION}.json`]);
     });
   }
 
-  it('background_tasks fehlt oder ist kein Array: Merkdatei', () => {
-    run(sample('Stop'));
-    assert.ok(existsSync(path.join(lobbyDir, NEEDS)));
-    rmSync(path.join(lobbyDir, NEEDS));
-    run(stopWith({ type: 'subagent' }));
-    assert.ok(existsSync(path.join(lobbyDir, NEEDS)));
-  });
-
-  describe('Frage an Marc bei laufenden Hintergrund-Aufgaben', () => {
-    const agents = [{ type: 'subagent' }];
-    const ask = (text) => stopWith(agents, { last_assistant_message: text });
-    const hasMarker = () => existsSync(path.join(lobbyDir, NEEDS));
-
-    it('letzter Absatz endet mit "?": Merkdatei, waitingOn bleibt', () => {
-      run(ask('Ergebnis steht.\n\nSoll ich mergen?'));
-      assert.ok(hasMarker());
-      assert.equal(readRecord(`session-${SESSION}.json`).waitingOn, 'agents');
-    });
-    it('Leerraum nach dem Fragezeichen und lange Antwort: Frage zählt', () => {
-      run(ask(`${'x'.repeat(5000)}\n\nWeiter so?  \n`));
-      assert.ok(hasMarker());
-    });
-    it('Frage nur im vorletzten Absatz, Ende ohne Fragezeichen: keine Merkdatei', () => {
-      run(ask('Soll ich mergen?\n\nIch warte auf den Agenten.'));
-      assert.ok(!hasMarker());
-    });
-    it('Frage nur weit vor den letzten 500 Zeichen: keine Merkdatei', () => {
-      run(ask(`Frage?\n\n${'x'.repeat(600)}`));
-      assert.ok(!hasMarker());
-    });
-    for (const text of [
-      'Ok.\n\n**Soll ich mergen?**',
-      'Ok.\n\nSoll ich mergen? (ja/nein)',
-      'Ok.\n\nSoll ich "mergen?"',
-      'Ok.\n\nSoll ich `mergen?`',
-      'Ok.\n\n_Soll ich mergen?_',
-      '(Soll ich mergen?)',
-      'Ok.\n\nSoll ich \u201Cmergen?\u201D',
-      'Ok.\n\nErste Zeile\nzweite Zeile, mergen?',
-      `Ok.\n\n${'x'.repeat(600)} mergen?`,
-    ]) {
-      it(`Frage erkannt: ${JSON.stringify(text.slice(-30))}`, () => {
-        run(ask(text));
-        assert.ok(hasMarker());
-      });
-    }
-    it('"Fertig." ist keine Frage', () => {
-      run(ask('Ok.\n\nFertig.'));
-      assert.ok(!hasMarker());
-    });
-    it('kein oder kaputtes last_assistant_message: keine Merkdatei', () => {
-      run(stopWith(agents));
-      assert.ok(!hasMarker());
-      run(ask(42));
-      assert.ok(!hasMarker());
-    });
-    it('Frage ohne Hintergrund-Aufgaben: Merkdatei wie bisher', () => {
-      run(stopWith([], { last_assistant_message: 'Fertig.' }));
-      assert.ok(hasMarker());
-    });
-    it('Text wird nie gespeichert', () => {
-      run(ask('Geheimer Satz?'));
-      assert.ok(!readFileSync(path.join(lobbyDir, NEEDS), 'utf8').includes('Geheimer'));
-      assert.ok(
-        !readFileSync(path.join(lobbyDir, `session-${SESSION}.json`), 'utf8').includes('Geheimer'),
-      );
-    });
+  it('Stop schreibt keine Merkdatei mehr, auch nicht mit Frage am Ende', () => {
+    run(stopWith([], { last_assistant_message: 'Soll ich mergen?' }));
+    run(stopWith([{ type: 'subagent' }], { last_assistant_message: 'Soll ich mergen?' }));
+    assert.deepEqual(files(), [`session-${SESSION}.json`]);
   });
 
   it('nur die ersten 50 Einträge zählen', () => {
     const tasks = Array.from({ length: 50 }, () => ({ type: 'shell', command: 'sleep 1' }));
     run(stopWith([...tasks, { type: 'subagent' }]));
     assert.equal(readRecord(`session-${SESSION}.json`).waitingOn, undefined);
-    assert.ok(existsSync(path.join(lobbyDir, NEEDS)));
   });
 
   it('riesige, verschachtelte und kaputte background_tasks: Exit 0, gültige Dateien', () => {
@@ -637,23 +572,13 @@ describe('Stop: waitingOn und Merkdatei (ADR 0009, Abschnitte 1 und 3)', () => {
       assert.equal(result.stdout, '');
       assert.equal(result.stderr, '');
     }
-    assert.ok(existsSync(path.join(lobbyDir, NEEDS)));
+    assert.deepEqual(files(), [`session-${SESSION}.json`]);
   });
 
   it('Stop mit agent_id: keine Merkdatei, kein waitingOn', () => {
     run(stopWith([], { agent_id: AGENT, agent_type: 'x' }));
     assert.deepEqual(files(), [`agent-${AGENT}.json`]);
     assert.equal(readRecord(`agent-${AGENT}.json`).waitingOn, undefined);
-  });
-
-  it('zwei Sitzungen: Merkdateien strikt je sessionId', () => {
-    run(stopWith([]));
-    run({ ...stopWith([]), session_id: 'other-1' });
-    run({ ...sample('UserPromptSubmit', { prompt: 'hallo' }), session_id: 'other-1' });
-    assert.deepEqual(
-      files().filter((n) => n.startsWith('needs-user-')),
-      [NEEDS],
-    );
   });
 
   it('Befehl und Aufgabentexte werden nie gespeichert', () => {
@@ -672,93 +597,44 @@ describe('Stop: waitingOn und Merkdatei (ADR 0009, Abschnitte 1 und 3)', () => {
   });
 });
 
-describe('Merkdatei löschen und behalten (ADR 0009, Abschnitt 2)', () => {
-  const needs = () => existsSync(path.join(lobbyDir, NEEDS));
-  beforeEach(() => run(stopWith([])));
-
-  it('UserPromptSubmit von Marc löscht sie, Sitzungsdatei wird geschrieben', () => {
-    run(sample('UserPromptSubmit', { prompt: 'weiter bitte' }));
-    assert.equal(needs(), false);
-    assert.equal(readRecord(`session-${SESSION}.json`).event, 'UserPromptSubmit');
-  });
-
-  it('UserPromptSubmit ohne prompt-Text zählt als Marc', () => {
-    run(sample('UserPromptSubmit'));
-    assert.equal(needs(), false);
-  });
-
-  // Die Präfixe stammen aus Beobachtung der Moderator-Sitzung, nicht aus offizieller Doku.
-  const automatic = [
-    '<task-notification>x',
-    '  \n<task-notification> y',
-    'Another Claude session sent a message:\n<agent-message from="reviewer">ok</agent-message>',
-    '<agent-message from="a7a01b49dbd7e617b">\n[Subagent hand-back] text',
-    '<system-reminder>\nhinweis',
-    // Mitschnitt (Transkript origin.kind): Hand-back-Rumpf ohne Rahmen, Fortsetzung nach dem Limit.
-    '[Subagent hand-back] The text below is the final report of a subagent',
-    'Your claude.ai usage limit has reset. Continue the task you were working on',
-  ];
-  for (const prompt of automatic) {
-    it(`Automatik-Präfix ${JSON.stringify(prompt)} lässt sie stehen`, () => {
-      run(sample('UserPromptSubmit', { prompt }));
-      assert.equal(needs(), true);
-      assert.equal(readRecord(`session-${SESSION}.json`).event, 'UserPromptSubmit');
-    });
-  }
-
-  it('Stop(needs-user), Automatik-Eingabe, Stop mit Hintergrund-Aufgaben: Merkdatei bleibt', () => {
-    run(sample('UserPromptSubmit', { prompt: '<agent-message from="x">\n[Subagent hand-back]' }));
-    run(stopWith([{ type: 'subagent', id: 'x' }]));
-    run(sample('UserPromptSubmit', { prompt: '<task-notification>\n<task-id>x' }));
-    run(stopWith([{ type: 'shell', command: 'gh pr checks 1 --watch' }]));
-    assert.equal(needs(), true);
-    assert.equal(readRecord(`session-${SESSION}.json`).waitingOn, 'checks');
-  });
-
-  it('Präfix nicht am Anfang oder hinter 100 Zeichen zählt als Marc', () => {
-    run(sample('UserPromptSubmit', { prompt: 'bitte <task-notification>' }));
-    assert.equal(needs(), false);
-    run(stopWith([]));
-    run(sample('UserPromptSubmit', { prompt: `${' x'.repeat(60)}<task-notification>` }));
-    assert.equal(needs(), false);
-  });
-
-  for (const event of ['Interrupt', 'SessionStart']) {
-    it(`${event} löscht sie`, () => {
-      run(sample(event));
-      assert.equal(needs(), false);
-    });
-  }
-
-  it('SessionEnd löscht Merkdatei und Grabsteine der Sitzung, nicht fremde', () => {
-    run(sample('SubagentStop', { agent_id: AGENT }));
-    run({ ...sample('SubagentStop', { agent_id: 'fremd' }), session_id: 'other-1' });
-    run({ ...stopWith([]), session_id: 'other-1' });
-    run(sample('SessionEnd'));
-    assert.deepEqual(files(), [
-      'gone-fremd.json',
-      'needs-user-other-1.json',
-      'session-other-1.json',
-    ]);
+describe('Fragen-Board und Hook (Nachtrag #243)', () => {
+  const BOARD = `board-${SESSION}.json`;
+  const board = () => existsSync(path.join(lobbyDir, BOARD));
+  beforeEach(() => {
+    mkdirSync(lobbyDir, { recursive: true });
+    writeFileSync(path.join(lobbyDir, BOARD), '{}');
   });
 
   const keeping = [
+    ['UserPromptSubmit', { prompt: 'ich teste kurz' }],
+    ['SessionStart', { source: 'resume' }],
+    ['Interrupt', {}],
+    ['Stop', { background_tasks: [] }],
     ['PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }],
     ['PostToolUse', { tool_name: 'Read' }],
-    ['PostToolUseFailure', { tool_name: 'Read' }],
     ['PermissionRequest', { tool_name: 'Edit' }],
     ['Notification', { notification_type: 'permission_prompt' }],
-    ['SubagentStart', { agent_id: AGENT, agent_type: 'x' }],
-    ['SubagentStop', { agent_id: AGENT, agent_type: 'x' }],
     ['StopFailure', { error: 'rate_limit' }],
-    ['UserPromptSubmit', { prompt: 'hi', agent_id: AGENT }],
   ];
   for (const [event, extra] of keeping) {
-    it(`${event} lässt sie stehen`, () => {
+    it(`${event} lässt das Board stehen und schreibt keine Merkdatei`, () => {
       run(sample(event, extra));
-      assert.equal(needs(), true);
+      assert.equal(board(), true);
+      assert.deepEqual(
+        files().filter((n) => n.startsWith('needs-user-')),
+        [],
+      );
     });
   }
+
+  it('SessionEnd löscht Board und Grabsteine der Sitzung, nicht fremde', () => {
+    run(sample('SubagentStop', { agent_id: AGENT }));
+    run({ ...sample('SubagentStop', { agent_id: 'fremd' }), session_id: 'other-1' });
+    run({ ...stopWith([]), session_id: 'other-1' });
+    writeFileSync(path.join(lobbyDir, 'board-other-1.json'), '{}');
+    run(sample('SessionEnd'));
+    assert.deepEqual(files(), ['board-other-1.json', 'gone-fremd.json', 'session-other-1.json']);
+  });
 });
 
 describe('Grabsteine (ADR 0009, Abschnitt 4)', () => {
@@ -809,11 +685,12 @@ describe('Grabsteine (ADR 0009, Abschnitt 4)', () => {
     });
   }
 
-  it('SessionStart löscht alte Grabsteine und Merkdateien (24 h)', () => {
+  it('SessionStart löscht alte Grabsteine und Boards (24 h)', () => {
     run({ ...stopWith([]), session_id: 'old-1' });
     run({ ...sample('SubagentStop', { agent_id: 'alt2' }), session_id: 'old-1' });
+    writeFileSync(path.join(lobbyDir, 'board-old-1.json'), '{}');
     const old = new Date(Date.now() - 25 * 60 * 60_000);
-    for (const name of ['needs-user-old-1.json', 'gone-alt2.json']) {
+    for (const name of ['board-old-1.json', 'gone-alt2.json']) {
       utimesSync(path.join(lobbyDir, name), old, old);
     }
     run(sample('SessionStart', { source: 'startup' }));

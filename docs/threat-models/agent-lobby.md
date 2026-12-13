@@ -153,20 +153,15 @@ Kennungen werden in den Akzeptanzkriterien der Teil-Issues referenziert.
 
 Neue Eingaben des Hooks, alle nur gegen feste Muster geprüft und **nie gespeichert**:
 
-| Eingabe                                                                        | Genutzt für                                                                        | Grenzen                                                                             |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `background_tasks` (nur bei `Stop`)                                            | `waitingOn` (`agents`/`checks`) oder Merkdatei                                     | höchstens 50 Einträge, nur `type` und die ersten 300 Zeichen von `command`          |
-| `prompt` (bei `UserPromptSubmit`)                                              | Marc oder Automatik, nur der Anfang (erste 100 Zeichen)                            | Vergleich mit fester Präfixliste, kein Speichern, kein Protokoll                    |
-| `last_assistant_message` (nur bei `Stop`, Moderator, mit Hintergrund-Aufgaben) | Frage an Marc: endet der letzte Absatz mit „?“, Merkdatei trotz laufender Aufgaben | nur die letzten 500 Zeichen, nur Endzeichen geprüft, kein Speichern, kein Protokoll |
-| `description`, `agent_type` (Tasks)                                            | nichts                                                                             | werden nicht gelesen                                                                |
+| Eingabe                             | Genutzt für                     | Grenzen                                                                    |
+| ----------------------------------- | ------------------------------- | -------------------------------------------------------------------------- |
+| `background_tasks` (nur bei `Stop`) | `waitingOn` (`agents`/`checks`) | höchstens 50 Einträge, nur `type` und die ersten 300 Zeichen von `command` |
+| `description`, `agent_type` (Tasks) | nichts                          | werden nicht gelesen                                                       |
 
 Neue Dateien im Zustandsordner (gleiche Schutzmaßnahmen wie bisher: Ordner `0700`, Dateien `0600`,
 höchstens 1 KiB, atomar ersetzt, Dienst begrenzt auf 50 Dateien und 24 h):
 
-- `needs-user-<sessionId>.json`: Merkdatei „braucht Marc“, nur Felder `v`, `ts`, `event`,
-  `sessionId`, `marker`. Je Sitzung genau eine; gelöscht bei Marcs Eingabe, `Interrupt`,
-  `SessionStart`, `SessionEnd` und Alterung. Nie durch Werkzeug-, Notification- oder
-  Subagent-Ereignisse.
+- `needs-user-<sessionId>.json` entfällt seit #243 (siehe Abschnitt „Fragen-Board“).
 - `gone-<agentId>.json`: Grabstein, nur IDs und feste Kennwerte. Erst schreiben, dann
   `agent-<id>.json` löschen; spätere Ereignisse des Agenten legen keine Agentendatei mehr an.
   Grabsteine älter als 10 min werden bei `SubagentStop` und `Stop` samt Agentendatei gelöscht,
@@ -174,14 +169,14 @@ höchstens 1 KiB, atomar ersetzt, Dienst begrenzt auf 50 Dateien und 24 h):
 
 Bedrohungen und Gegenmaßnahmen (Tests in `.claude/hooks/lobby-event.test.mjs`):
 
-| ID  | Bedrohung                                                                                 | Gegenmaßnahme                                                                                                                                 |
-| --- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| T-6 | Riesige oder verschachtelte `background_tasks`, sehr lange `command` (ReDoS, Absturz).    | Nur Array, höchstens 50 Einträge, `command` auf 300 Zeichen gekürzt, Regex ohne Verschachtelung (linear); jeder Fehler endet in Exit 0 (T-1). |
-| T-7 | Befehls- oder Prompt-Text landet in Dateien (I-1).                                        | Es werden nur Ergebnisse (`waitingOn`, Markerart) und geprüfte IDs geschrieben; Test mit Geheimnis in `command`, `description`, `agent_type`. |
-| T-8 | Pfadzeichen in `session_id`/`agent_id` führen zu fremden Dateinamen.                      | IDs werden wie bisher gegen feste Muster geprüft, sonst entfällt das Ereignis; Dateinamen nur aus geprüften IDs.                              |
-| D-5 | Geister durch Hook-Aufrufe in beliebiger Reihenfolge (`PostToolUse` nach `SubagentStop`). | Grabstein vor dem Löschen; Hook legt für Agenten mit Grabstein keine Datei an; die Ableitung ignoriert sie ebenfalls (#212).                  |
-| D-6 | Grabsteine und Merkdateien füllen die 50-Dateien-Grenze und verdrängen echte Mitglieder.  | Aufräumen nach 10 min (`LOBBY_GONE_MARKER_MS`), 24-h-Alterung bei `SessionStart` für alle Dateimuster, `SessionEnd` löscht je Sitzung.        |
-| S-5 | Gefälschte Merkdatei (A4) erzeugt Dauer-Alarm.                                            | Wie S-4: Dateirechte, strenge Validierung im Dienst, Alarm erlischt nach 4 h; ohnehin nur Anzeige und Ton (gedrosselt, D-3).                  |
+| ID  | Bedrohung                                                                                  | Gegenmaßnahme                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| T-6 | Riesige oder verschachtelte `background_tasks`, sehr lange `command` (ReDoS, Absturz).     | Nur Array, höchstens 50 Einträge, `command` auf 300 Zeichen gekürzt, Regex ohne Verschachtelung (linear); jeder Fehler endet in Exit 0 (T-1). |
+| T-7 | Befehls- oder Prompt-Text landet in Dateien (I-1).                                         | Es werden nur Ergebnisse (`waitingOn`, Markerart) und geprüfte IDs geschrieben; Test mit Geheimnis in `command`, `description`, `agent_type`. |
+| T-8 | Pfadzeichen in `session_id`/`agent_id` führen zu fremden Dateinamen.                       | IDs werden wie bisher gegen feste Muster geprüft, sonst entfällt das Ereignis; Dateinamen nur aus geprüften IDs.                              |
+| D-5 | Geister durch Hook-Aufrufe in beliebiger Reihenfolge (`PostToolUse` nach `SubagentStop`).  | Grabstein vor dem Löschen; Hook legt für Agenten mit Grabstein keine Datei an; die Ableitung ignoriert sie ebenfalls (#212).                  |
+| D-6 | Grabsteine und Board-Dateien füllen die 50-Dateien-Grenze und verdrängen echte Mitglieder. | Aufräumen nach 10 min (`LOBBY_GONE_MARKER_MS`), 24-h-Alterung bei `SessionStart` für alle Dateimuster, `SessionEnd` löscht je Sitzung.        |
+| S-5 | Gefälschte Board-Datei (A4) erzeugt Dauer-Alarm.                                           | Wie S-4: Dateirechte, strenge Validierung im Dienst, Alarm erlischt nach 4 h; ohnehin nur Anzeige und Ton (gedrosselt, D-3).                  |
 
 ### Bekannte Grenzen und Rückfallverhalten
 
@@ -189,24 +184,47 @@ Bedrohungen und Gegenmaßnahmen (Tests in `.claude/hooks/lobby-event.test.mjs`):
   oder nach `&&`/`;`, nach `trimStart` und mit optionalem `timeout <n> `-Präfix. Nicht erkannt
   werden z. B. Subshells, `env X=1 gh …`, `watch gh …`, Pipes oder Befehle nach `||`. Folge: Alarm
   statt „wartet auf GitHub-Prüfungen“, also zu laut, nie zu leise.
-- **Präfixliste für Automatik-Eingaben:** `UserPromptSubmit` unterscheidet Marc und Automatik nicht
-  per Feld. Der Hook prüft nur, ob der Prompt (nach `trimStart`, erste 100 Zeichen) mit einem
-  Eintrag aus `AUTOMATIC_PROMPT_PREFIXES` beginnt; Startwerte `<task-notification>` (Task-
-  Benachrichtigungen) und `Another Claude session sent a message:` (Rückmeldungen von
-  Hintergrund-Agenten, danach `<agent-message from=…>`), seit #232 auch `<agent-message` (so
-  steht die Rückmeldung in der Warteschlange) und `<system-reminder>`, seit #236 auch
-  `[Subagent hand-back]` und `Your claude.ai usage limit has reset.` (Fortsetzung nach dem Limit).
-  Beleg #236: Die Hook-Eingabe von `UserPromptSubmit` hat nur `session_id`, `transcript_path`, `cwd`,
-  `prompt_id`, `permission_mode`, `hook_event_name`, `prompt`; kein `origin`-Feld (Mitschnitt). Die Präfixe stammen aus Beobachtung der
-  Moderator-Sitzung, nicht aus offizieller Doku; es sind keine dokumentierten Eigenschaften von
-  Claude Code. Veraltet es, gilt
-  jede Automatik-Eingabe als Marc: Der Alarm endet früher, es entsteht nie ein Dauer-Alarm. Ein
-  falscher Treffer (Marc beginnt seinen Text mit dem Präfix) hält den Alarm nur bis zur nächsten
-  Eingabe ohne Präfix.
-- **Kein zweiter Ton** bei erneutem `Stop`, solange die Merkdatei besteht (gewollt, ADR 0009 R4).
 - **Verspätete Hook-Aufrufe** nach mehr als 10 min (nach dem Aufräumen des Grabsteins) könnten
   eine Agentendatei neu anlegen; sie altert nach 30 min aus. Praktisch unerreichbar, da async-Hooks
   nach Sekunden eintreffen.
+
+## Ergänzung: Fragen-Board statt Merkdatei (#243, ADR 0009 Nachtrag)
+
+Der Alarm „wartet auf dich“ kommt nicht mehr aus Vermutungen des Hooks. Entfallen sind die Merkdatei
+`needs-user-<sessionId>.json`, die Fragezeichen-Erkennung (`last_assistant_message`) und die
+Präfixliste automatischer Eingaben (`prompt`); der Hook liest diese Felder nicht mehr, und damit
+entfällt die Fläche für T-7 (Texte in Dateien) bei diesen Feldern.
+
+Neue Datei `board-<sessionId>.json` im Zustandsordner. Sie wird **nicht vom Hook**, sondern vom
+Kommando `scripts/lobby-board.mjs` geschrieben (Aufrufer: der Moderator in seiner Bash-Umgebung):
+
+- Inhalt: `v`, `sessionId`, `entries` (höchstens 5 mit `id` `^[A-Za-z0-9_-]{1,24}$`, `text` 1 bis 60
+  Zeichen aus Buchstaben, Ziffern, Leerzeichen und `. , : ; ! ? ( ) / ' " + _ # -`, `ts`); höchstens
+  1 KiB, Ordner `0700`, Datei `0600`, atomar ersetzt (O_EXCL, O_NOFOLLOW, rename).
+- Die Sitzungs-ID kommt nur aus `CLAUDE_CODE_SESSION_ID` und wird gegen `^[A-Za-z0-9-]{1,64}$`
+  geprüft, nie aus Argumenten; Dateinamen entstehen nur aus geprüften IDs.
+- Der Dienst liest die Datei wie alle anderen (kein Symlink, höchstens 1 KiB, reguläre Datei) und
+  prüft sie streng mit `parseLobbyBoard`. In den Snapshot gelangen nur die IDs (`questionIds`),
+  nie der Text.
+- `needsUser` gilt, solange die Sitzung mindestens einen Eintrag hat, der höchstens
+  `LOBBY_STALE_WAITING_MS` (4 h) alt ist. `SessionEnd` löscht die Datei, 24-h-Alterung bei
+  `SessionStart` räumt Reste auf.
+- Ton nur, wenn eine ID neu im Snapshot erscheint (Vergleich mit dem vorigen Snapshot, nach
+  Neustart der Lobby kein Ton für Bekanntes).
+
+| ID   | Bedrohung                                                                          | Gegenmaßnahme                                                                                                                                      |
+| ---- | ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T-9  | Ungültige oder bösartige ID/Text (Pfadzeichen, Steuerzeichen, riesig) im Kommando. | Feste Muster und Längen, Ablehnung mit fester Meldung ohne Pfade; Test in `scripts/lobby-board.test.mjs`; Dienst prüft erneut (`parseLobbyBoard`). |
+| T-10 | Beschädigte, zu große oder unlesbare Board-Datei verbirgt eine offene Frage.       | Fail-visible: Der Dienst zeigt den Alarm mit Ersatz-ID `unreadable` und meldet einen festen Fehlertext; `add`/`clear` ersetzen die Datei.          |
+| S-6  | Fremde oder gefälschte Board-Datei (A4) erzeugt Dauer-Alarm oder Dauer-Ton.        | Wie S-5: Dateirechte, strenge Validierung, Symlinks und Nicht-Dateien werden ignoriert, Alarm erlischt nach 4 h, Ton gedrosselt (D-3).             |
+| D-7  | Vergessene Einträge halten den Alarm dauerhaft.                                    | 4-h-Grenze je Eintrag, `SessionEnd` räumt auf, höchstens 5 Einträge und 1 KiB je Sitzung.                                                          |
+
+Bekannte Grenzen: Der Alarm hängt davon ab, dass der Moderator Fragen auf das Board legt und wieder
+herunternimmt (Regel in `.claude/agents/moderator.md`, Vorschlag im PR #243); vergisst er `add`,
+gibt es keinen Alarm für Fragen. Erlaubnis-Abfragen (`permission_prompt`, `elicitation_dialog`,
+`agent_needs_input`) alarmieren unverändert direkt über ihren Zustand. Das Board gehört zur Sitzung
+des Moderators; Unter-Agenten haben dieselbe Sitzungs-ID und könnten es theoretisch ebenfalls
+schreiben (gleicher Benutzer, kein Vertrauensbruch).
 
 ## Ergänzung: 5-Stunden-Nutzung per Statuszeile (#224, ADR 0010)
 

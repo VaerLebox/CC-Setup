@@ -3,12 +3,15 @@ import { constants } from 'node:fs';
 import { lstat, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  LOBBY_BOARD_VERSION,
   LOBBY_MAX_RECORDS,
   LOBBY_USAGE_FILE,
   LOBBY_MAX_RECORD_BYTES,
   buildLobbySnapshot,
+  parseLobbyBoard,
   parseLobbyMemberRecord,
   parseLobbyUsage,
+  type LobbyBoard,
   type LobbyMemberRecord,
   type LobbyUsageRecord,
   type LobbySnapshot,
@@ -20,7 +23,7 @@ import { REPO_ROOT } from './snapshot-source.js';
 // Auf Windows nicht definiert; dort wird nach dem Öffnen auf Symlinks geprüft.
 const NOFOLLOW = (constants as { O_NOFOLLOW?: number }).O_NOFOLLOW ?? 0;
 const NONBLOCK = (constants as { O_NONBLOCK?: number }).O_NONBLOCK ?? 0;
-const MEMBER_FILE = /^(?:session|agent|needs-user|gone)-[A-Za-z0-9_-]{1,64}\.json$/;
+const MEMBER_FILE = /^(?:session|agent|board|gone)-[A-Za-z0-9_-]{1,64}\.json$/;
 export const AGENTS_CACHE_MS = 60_000;
 
 // Fester Meldungskatalog (I-3): keine Pfade, keine Rohausgaben.
@@ -103,8 +106,8 @@ function isExpiredUsage(text: string): boolean {
 interface FolderRead {
   /** Inhalt von usage-5h.json; null: fehlt, nicht lesbar, Symlink oder zu groß (kein Fehler). */
   usageText?: string | null;
-  /** null: Datei nicht lesbar/zu groß/keine reguläre Datei */
-  texts: (string | null)[];
+  /** text null: Datei nicht lesbar/zu groß/keine reguläre Datei */
+  texts: { name: string; text: string | null }[];
   folderError: boolean;
   /** Mehr passende Dateien als LOBBY_MAX_RECORDS: die ältesten wurden weggelassen. */
   truncated?: boolean;
@@ -143,13 +146,13 @@ async function newestFiles(dir: string): Promise<{ names: string[]; truncated: b
 }
 
 async function readFolder(dir: string, readFile: FileReader): Promise<FolderRead> {
-  const texts: (string | null)[] = [];
+  const texts: FolderRead['texts'] = [];
   const { names, truncated } = await newestFiles(dir);
   for (const name of names) {
     try {
-      texts.push(await readFile(path.join(dir, name)));
+      texts.push({ name, text: await readFile(path.join(dir, name)) });
     } catch (error) {
-      if (!isMissing(error)) texts.push(null); // Gelöscht während des Lesens: stillschweigend weg.
+      if (!isMissing(error)) texts.push({ name, text: null }); // Gelöscht während des Lesens: stillschweigend weg.
     }
   }
   let usageText: string | null = null;
@@ -159,6 +162,16 @@ async function readFolder(dir: string, readFile: FileReader): Promise<FolderRead
     // Anzeige ist Beiwerk: fehlend oder nicht lesbar heißt nur „kein Wert“.
   }
   return { texts, folderError: false, truncated, usageText };
+}
+
+/** Ersatz für eine unlesbare Board-Datei: ein Eintrag, damit der Alarm sichtbar bleibt. */
+function unreadableBoard(name: string, now: Date): LobbyBoard {
+  const sessionId = name.slice('board-'.length, -'.json'.length);
+  return {
+    v: LOBBY_BOARD_VERSION,
+    sessionId,
+    entries: [{ id: 'unreadable', text: 'unreadable', ts: now.toISOString() }],
+  };
 }
 
 export type FileReader = (file: string) => Promise<string | null>;
@@ -253,7 +266,18 @@ export function createLobbySource(options: LobbySourceOptions = {}): () => Promi
       log('source error: lobby/truncated');
       addError(TRUNCATED_MESSAGE);
     }
-    for (const text of texts) {
+    const boards: LobbyBoard[] = [];
+    for (const { name, text } of texts) {
+      if (name.startsWith('board-')) {
+        // Fail-visible: eine nicht lesbare oder beschädigte Board-Datei zeigt den Alarm.
+        const board = text === null ? null : parseLobbyBoard(text);
+        if (board === null) {
+          log('source error: lobby/board');
+          addError(INVALID_MESSAGE);
+        }
+        boards.push(board ?? unreadableBoard(name, time));
+        continue;
+      }
       if (text === null) {
         log('source error: lobby/file');
         addError(FILE_MESSAGE);
@@ -273,6 +297,7 @@ export function createLobbySource(options: LobbySourceOptions = {}): () => Promi
       agentList?.agents ?? [],
       time,
       usageAt(usageText, time),
+      boards,
     );
     if (agentList === null) errors.push({ source: 'agents', message: AGENTS_MESSAGE });
     return { ...snapshot, errors: [...errors, ...snapshot.errors] };

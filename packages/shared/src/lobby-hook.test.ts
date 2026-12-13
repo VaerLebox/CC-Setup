@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { LOBBY_HOOK_EVENTS } from './lobby-types.js';
-import { parseLobbyMemberRecord } from './lobby.js';
+import { parseLobbyBoard, parseLobbyMemberRecord } from './lobby.js';
 
 // Hook und Schema müssen zusammenpassen: jede vom Hook geschriebene Datei muss gültig sein.
 const HOOK = fileURLToPath(new URL('../../../.claude/hooks/lobby-event.mjs', import.meta.url));
@@ -54,11 +54,10 @@ describe('Hook-Ausgabe entspricht parseLobbyMemberRecord', () => {
     });
   }
 
-  it('Stop ohne Laufendes: Sitzungsdatei und Merkdatei needs-user gültig', () => {
+  it('Stop ohne Laufendes: nur die Sitzungsdatei, keine Merkdatei', () => {
     const texts = runHookFiles({ hook_event_name: 'Stop', background_tasks: [] });
-    expect(texts).toHaveLength(2);
-    const records = texts.map((text) => parseLobbyMemberRecord(text, new Date()));
-    expect(records.map((r) => r?.marker)).toEqual(['needs-user', undefined]);
+    expect(texts).toHaveLength(1);
+    expect(parseLobbyMemberRecord(texts[0] as string, new Date())?.marker).toBeUndefined();
   });
 
   it.each(['agents', 'checks'] as const)('Stop mit waitingOn %s: Datei gültig', (expected) => {
@@ -68,5 +67,25 @@ describe('Hook-Ausgabe entspricht parseLobbyMemberRecord', () => {
         : { type: 'shell', command: 'gh pr checks 1 --watch' };
     const [text] = runHookFiles({ hook_event_name: 'Stop', background_tasks: [task] });
     expect(parseLobbyMemberRecord(text as string, new Date())?.waitingOn).toBe(expected);
+  });
+});
+
+describe('Fragen-Board-Kommando entspricht parseLobbyBoard', () => {
+  const COMMAND = fileURLToPath(new URL('../../../scripts/lobby-board.mjs', import.meta.url));
+  const SESSION = 'c3849a6f-673f-4582-a281-3b484f2164fa';
+
+  it('jede vom Kommando geschriebene Datei wird vom Schema akzeptiert', () => {
+    const env = { HOME: home, PATH: process.env['PATH'], CLAUDE_CODE_SESSION_ID: SESSION };
+    for (const [id, text] of [
+      ['q1', 'Soll ich mergen?'],
+      ['q2', 'Größe: ok (ja/nein)?'],
+      ['q3', 'x'.repeat(60)],
+    ] as const) {
+      const result = spawnSync(process.execPath, [COMMAND, 'add', id, text], { env });
+      expect(result.status).toBe(0);
+    }
+    const dir = path.join(home, '.local', 'state', 'cc-setup', 'lobby');
+    const board = parseLobbyBoard(readFileSync(path.join(dir, `board-${SESSION}.json`), 'utf8'));
+    expect(board?.entries.map((e) => e.id)).toEqual(['q1', 'q2', 'q3']);
   });
 });
