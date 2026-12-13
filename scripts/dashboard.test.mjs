@@ -28,7 +28,7 @@ import {
   parseListenerPid,
   parsePort,
   probeDashboard,
-  readSnapshotVersion,
+  readLobbyVersion,
   stopDashboard,
 } from './dashboard.mjs';
 
@@ -73,6 +73,38 @@ describe('parsePort', () => {
   });
 });
 
+describe('stopDashboard bei langsamer Probe', () => {
+  it('beendet den Dienst, wenn PID, Startdatei und Verzeichnis passen', async () => {
+    const states = ['slow', 'down'];
+    const killed = [];
+    const code = await stopDashboard(repoRoot, 4317, 1, {
+      probe: () => Promise.resolve(states.shift()),
+      findPid: () => 42,
+      isOurs: () => true,
+      kill: (pid) => killed.push(pid),
+      log: () => {},
+      fail: () => {},
+      sleep: () => Promise.resolve(),
+    });
+    assert.equal(code, EXIT_STOPPED);
+    assert.deepEqual(killed, [42]);
+  });
+
+  it('beendet nichts, wenn bei langsamer Probe kein passender Prozess gefunden wird', async () => {
+    const killed = [];
+    const code = await stopDashboard(repoRoot, 4317, 1, {
+      probe: () => Promise.resolve('slow'),
+      findPid: () => null,
+      isOurs: () => false,
+      kill: (pid) => killed.push(pid),
+      log: () => {},
+      fail: () => {},
+    });
+    assert.equal(code, EXIT_ERROR);
+    assert.deepEqual(killed, []);
+  });
+});
+
 describe('probeDashboard', () => {
   it('erkennt den eigenen Dienst an der Snapshot-Version', async () => {
     const s = await listen((req, res) => res.end(JSON.stringify({ version: 1 })));
@@ -103,6 +135,24 @@ describe('probeDashboard', () => {
       res.end();
     });
     assert.equal(await probeDashboard(s.port, 1), 'foreign');
+    await s.close();
+  });
+
+  it('fragt den schnellen Endpunkt /api/lobby ab, nicht /api/snapshot', async () => {
+    let url = '';
+    const s = await listen((req, res) => {
+      url = req.url;
+      res.end(JSON.stringify({ version: 1 }));
+    });
+    await probeDashboard(s.port, 1);
+    await s.close();
+    assert.equal(url, '/api/lobby');
+  });
+
+  it('meldet "slow" (nicht "foreign"), wenn der Dienst nicht rechtzeitig antwortet', async () => {
+    const s = await listen(() => {});
+    const timeoutFetch = () => Promise.reject(new DOMException('timed out', 'TimeoutError'));
+    assert.equal(await probeDashboard(s.port, 1, timeoutFetch), 'slow');
     await s.close();
   });
 
@@ -148,8 +198,8 @@ describe('Vorprüfungen', () => {
     assert.match(branchWarning(''), /detached HEAD/);
   });
 
-  it('liest die Snapshot-Version aus packages/shared', () => {
-    assert.equal(readSnapshotVersion(repoRoot), 1);
+  it('liest die Lobby-Version aus packages/shared', () => {
+    assert.equal(readLobbyVersion(repoRoot), 1);
   });
 });
 

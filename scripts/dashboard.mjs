@@ -28,25 +28,31 @@ export function parsePort(value) {
   return port;
 }
 
-/** Liest die erwartete Snapshot-Version aus dem Quelltext von packages/shared (kein Build nötig). */
-export function readSnapshotVersion(repoRoot) {
-  const file = path.join(repoRoot, 'packages', 'shared', 'src', 'dashboard-types.ts');
-  const match = /DASHBOARD_SNAPSHOT_VERSION\s*=\s*(\d+)/.exec(readFileSync(file, 'utf8'));
-  if (!match) throw new Error('DASHBOARD_SNAPSHOT_VERSION wurde nicht gefunden.');
+/** Liest die erwartete Lobby-Version aus dem Quelltext von packages/shared (kein Build nötig). */
+export function readLobbyVersion(repoRoot) {
+  const file = path.join(repoRoot, 'packages', 'shared', 'src', 'lobby-types.ts');
+  const match = /LOBBY_SNAPSHOT_VERSION\s*=\s*(\d+)/.exec(readFileSync(file, 'utf8'));
+  if (!match) throw new Error('LOBBY_SNAPSHOT_VERSION wurde nicht gefunden.');
   return Number(match[1]);
 }
 
-/** @returns {Promise<'ours' | 'foreign' | 'down'>} */
+/**
+ * Prüft den Dienst über /api/lobby: antwortet ohne GitHub-Abruf, also schnell (/api/snapshot
+ * braucht über gh bis zu ~10 s). 'slow' = Verbindung steht, aber keine Antwort in der Frist; das
+ * beweist nichts, deshalb entscheidet dann nur der PID-Nachweis (siehe stopDashboard).
+ * @returns {Promise<'ours' | 'foreign' | 'slow' | 'down'>}
+ */
 export async function probeDashboard(port, version, fetchFn = fetch) {
   let response;
   try {
-    response = await fetchFn(`http://127.0.0.1:${String(port)}/api/snapshot`, {
+    response = await fetchFn(`http://127.0.0.1:${String(port)}/api/lobby`, {
       redirect: 'error',
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
   } catch (error) {
-    // Verbindung abgelehnt = nichts lauscht. Zeitüberschreitung o. ä. = etwas antwortet seltsam.
-    return error?.cause?.code === 'ECONNREFUSED' ? 'down' : 'foreign';
+    // Verbindung abgelehnt = nichts lauscht. Zeitüberschreitung = etwas lauscht, antwortet nur nicht.
+    if (error?.cause?.code === 'ECONNREFUSED') return 'down';
+    return error?.name === 'TimeoutError' ? 'slow' : 'foreign';
   }
   try {
     const body = await response.json();
@@ -179,7 +185,7 @@ export async function stopDashboard(repoRoot, port, version, deps = {}) {
     return EXIT_NOT_RUNNING;
   }
   const appDir = path.join(repoRoot, 'apps', 'agent-dashboard');
-  const pid = state === 'ours' ? findPid(port, appDir) : null;
+  const pid = state === 'ours' || state === 'slow' ? findPid(port, appDir) : null;
   if (pid === null || !isOurs(pid, appDir)) {
     fail(
       `Auf Port ${String(port)} lauscht kein Dashboard-Dienst dieses Repos. Es wird nichts beendet. ` +
@@ -242,7 +248,7 @@ export async function main(argv, deps = {}) {
   let version;
   try {
     port = parsePort(env.DASHBOARD_PORT);
-    version = readSnapshotVersion(repoRoot);
+    version = readLobbyVersion(repoRoot);
   } catch (error) {
     fail(error.message);
     return EXIT_ERROR;
@@ -251,7 +257,7 @@ export async function main(argv, deps = {}) {
   if (stopOnly) return stopDashboard(repoRoot, port, version, { ...deps, probe });
 
   const state = await probe(port, version);
-  if (state === 'foreign') {
+  if (state === 'foreign' || state === 'slow') {
     fail(
       `Port ${String(port)} ist von einem anderen Programm belegt. Es wird nichts gestartet oder geöffnet.`,
     );
