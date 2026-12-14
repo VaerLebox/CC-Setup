@@ -237,9 +237,9 @@ function cleanCommand(cmd) {
 /** Bei `gh`-Aufrufen sind Anführungszeichen-Texte (--body "…") Daten, keine Befehle. */
 const GH_SEGMENT = /^\s*(?:\w+=\S*\s+)*gh(?:\s|$)/;
 const SAFE_QUOTED = /'[^']*'|"[^"$`]*"/g;
-// Fail closed: mit `\`, `&` oder `$` im Segment (maskierte Anführungszeichen, Substitution) wird
+// Fail closed: mit `\`, `&`, `$` oder Backtick im Segment (maskierte Anführungszeichen, Substitution) wird
 // nichts entfernt, der Rohtext wird geprüft.
-const UNSAFE_CHARS = /[\\&$]/;
+const UNSAFE_CHARS = /[\\&$\x60]/;
 function stripGhText(cmd) {
   return GH_SEGMENT.test(cmd) && !UNSAFE_CHARS.test(cmd) ? cmd.replace(SAFE_QUOTED, ' ') : cmd;
 }

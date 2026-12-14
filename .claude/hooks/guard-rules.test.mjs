@@ -414,6 +414,29 @@ describe('Git-Lücken (#258)', () => {
     assert.equal(decision(bash('gh issue create --title "use git push" --body "y"', mod)), 'allow');
   });
 
+  it('gh-Quote-Stripping: Backtick in Anführungszeichen wird geprüft (B1)', () => {
+    const mod = { agentType: 'moderator' };
+    for (const cmd of [
+      'gh pr view "\'`git push origin main`\'"',
+      'gh pr view "\'`git commit -m x --no-verify`\'"',
+      'gh pr view "\'`git push --force`\'"',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt harmlose & in gh-Text und Umleitungen wie 2>&1 (H3)', () => {
+    const mod = { agentType: 'moderator' };
+    for (const cmd of [
+      'gh pr create --draft --title "A & B" --body "y"',
+      'pnpm test 2>&1',
+      'pnpm test &> out.log',
+      'echo x >&2',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'allow', cmd);
+    }
+  });
+
   it('Moderator: kein worktree remove --force, kein pull --rebase (S2)', () => {
     const mod = { agentType: 'moderator' };
     assert.equal(decision(bash('git worktree remove ../x', mod)), 'allow');
