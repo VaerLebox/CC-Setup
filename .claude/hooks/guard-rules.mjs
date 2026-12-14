@@ -140,7 +140,9 @@ const VAULT_GIT_INTERNALS = /(^|\/)brain\/(\.git|\.githooks|\.gitattributes)(?![
 /** Löst den echten Pfad des vorhandenen Elternordners auf (Symlinks), der Rest bleibt wie angegeben. */
 function resolveExistingParent(filePath, projectDir) {
   const raw = String(filePath ?? '');
-  if (raw === '' || /^[a-z]:[\\/]/i.test(raw) || raw.startsWith('~')) return raw;
+  // Laufwerkspfade (C:\...) sind auf Linux nicht aufloesbar; auf Windows selbst schon (sonst entgehen Symlinks/Junctions).
+  const foreignDrivePath = process.platform !== 'win32' && /^[a-z]:[\\/]/i.test(raw);
+  if (raw === '' || foreignDrivePath || raw.startsWith('~')) return raw;
   let current = path.resolve(String(projectDir ?? '') || '.', raw);
   const rest = [];
   while (!fs.existsSync(current)) {
