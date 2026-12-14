@@ -46,4 +46,12 @@ describe('Erlaubnisregeln in settings.json', () => {
     );
     assert.match('mcp__plugin_discord_discord__reply', new RegExp(`^(${guard.matcher})$`));
   });
+
+  it('moderator.md: Discord nur für Rückfragen, keine Zustimmung per Discord (AK-8)', () => {
+    const file = fileURLToPath(new URL('../agents/moderator.md', import.meta.url));
+    const text = readFileSync(file, 'utf8').replace(/\s+/g, ' ');
+    assert.match(text, /Discord nutzt du nur für Rückfragen und Status an Marc/);
+    assert.match(text, /keine Zustimmung zu Änderungen an geschützten Dateien/);
+    assert.match(text, /Erlaubnis-Dialog am PC/);
+  });
 });
