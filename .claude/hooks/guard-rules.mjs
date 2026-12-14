@@ -9,22 +9,12 @@ const PROTECTED_PATHS = [
   /(^|\/)CLAUDE\.md$/,
   /(^|\/)SECURITY\.md$/,
   /(^|\/)LICENSE$/,
+  /(^|\/)\.git\/(config|hooks\/)/,
 ];
 
 const SECRET_FILES = [/(^|\/)\.env(\.(?!example$)[^/]*)?$/, /\.(pem|key|p12|pfx)$/];
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
-
-const MODERATOR_FORBIDDEN_GIT = new Set([
-  'add',
-  'commit',
-  'push',
-  'rebase',
-  'reset',
-  'merge',
-  'cherry-pick',
-  'am',
-]);
 
 const deny = (reason) => ({ decision: 'deny', reason });
 const ask = (reason) => ({ decision: 'ask', reason });
@@ -179,15 +169,79 @@ const GIT_OPTIONS_WITH_VALUE = new Set([
   '--attr-source',
 ]);
 
-const GIT_CONFIG_ENV = /\bGIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|PARAMETERS)\b/;
+/** Umgebungsvariablen, die Git-Konfiguration oder Hook-Ort verbiegen (auch aus früheren Teilbefehlen). */
+const GIT_ENV_OVERRIDE = /(?:^|[^A-Za-z0-9_])(?:GIT_CONFIG\w*|GIT_DIR|HOME|XDG_CONFIG_HOME)=/;
 const HOOKS_PATH = /core\.hookspath/i;
+const ALIAS = /alias\./i;
+const INCLUDE = /include(if)?\./i;
+/** Schreibzugriff auf .git/config oder .git/hooks/ per Shell. */
+const GIT_INTERNALS = /\.git\/(config\b|hooks\/)/;
+const WRITES_FILES = /(>|\btee\b|\b(cp|mv|ln|install)\b|\bsed\b[^\n]*\s(-[a-zA-Z]*i|--in-place))/;
+
+/** Nur lesende Git-Unterbefehle darf der Moderator ausführen (alles andere ist verboten). */
+const MODERATOR_READ_GIT = new Set([
+  'status',
+  'log',
+  'diff',
+  'show',
+  'fetch',
+  'rev-parse',
+  'ls-files',
+  'blame',
+]);
+const BRANCH_LIST_FLAGS = /^--?(a|r|v|vv|l|list|show-current|all|remotes|verbose)$/;
+const BRANCH_FILTER_FLAGS = /^--(merged|no-merged|contains|no-contains)$/;
+const RUNS_PROGRAMS = /^--(upload-pack|receive-pack|exec|output)\b/;
+
+function moderatorBranchAllowed(args) {
+  const filtering = args.some((a) => BRANCH_FILTER_FLAGS.test(a) || a === '--list' || a === '-l');
+  return args.every(
+    (a) =>
+      BRANCH_LIST_FLAGS.test(a) || BRANCH_FILTER_FLAGS.test(a) || (filtering && !a.startsWith('-')),
+  );
+}
+
+/** true, wenn der Moderator diesen Git-Aufruf ausführen darf. */
+function moderatorGitAllowed({ globals, sub, args }) {
+  if (sub === '') return globals.length > 0 && globals.every((o) => /^--(version|help)$/.test(o));
+  if (globals.some((o) => /^-c/.test(o) || o.startsWith('--config-env'))) return false;
+  if (args.some((a) => RUNS_PROGRAMS.test(a))) return false;
+  if (MODERATOR_READ_GIT.has(sub)) return true;
+  switch (sub) {
+    case 'branch':
+      return moderatorBranchAllowed(args);
+    case 'worktree':
+      return ['list', 'prune', 'remove'].includes(args[0]);
+    case 'remote':
+      return args.every((a) => a === '-v' || a === '--verbose');
+    case 'config':
+      return args.some((a) => /^(--get\S*|--list|-l)$/.test(a)) && !args.some((a) => ALIAS.test(a));
+    case 'pull':
+      return args.includes('--ff-only');
+    default:
+      return false;
+  }
+}
+
+/** Entfernt Anführungszeichen und ersetzt Shell-Sonderzeichen, damit `(git`, `$(git`, `\git` erkannt werden. */
+function cleanCommand(cmd) {
+  return cmd
+    .replace(/["']/g, '')
+    .replace(/[()$`{}<>]/g, ' ')
+    .replace(/\\/g, '/');
+}
+
+/** Ein Aufruf, der pusht, auch wenn `push` nicht direkt hinter `git` steht (`git $(echo push)`). */
+function isPushLike(g) {
+  return g.sub === 'push' || (g.sub !== 'commit' && g.args.includes('push'));
+}
 
 /**
  * Findet `git`-Aufrufe in einem Einzelbefehl, ohne Regex mit offenen Quantoren (lineare Laufzeit).
  * Liefert je Aufruf die globalen Optionen, das Unterkommando und die restlichen Wörter.
  */
 function gitInvocations(cmd) {
-  const tokens = cmd.replace(/["'`]/g, '').split(/\s+/).filter(Boolean);
+  const tokens = cleanCommand(cmd).split(/\s+/).filter(Boolean);
   const starts = [];
   tokens.forEach((token, index) => {
     if (/(^|\/)git(\.exe)?$/i.test(token)) starts.push(index);
@@ -247,65 +301,88 @@ export function checkBash({ command, agentType, currentBranch }) {
 
   // Umgebungsvariablen können in einem früheren Teilbefehl gesetzt sein (`export …; git commit`).
   if (
-    GIT_CONFIG_ENV.test(full) &&
-    commands.some(({ gits }) => gits.some((g) => g.sub === 'commit' || g.sub === 'push'))
+    GIT_ENV_OVERRIDE.test(full) &&
+    commands.some(({ gits }) =>
+      gits.some((g) => g.sub === 'commit' || g.sub === 'merge' || isPushLike(g)),
+    )
   ) {
-    return deny('Git-Einstellungen per GIT_CONFIG_*-Variablen sind bei commit/push verboten.');
+    return deny(
+      'Git-Einstellungen per GIT_CONFIG_*, GIT_DIR, HOME oder XDG_CONFIG_HOME sind bei commit/push/merge verboten.',
+    );
   }
 
   for (const { cmd, gits } of commands) {
-    if (agentType === 'moderator' && gits.some((g) => MODERATOR_FORBIDDEN_GIT.has(g.sub))) {
-      return deny(
-        'Der Moderator committet und pusht nicht selbst. Delegiere die Umsetzung an einen Spezialisten-Agenten.',
-      );
-    }
+    const clean = cleanCommand(cmd);
 
-    if (gits.some((g) => g.globals.some((o) => HOOKS_PATH.test(o)))) {
+    if (
+      agentType === 'moderator' &&
+      gits.length > 0 &&
+      (/\bxargs\b/.test(cmd) || !gits.every(moderatorGitAllowed))
+    ) {
       return deny(
-        'core.hooksPath darf nicht per Befehlszeile gesetzt werden (Hooks bleiben aktiv).',
+        'Der Moderator darf Git nur lesend nutzen (status, log, diff, show, fetch, worktree, pull --ff-only). Delegiere die Umsetzung an einen Spezialisten-Agenten.',
       );
     }
 
     if (
       gits.some(
         (g) =>
-          g.sub === 'config' &&
-          g.args.some((a) => HOOKS_PATH.test(a)) &&
-          !g.args.some((a) => /^(--get\S*|--list|-l|--unset\S*)$/.test(a)),
+          g.globals.some((o) => ALIAS.test(o)) ||
+          (g.sub === 'config' && g.args.some((a) => ALIAS.test(a))),
       )
     ) {
-      return deny('core.hooksPath darf nicht per git config gesetzt werden (Hooks bleiben aktiv).');
+      return deny('Git-Aliase dürfen nicht per Befehlszeile gesetzt werden.');
     }
 
     if (
       gits.some(
         (g) =>
-          g.args.includes('--no-verify') ||
-          (g.sub === 'commit' && g.args.includes('-n')) ||
-          ((g.sub === 'commit' || g.sub === 'push') && g.args.some((a) => a.startsWith('--no-v'))),
+          g.globals.some((o) => INCLUDE.test(o)) ||
+          (g.sub === 'config' && g.args.some((a) => INCLUDE.test(a))),
+      )
+    ) {
+      return deny('include.path und includeIf dürfen nicht per Befehlszeile gesetzt werden.');
+    }
+
+    const readsConfig = gits.some(
+      (g) => g.sub === 'config' && g.args.some((a) => /^(--get\S*|--list|-l|--unset\S*)$/.test(a)),
+    );
+    if (gits.length > 0 && HOOKS_PATH.test(cmd) && !readsConfig) {
+      return deny('core.hooksPath darf nicht gesetzt werden (Hooks bleiben aktiv).');
+    }
+
+    if (
+      gits.some(
+        (g) =>
+          g.args.some((a) => a === '--no-verify' || a.startsWith('--no-v')) ||
+          (g.sub === 'commit' && g.args.some((a) => /^-[a-zA-Z]*n/.test(a))),
       )
     ) {
       return deny('Prüfungen dürfen nicht mit --no-verify übersprungen werden.');
     }
 
-    if (gits.some((g) => g.sub === 'push')) {
+    if (gits.some(isPushLike)) {
       if (
-        /\s(-f|--force|--force-with-lease|--force-if-includes)(\s|=|$)/.test(cmd) ||
-        /\s\+\S+/.test(cmd)
+        /\s(-f|--force|--force-with-lease|--force-if-includes)(\s|=|$)/.test(clean) ||
+        /\s\+\S+/.test(clean)
       ) {
         return deny('Force-Push ist verboten. Neue Commits pushen statt Historie umzuschreiben.');
       }
-      if (/(\s|:)(main|master)(\s|$)/.test(cmd)) {
+      if (/(\s|:)(main|master)(\s|$)/.test(clean + ' ')) {
         return deny(
           'Direkte Pushes auf main sind verboten. Arbeite auf einem Feature-Branch und öffne einen PR.',
         );
       }
-      if (/\s--(delete|mirror|all)\b/.test(cmd) || /\s:\S+/.test(cmd)) {
+      if (/\s--(delete|mirror|all)\b/.test(clean) || /\s:\S+/.test(clean)) {
         return deny('Branches löschen oder alles spiegeln per Push ist verboten.');
       }
-      if (onMain && pushTargetsCurrentBranch(cmd)) {
+      if (onMain && pushTargetsCurrentBranch(clean)) {
         return deny('Du bist auf main. Lege zuerst einen Feature-Branch an.');
       }
+    }
+
+    if (GIT_INTERNALS.test(cmd) && WRITES_FILES.test(cmd)) {
+      return deny('.git/config und .git/hooks/ dürfen nicht per Befehl geändert werden.');
     }
 
     if (onMain && gits.some((g) => g.sub === 'commit')) {
