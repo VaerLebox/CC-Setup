@@ -43,7 +43,10 @@ const DISCORD_MAX_TEXT = 1500;
 
 /** Geheimnisse und Einstellungen des Discord-Kanals: Befehle, die sie nennen, sind tabu. */
 const DISCORD_SECRETS =
-  /\.claude\/channels|channels\/discord|cc-setup\/discord\.env|DISCORD_(ACCESS_MODE|STATE_DIR|BOT_TOKEN)|\b(printenv|env)\b[^;&\n]*DISCORD_/;
+  /\.claude\/channels|channels\/discord|cc-setup\/discord\.env|DISCORD_(ACCESS_MODE|STATE_DIR|BOT_TOKEN)|\b(printenv|env)\b[^;&\n]{0,300}DISCORD_/;
+
+/** Längere Befehle werden abgelehnt: Schutz vor Regex-Laufzeit über dem Hook-Timeout (fail-open). */
+const MAX_COMMAND_LENGTH = 64 * 1024;
 
 const SNOWFLAKE = /^\d{17,20}$/;
 const TEMPLATE_ID = /^0+$/;
@@ -169,6 +172,10 @@ function pushTargetsCurrentBranch(cmd) {
 export function checkBash({ command, agentType, currentBranch }) {
   const full = String(command ?? '');
   const onMain = currentBranch === 'main' || currentBranch === 'master';
+
+  if (full.length > MAX_COMMAND_LENGTH) {
+    return deny('Der Befehl ist zu lang (über 64 KB). Teile ihn in kleinere Schritte auf.');
+  }
 
   if (/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b/.test(full)) {
     return deny('Skripte aus dem Internet direkt auszuführen ist verboten.');

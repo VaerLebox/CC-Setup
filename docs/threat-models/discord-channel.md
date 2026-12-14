@@ -157,7 +157,9 @@ Betrieb (T-3, D-1, E-3):
 - Die Bash-Sperre für Discord-Geheimnisse (Ordner, discord.env, DISCORD_*-Variablen) prüft nur den
   Befehlstext. Mit Shell-Globs (z. B. `cat ~/.cl*/chan*/disc*/access.json`) oder zusammengesetzten
   Pfaden lässt sie sich umgehen. Akzeptiert, weil Agenten nur auf Anweisung arbeiten und
-  Dateirechte (AK-9) sowie die DM-Kanal-Bindung im Guard den Schaden begrenzen.
+  Dateirechte (AK-9) sowie die DM-Kanal-Bindung im Guard den Schaden begrenzen. Ebenso nicht
+  erfasst sind Umgebungs-Dumps wie `env | grep DISCORD`, `set` oder `cat /proc/self/environ`; der
+  Bot-Token steht aber ohnehin nicht in der Umgebung von Claude.
 - Wer Marcs entsperrtes Handy hat, kann freigeben. Bildschirmsperre ist Marcs Verantwortung.
 - Research Preview: Protokoll und Flags können sich ändern; bei Claude-Code-Updates AK-6 und AK-7
   erneut prüfen. Die Kanalmeldung erscheint im Modell-Kontext als Text: Auch Marcs eigene

@@ -169,6 +169,17 @@ describe('Discord-Geheimnisse in Bash (AK-4)', () => {
     }
   });
 
+  it('wertet einen 1-MB-Befehl schnell aus und verweigert zu lange Befehle', () => {
+    const huge = 'env '.repeat(256 * 1024);
+    const start = performance.now();
+    const result = bash(huge);
+    assert.ok(performance.now() - start < 1000);
+    assert.equal(decision(result), 'deny');
+    const nearLimit = performance.now();
+    assert.equal(decision(bash('env '.repeat(16000))), 'allow');
+    assert.ok(performance.now() - nearLimit < 1000);
+  });
+
   it('laesst harmlose env-Befehle zu', () => {
     assert.equal(decision(bash('env NODE_ENV=test pnpm test')), 'allow');
     assert.equal(decision(bash('printenv PATH')), 'allow');
