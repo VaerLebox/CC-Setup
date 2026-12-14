@@ -131,7 +131,7 @@ describe('Ausgabe und Exit-Code (T-1)', () => {
   it('settings.json: guard.mjs und format.mjs bleiben unverändert', () => {
     const hooks = JSON.parse(readFileSync(SETTINGS, 'utf8')).hooks;
     assert.deepEqual(hooks.PreToolUse[0], {
-      matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit',
+      matcher: 'Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__plugin_discord_discord__.*',
       hooks: [
         {
           type: 'command',
