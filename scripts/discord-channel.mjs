@@ -4,6 +4,7 @@
 // Ablauf: Zugangsprüfung, Sperrdatei (genau eine Kanal-Sitzung), dann `claude --channels ...`.
 // Der Moderator ist der Standard-Agent aus .claude/settings.json. Kein Umgehen von Erlaubnissen.
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,10 +42,33 @@ function lockHolder(file) {
   }
 }
 
+/** Schiebt eine verwaiste Sperre atomar beiseite (rename); eine inzwischen lebende wird zurückgelegt. */
+function moveStaleAside(file) {
+  const aside = `${file}.stale-${process.pid}-${randomUUID()}`;
+  try {
+    fs.renameSync(file, aside);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  const holder = lockHolder(aside);
+  if (holder !== null && isAlive(holder)) {
+    try {
+      fs.linkSync(aside, file);
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    fs.rmSync(aside, { force: true });
+    return holder;
+  }
+  fs.rmSync(aside, { force: true });
+  return null;
+}
+
 /** Legt die Sperrdatei an (exklusiv). Eine Sperre eines toten Prozesses wird übernommen. */
 export function acquireLock(file, pid) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       fs.writeFileSync(file, String(pid), { flag: 'wx', mode: 0o600 });
       return { ok: true, release: () => fs.rmSync(file, { force: true }) };
@@ -52,14 +76,31 @@ export function acquireLock(file, pid) {
       if (error.code !== 'EEXIST') throw error;
       const holder = lockHolder(file);
       if (holder !== null && isAlive(holder)) return { ok: false, holder };
-      fs.rmSync(file, { force: true });
+      const alive = moveStaleAside(file);
+      if (alive !== null) return { ok: false, holder: alive };
     }
   }
   return { ok: false, holder: null };
 }
 
+const FORBIDDEN_ENV = ['DISCORD_STATE_DIR', 'DISCORD_BOT_TOKEN', 'DISCORD_ACCESS_MODE'];
+
 /** Gibt den Exit-Code zurück; Abhängigkeiten sind für Tests austauschbar. */
-export function run({ home = os.homedir(), check = checkDiscordSetup, spawn, log }) {
+export function run({
+  home = os.homedir(),
+  env = process.env,
+  check = checkDiscordSetup,
+  spawn,
+  log,
+}) {
+  const overridden = FORBIDDEN_ENV.filter((key) => env[key] !== undefined);
+  if (overridden.length > 0) {
+    log(
+      `Not starting: ${overridden.join(', ')} set in the environment. ` +
+        'These would bypass the checked setup in ~/.claude/channels/discord. Unset them first.',
+    );
+    return 1;
+  }
   const errors = check(home);
   if (errors.length > 0) {
     log(`Discord access check failed, not starting:\n- ${errors.join('\n- ')}`);

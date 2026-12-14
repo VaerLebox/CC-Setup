@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -7,6 +7,7 @@ import {
   checkAccess,
   checkDiscordSetup,
   checkPermissions,
+  parseDmChannelId,
   parseUserId,
 } from './discord-access-check.mjs';
 
@@ -46,6 +47,20 @@ describe('parseUserId', () => {
     assert.equal(parseUserId('DISCORD_USER_ID=abc'), null);
     assert.equal(parseUserId('DISCORD_USER_ID=123'), null);
   });
+  it('rejects the all-zero template value', () => {
+    assert.equal(parseUserId('DISCORD_USER_ID=000000000000000000'), null);
+  });
+});
+
+describe('parseDmChannelId', () => {
+  it('reads the optional DISCORD_DM_CHANNEL_ID', () => {
+    assert.equal(parseDmChannelId(`DISCORD_USER_ID=${ID}\nDISCORD_DM_CHANNEL_ID=${ID}\n`), ID);
+    assert.equal(parseDmChannelId(`DISCORD_USER_ID=${ID}\n`), undefined);
+  });
+  it('returns null for malformed or template values', () => {
+    assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=abc'), null);
+    assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=000000000000000000'), null);
+  });
 });
 
 describe('checkDiscordSetup and checkPermissions (AK-9)', () => {
@@ -66,8 +81,56 @@ describe('checkDiscordSetup and checkPermissions (AK-9)', () => {
   });
   afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-  it('passes for a correct setup', () => {
+  it('passes for a correct setup', posixOnly, () => {
     assert.deepEqual(checkDiscordSetup(home), []);
+  });
+  it('explains the template value', () => {
+    writeFileSync(
+      path.join(home, '.config', 'cc-setup', 'discord.env'),
+      'DISCORD_USER_ID=000000000000000000\n',
+    );
+    assert.match(checkDiscordSetup(home).join('\n'), /template|placeholder/i);
+  });
+  it('rejects an invalid optional DISCORD_DM_CHANNEL_ID', () => {
+    writeFileSync(
+      path.join(home, '.config', 'cc-setup', 'discord.env'),
+      `DISCORD_USER_ID=${ID}\nDISCORD_DM_CHANNEL_ID=abc\n`,
+    );
+    assert.match(checkDiscordSetup(home).join('\n'), /DISCORD_DM_CHANNEL_ID/);
+  });
+  it('rejects an oversized access.json', () => {
+    writeFileSync(path.join(dir, 'access.json'), ' '.repeat(70 * 1024));
+    assert.match(checkDiscordSetup(home).join('\n'), /access\.json/);
+  });
+  it('rejects a symlinked access.json', posixOnly, () => {
+    rmSync(path.join(dir, 'access.json'));
+    writeFileSync(path.join(home, 'real.json'), JSON.stringify(good));
+    symlinkSync(path.join(home, 'real.json'), path.join(dir, 'access.json'));
+    assert.match(checkDiscordSetup(home).join('\n'), /access\.json/);
+  });
+  it('rejects a symlinked token file', posixOnly, () => {
+    rmSync(path.join(dir, '.env'));
+    writeFileSync(path.join(home, 'real.env'), 'x');
+    chmodSync(path.join(home, 'real.env'), 0o600);
+    symlinkSync(path.join(home, 'real.env'), path.join(dir, '.env'));
+    assert.notDeepEqual(checkPermissions(dir), []);
+  });
+  it('rejects a symlinked folder', posixOnly, () => {
+    const link = path.join(home, 'link');
+    symlinkSync(dir, link);
+    assert.notDeepEqual(checkPermissions(link), []);
+  });
+  it('refuses to run on Windows with a clear message', () => {
+    assert.match(checkPermissions(dir, 'win32').join('\n'), /WSL/);
+  });
+  it('rejects a folder owned by another user', posixOnly, () => {
+    const uid = process.getuid;
+    process.getuid = () => 0x7ffffff0;
+    try {
+      assert.match(checkPermissions(dir).join('\n'), /owner/);
+    } finally {
+      process.getuid = uid;
+    }
   });
   it('fails when discord.env is missing', () => {
     rmSync(path.join(home, '.config', 'cc-setup', 'discord.env'));

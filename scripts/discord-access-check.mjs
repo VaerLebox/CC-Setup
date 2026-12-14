@@ -10,19 +10,37 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SNOWFLAKE = /^\d{17,20}$/;
-const USER_ID_LINE = /^DISCORD_USER_ID=(?:"(\d+)"|'(\d+)'|(\d+))$/;
+const MAX_FILE_BYTES = 64 * 1024;
+const TEMPLATE_ID = /^0+$/;
 
 const isPlainObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Marcs Snowflake aus dem Inhalt von discord.env oder null. */
-export function parseUserId(text) {
-  for (const line of text.split(/\r?\n/)) {
-    const match = USER_ID_LINE.exec(line.trim());
-    const id = match?.[1] ?? match?.[2] ?? match?.[3];
-    if (id !== undefined) return SNOWFLAKE.test(id) ? id : null;
+/** Wert von KEY=<Ziffern> (auch in Anführungszeichen) oder undefined, wenn die Zeile fehlt. */
+function findValue(text, key) {
+  const line = new RegExp(`^${key}=(?:"(\\d+)"|'(\\d+)'|(\\d+))$`);
+  for (const raw of text.split(/\r?\n/)) {
+    const match = line.exec(raw.trim());
+    if (match) return match[1] ?? match[2] ?? match[3];
   }
-  return null;
+  return undefined;
+}
+
+function validId(value) {
+  return value !== undefined && SNOWFLAKE.test(value) && !TEMPLATE_ID.test(value) ? value : null;
+}
+
+/** Marcs Snowflake aus dem Inhalt von discord.env oder null (fehlt, falsch, Vorlagenwert). */
+export function parseUserId(text) {
+  return validId(findValue(text, 'DISCORD_USER_ID'));
+}
+
+/** Optionale DM-Kanal-ID: undefined = nicht gesetzt, null = ungültig, sonst die ID. */
+export function parseDmChannelId(text) {
+  const hasKey = /^DISCORD_DM_CHANNEL_ID=/m.test(text.replace(/\r/g, ''));
+  const value = findValue(text, 'DISCORD_DM_CHANNEL_ID');
+  if (value === undefined) return hasKey ? null : undefined;
+  return validId(value);
 }
 
 /** Liste von Fehlern (leer = in Ordnung) für den Inhalt von access.json. */
@@ -44,40 +62,74 @@ export function checkAccess(access, expectedId) {
   return errors;
 }
 
-/** Ordner 0700 und .env 0600 (unter Windows gibt es keine POSIX-Rechte: übersprungen). */
-export function checkPermissions(dir) {
+/** Ordner 0700, .env 0600, keine Symlinks, Besitzer = aktueller Nutzer. Nur unter Linux/WSL. */
+export function checkPermissions(dir, platform = process.platform) {
+  if (platform === 'win32') {
+    return ['Windows is not supported: run this inside WSL (pnpm discord runs in WSL)'];
+  }
   const errors = [];
-  if (process.platform === 'win32') return errors;
   const targets = [
-    [dir, 0o700, 'folder'],
-    [path.join(dir, '.env'), 0o600, '.env'],
+    [dir, 0o700, 'folder', 'isDirectory'],
+    [path.join(dir, '.env'), 0o600, '.env', 'isFile'],
   ];
-  for (const [target, expected, label] of targets) {
+  for (const [target, expected, label, kind] of targets) {
+    let info;
     try {
-      const mode = fs.statSync(target).mode & 0o777;
-      if (mode !== expected) {
-        errors.push(`${label} has mode ${mode.toString(8)}, expected ${expected.toString(8)}`);
-      }
+      info = fs.lstatSync(target);
     } catch {
       errors.push(`${label} is missing or not readable`);
+      continue;
+    }
+    if (info.isSymbolicLink() || !info[kind]()) {
+      errors.push(
+        `${label} must be a regular ${kind === 'isFile' ? 'file' : 'folder'}, not a link`,
+      );
+      continue;
+    }
+    if (info.uid !== process.getuid())
+      errors.push(`${label} is not owned by the current user (owner)`);
+    const mode = info.mode & 0o777;
+    if (mode !== expected) {
+      errors.push(`${label} has mode ${mode.toString(8)}, expected ${expected.toString(8)}`);
     }
   }
   return errors;
 }
 
+/** Text einer regulären Datei bis 64 KiB; null wenn sie fehlt; sonst Fehler. */
 function readText(file) {
+  let info;
   try {
-    return fs.readFileSync(file, 'utf8');
-  } catch {
-    return null;
+    info = fs.lstatSync(file);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
   }
+  if (!info.isFile()) throw new Error(`${path.basename(file)} must be a regular file, not a link`);
+  if (info.size > MAX_FILE_BYTES) throw new Error(`${path.basename(file)} is larger than 64 KiB`);
+  return fs.readFileSync(file, 'utf8');
 }
 
 /** Gesamtprüfung für das Home-Verzeichnis; liefert die Liste der Fehler. */
 export function checkDiscordSetup(home = os.homedir()) {
+  try {
+    return checkSetupFiles(home);
+  } catch (error) {
+    return [error.message];
+  }
+}
+
+function checkSetupFiles(home) {
+  const envFile = '~/.config/cc-setup/discord.env';
   const envText = readText(path.join(home, '.config', 'cc-setup', 'discord.env'));
+  if (envText !== null && /^DISCORD_USER_ID=["']?0+["']?\s*$/m.test(envText)) {
+    return [`${envFile} still has the template value 0000...: enter your real user ID`];
+  }
   const userId = envText === null ? null : parseUserId(envText);
-  if (userId === null) return ['~/.config/cc-setup/discord.env needs DISCORD_USER_ID=<snowflake>'];
+  if (userId === null) return [`${envFile} needs DISCORD_USER_ID=<snowflake>`];
+  if (parseDmChannelId(envText) === null) {
+    return [`${envFile}: DISCORD_DM_CHANNEL_ID must be 17 to 20 digits (or removed)`];
+  }
   const dir = path.join(home, '.claude', 'channels', 'discord');
   const errors = checkPermissions(dir);
   const accessText = readText(path.join(dir, 'access.json'));

@@ -42,25 +42,32 @@ Hintergrund und Risiken: [Bedrohungsmodell](docs/threat-models/discord-channel.m
    Send Messages, Send Messages in Threads, Read Message History, Add Reactions. Die URL öffnen.
 6. **Deine Nutzer-ID ablegen:** `mkdir -p ~/.config/cc-setup`, dann `scripts/discord.env.example` nach
    `~/.config/cc-setup/discord.env` kopieren und die ID eintragen (Entwicklermodus in Discord an,
-   Rechtsklick auf dich, Nutzer-ID kopieren).
+   Rechtsklick auf dich, Nutzer-ID kopieren). Optional (für den Guard aus #254) kannst du
+   `DISCORD_DM_CHANNEL_ID` eintragen: DM mit dem Bot öffnen, Rechtsklick auf die Unterhaltung in
+   der Liste links, "Kanal-ID kopieren" (Zeile in der Vorlage entkommentieren).
 7. **Plugin installieren:** `claude` starten, dann `/plugin install discord@claude-plugins-official`
-   (Bereich: user), danach `/discord:configure <token>`. Der Token landet in
-   `~/.claude/channels/discord/.env`, sonst nirgends.
-8. **Rechte setzen:** `chmod 700 ~/.claude/channels/discord` und
-   `chmod 600 ~/.claude/channels/discord/.env`.
+   (Bereich: user), dann `claude` beenden. **Den Token nie in Claude eingeben** (kein
+   `/discord:configure <token>`): alles, was du dort tippst, landet im Modellkontext. Lege die
+   Datei stattdessen im normalen Terminal an: `mkdir -p -m 700 ~/.claude/channels/discord`, dann
+   `install -m 600 /dev/null ~/.claude/channels/discord/.env` und mit einem Editor die Zeile
+   `DISCORD_BOT_TOKEN=<token>` eintragen. Dort liegt der Token, sonst nirgends.
+8. **Rechte prüfen:** `ls -ld ~/.claude/channels/discord` muss `drwx------` zeigen, die `.env`
+   `-rw-------` (sonst `chmod 700` bzw. `chmod 600`).
 9. **Koppeln:** `claude --channels plugin:discord@claude-plugins-official` starten, dem Bot per
    Direktnachricht schreiben, dann in Claude `/discord:access pair <code>` und **sofort**
-   `/discord:access policy allowlist`.
-10. **Prüfen:** `pnpm discord:check` muss "OK" melden.
+   `/discord:access policy allowlist`. Das Pairing-Fenster so kurz wie möglich halten: erst starten,
+   wenn du am Handy bereit bist, und gleich danach die Richtlinie setzen.
+10. **Prüfen (Pflicht, nicht überspringen):** `pnpm discord:check` muss "OK" melden. Erst dann
+    gilt die Einrichtung als sicher.
 
-**Täglicher Start:** `pnpm discord` (statt `claude`). Das Skript startet nur, wenn die Prüfung
+**Täglicher Start:** `pnpm discord` (statt `claude`), immer in WSL, nicht in PowerShell. Das Skript startet nur, wenn die Prüfung
 besteht, und lässt nur eine Kanal-Sitzung gleichzeitig zu. Es nutzt nie
 `--dangerously-skip-permissions`, `--dangerously-load-development-channels` oder `bypassPermissions`.
 
 **Was über Discord geht und was nicht**
 
 - Nur das Gespräch mit dem Moderator: Rückfragen, Status, kurze Antworten von dir. Keine Dateien,
-  Diffs, Logs, Kundendaten oder Geheimnisse (nach Discord geht nur Kurztext; Discord liest mit).
+  Diffs, Logs, Kundendaten oder Geheimnisse (Discord liest mit; dass nur Kurztext nach Discord geht, setzt erst der Guard aus #254 technisch durch).
 - Freigaben (Allow/Deny) per Handy sind erlaubt. **Vor "Allow" immer "See more" öffnen** und lesen.
   Die Vorschau selbst geht dafür über Discord.
 - Projektvertrauen und MCP-Zustimmung kommen nie per Handy, nur am PC.
@@ -69,8 +76,8 @@ besteht, und lässt nur eine Kanal-Sitzung gleichzeitig zu. Es nutzt nie
   nach dem Erlaubnis-Dialog. Ein Chattext wie "ja, mach" reicht nie.
 - Bildschirmsperre am Handy ist wichtig: Wer es entsperrt in der Hand hat, kann freigeben.
 
-**Token-Wechsel bei Verdacht:** im Developer Portal **Reset Token**, dann `/discord:configure <neuer
-Token>`, danach `pnpm discord:check`. Alten Token nie weitergeben.
+**Token-Wechsel bei Verdacht:** im Developer Portal **Reset Token**, dann die Zeile `DISCORD_BOT_TOKEN=` in `~/.claude/channels/discord/.env` im Editor ersetzen (nicht in
+Claude eingeben), danach `pnpm discord:check`. Alten Token nie weitergeben.
 
 **Herkunft und Updates des Plugins:** Das Plugin `discord@claude-plugins-official` kommt aus dem
 offiziellen Anthropic-Marketplace (<https://github.com/anthropics/claude-plugins-official>). Ein

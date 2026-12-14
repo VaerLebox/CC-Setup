@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -63,6 +71,14 @@ describe('acquireLock (AK-11)', () => {
     writeFileSync(lock, '2147483646');
     assert.equal(acquireLock(lock, process.pid).ok, true);
   });
+  it('replaces a stale lock with ours and leaves no leftovers', () => {
+    mkdirSync(path.dirname(lock), { recursive: true });
+    writeFileSync(lock, '2147483646');
+    const result = acquireLock(lock, process.pid);
+    assert.equal(result.ok, true);
+    assert.equal(readFileSync(lock, 'utf8'), String(process.pid));
+    assert.deepEqual(readdirSync(path.dirname(lock)), ['discord-channel.lock']);
+  });
   it('treats garbage in the lock file as stale', () => {
     mkdirSync(path.dirname(lock), { recursive: true });
     writeFileSync(lock, 'junk');
@@ -90,6 +106,26 @@ describe('run (AK-1, AK-11)', () => {
     });
     assert.equal(code, 1);
     assert.equal(started, false);
+  });
+  it('aborts when discord settings are overridden by the environment', () => {
+    for (const key of ['DISCORD_STATE_DIR', 'DISCORD_BOT_TOKEN', 'DISCORD_ACCESS_MODE']) {
+      let started = false;
+      const messages = [];
+      const code = run({
+        home: dir,
+        env: { [key]: 'x' },
+        check: () => [],
+        spawn: () => {
+          started = true;
+          return 0;
+        },
+        log: (m) => messages.push(m),
+      });
+      assert.equal(code, 1, key);
+      assert.equal(started, false, key);
+      assert.ok(messages.join('').includes(key), key);
+      assert.ok(!messages.join('').includes('"x"'), key);
+    }
   });
   it('aborts when another session holds the lock', () => {
     const lock = path.join(dir, '.config', 'cc-setup', 'discord-channel.lock');
