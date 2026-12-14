@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -107,6 +108,11 @@ describe('checkDiscordSetup and checkPermissions (AK-9)', () => {
     writeFileSync(path.join(home, 'real.json'), JSON.stringify(good));
     symlinkSync(path.join(home, 'real.json'), path.join(dir, 'access.json'));
     assert.match(checkDiscordSetup(home).join('\n'), /access\.json/);
+  });
+  it('rejects a FIFO as access.json without blocking', posixOnly, () => {
+    rmSync(path.join(dir, 'access.json'));
+    execFileSync('mkfifo', [path.join(dir, 'access.json')]);
+    assert.match(checkDiscordSetup(home).join('\n'), /access\.json must be a regular file/);
   });
   it('rejects a symlinked token file', posixOnly, () => {
     rmSync(path.join(dir, '.env'));

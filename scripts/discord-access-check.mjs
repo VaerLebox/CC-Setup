@@ -69,45 +69,70 @@ export function checkPermissions(dir, platform = process.platform) {
   }
   const errors = [];
   const targets = [
-    [dir, 0o700, 'folder', 'isDirectory'],
-    [path.join(dir, '.env'), 0o600, '.env', 'isFile'],
+    [dir, 0o700, 'folder', fs.constants.O_DIRECTORY],
+    [path.join(dir, '.env'), 0o600, '.env', 0],
   ];
-  for (const [target, expected, label, kind] of targets) {
-    let info;
+  for (const [target, expected, label, kindFlag] of targets) {
+    let fd;
     try {
-      info = fs.lstatSync(target);
-    } catch {
-      errors.push(`${label} is missing or not readable`);
-      continue;
-    }
-    if (info.isSymbolicLink() || !info[kind]()) {
+      fd = openNoFollow(target, kindFlag);
+    } catch (error) {
       errors.push(
-        `${label} must be a regular ${kind === 'isFile' ? 'file' : 'folder'}, not a link`,
+        error.code === 'ELOOP' || error.code === 'ENOTDIR'
+          ? `${label} must be a regular ${kindFlag === 0 ? 'file' : 'folder'}, not a link`
+          : `${label} is missing or not readable`,
       );
       continue;
     }
-    if (info.uid !== process.getuid())
-      errors.push(`${label} is not owned by the current user (owner)`);
-    const mode = info.mode & 0o777;
-    if (mode !== expected) {
-      errors.push(`${label} has mode ${mode.toString(8)}, expected ${expected.toString(8)}`);
+    try {
+      const info = fs.fstatSync(fd);
+      if (kindFlag === 0 && !info.isFile()) {
+        errors.push(`${label} must be a regular file, not a link`);
+        continue;
+      }
+      if (info.uid !== process.getuid())
+        errors.push(`${label} is not owned by the current user (owner)`);
+      const mode = info.mode & 0o777;
+      if (mode !== expected) {
+        errors.push(`${label} has mode ${mode.toString(8)}, expected ${expected.toString(8)}`);
+      }
+    } finally {
+      fs.closeSync(fd);
     }
   }
   return errors;
 }
 
+/**
+ * Öffnet den Pfad ohne Symlinks zu folgen. Alle weiteren Prüfungen laufen auf dem Deskriptor
+ * (fstat), damit zwischen Prüfen und Lesen keine Race Condition möglich ist.
+ */
+function openNoFollow(target, extraFlags = 0) {
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants;
+  if (O_NOFOLLOW === undefined)
+    throw new Error('this platform cannot open files without following links');
+  return fs.openSync(target, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | extraFlags);
+}
+
 /** Text einer regulären Datei bis 64 KiB; null wenn sie fehlt; sonst Fehler. */
 function readText(file) {
-  let info;
+  const name = path.basename(file);
+  let fd;
   try {
-    info = fs.lstatSync(file);
+    fd = openNoFollow(file);
   } catch (error) {
     if (error.code === 'ENOENT') return null;
+    if (error.code === 'ELOOP') throw new Error(`${name} must be a regular file, not a link`);
     throw error;
   }
-  if (!info.isFile()) throw new Error(`${path.basename(file)} must be a regular file, not a link`);
-  if (info.size > MAX_FILE_BYTES) throw new Error(`${path.basename(file)} is larger than 64 KiB`);
-  return fs.readFileSync(file, 'utf8');
+  try {
+    const info = fs.fstatSync(fd);
+    if (!info.isFile()) throw new Error(`${name} must be a regular file, not a link`);
+    if (info.size > MAX_FILE_BYTES) throw new Error(`${name} is larger than 64 KiB`);
+    return fs.readFileSync(fd, 'utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /** Gesamtprüfung für das Home-Verzeichnis; liefert die Liste der Fehler. */
