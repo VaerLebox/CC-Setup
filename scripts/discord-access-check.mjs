@@ -16,18 +16,22 @@ const TEMPLATE_ID = /^0+$/;
 const isPlainObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Wert von KEY=<Ziffern> (auch in Anführungszeichen) oder undefined, wenn die Zeile fehlt. */
+/**
+ * Wert von KEY=<Ziffern> (auch in Anführungszeichen) aus getrimmten Zeilen.
+ * undefined = Schlüssel fehlt, null = kaputte oder doppelte Zeile, sonst die Ziffern.
+ */
 function findValue(text, key) {
-  const line = new RegExp(`^${key}=(?:"(\\d+)"|'(\\d+)'|(\\d+))$`);
-  for (const raw of text.split(/\r?\n/)) {
-    const match = line.exec(raw.trim());
-    if (match) return match[1] ?? match[2] ?? match[3];
-  }
-  return undefined;
+  const startsKey = new RegExp(`^${key}\\s*=`);
+  const valid = new RegExp(`^${key}=(?:"(\\d+)"|'(\\d+)'|(\\d+))$`);
+  const lines = text.split(/\r?\n/).map((raw) => raw.trim()).filter((line) => startsKey.test(line));
+  if (lines.length === 0) return undefined;
+  if (lines.length > 1) return null;
+  const match = valid.exec(lines[0]);
+  return match ? (match[1] ?? match[2] ?? match[3]) : null;
 }
 
 function validId(value) {
-  return value !== undefined && SNOWFLAKE.test(value) && !TEMPLATE_ID.test(value) ? value : null;
+  return typeof value === 'string' && SNOWFLAKE.test(value) && !TEMPLATE_ID.test(value) ? value : null;
 }
 
 /** Marcs Snowflake aus dem Inhalt von discord.env oder null (fehlt, falsch, Vorlagenwert). */
@@ -37,10 +41,8 @@ export function parseUserId(text) {
 
 /** Optionale DM-Kanal-ID: undefined = nicht gesetzt, null = ungültig, sonst die ID. */
 export function parseDmChannelId(text) {
-  const hasKey = /^DISCORD_DM_CHANNEL_ID=/m.test(text.replace(/\r/g, ''));
   const value = findValue(text, 'DISCORD_DM_CHANNEL_ID');
-  if (value === undefined) return hasKey ? null : undefined;
-  return validId(value);
+  return value === undefined ? undefined : validId(value);
 }
 
 /** Liste von Fehlern (leer = in Ordnung) für den Inhalt von access.json. */
