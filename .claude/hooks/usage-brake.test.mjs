@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BLOCK_PERCENT, WARN_PERCENT, evaluate } from './usage-brake.mjs';
+import { BLOCK_PERCENT, DISCORD_TOOLS, WARN_PERCENT, evaluate } from './usage-brake.mjs';
 
 const BRAKE = fileURLToPath(new URL('./usage-brake.mjs', import.meta.url));
 const STATUSLINE = fileURLToPath(new URL('./lobby-statusline.mjs', import.meta.url));
@@ -42,6 +42,7 @@ describe('evaluate', () => {
       record('99', future),
       record(99, nowSec() - 10),
       record(99, 1.5),
+      record(99, nowSec() + 8 * 86400),
     ]) {
       assert.equal(evaluate(text, now), null, text);
     }
@@ -59,7 +60,16 @@ describe('Skript und Statuszeile', () => {
   });
   afterEach(() => rmSync(home, { recursive: true, force: true }));
 
-  const runBrake = () => spawnSync(process.execPath, [BRAKE], { env, encoding: 'utf8' });
+  const runBrake = (toolName = 'Bash') =>
+    spawnSync(process.execPath, [BRAKE], {
+      env,
+      encoding: 'utf8',
+      input: JSON.stringify({ tool_name: toolName }),
+    });
+  const writeWeek = (percent) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'usage-7d.json'), record(percent, nowSec() + 3600));
+  };
 
   it('ohne Datei: Exit 0, keine Ausgabe', () => {
     const r = runBrake();
@@ -89,6 +99,60 @@ describe('Skript und Statuszeile', () => {
     spawnSync(process.execPath, [STATUSLINE], { input: JSON.stringify(input), env });
     assert.equal(runBrake().stdout, '');
   });
+
+  it('Discord-Werkzeuge werden bei der Sperre ausgenommen', () => {
+    writeWeek(99);
+    assert.equal(DISCORD_TOOLS.length, 4);
+    for (const tool of DISCORD_TOOLS) assert.equal(runBrake(tool).stdout, '', tool);
+    const out = JSON.parse(runBrake('Bash').stdout);
+    assert.equal(out.hookSpecificOutput.permissionDecision, 'deny');
+  });
+
+  it('Warnung hängt an jedem Tool-Aufruf, auch an Discord-Werkzeugen', () => {
+    writeWeek(92);
+    const out = JSON.parse(runBrake(DISCORD_TOOLS[0]).stdout);
+    assert.match(out.hookSpecificOutput.additionalContext, /Wochenlimit/);
+  });
+
+  it(
+    'Statuszeile löscht usage-7d.json, wenn seven_day fehlt',
+    { skip: process.platform === 'win32' },
+    () => {
+      writeWeek(99);
+      const input = {
+        rate_limits: { five_hour: { used_percentage: 5, resets_at: nowSec() + 3600 } },
+      };
+      spawnSync(process.execPath, [STATUSLINE], { input: JSON.stringify(input), env });
+      assert.equal(existsSync(path.join(dir, 'usage-7d.json')), false);
+      assert.equal(runBrake().stdout, '');
+    },
+  );
+
+  it(
+    'Statuszeile löscht usage-7d.json, wenn seven_day ungültig ist',
+    { skip: process.platform === 'win32' },
+    () => {
+      writeWeek(99);
+      const input = {
+        rate_limits: { seven_day: { used_percentage: 'x', resets_at: nowSec() + 3600 } },
+      };
+      spawnSync(process.execPath, [STATUSLINE], { input: JSON.stringify(input), env });
+      assert.equal(existsSync(path.join(dir, 'usage-7d.json')), false);
+    },
+  );
+
+  it(
+    'Statuszeile rundet Wochenprozent ab (94,6 wird 94)',
+    { skip: process.platform === 'win32' },
+    () => {
+      const input = {
+        rate_limits: { seven_day: { used_percentage: 94.6, resets_at: nowSec() + 86400 } },
+      };
+      spawnSync(process.execPath, [STATUSLINE], { input: JSON.stringify(input), env });
+      const saved = JSON.parse(readFileSync(path.join(dir, 'usage-7d.json'), 'utf8'));
+      assert.equal(saved.sevenDayPercent, 94);
+    },
+  );
 
   it('kaputte Datei: nicht blockieren', () => {
     mkdirSync(dir, { recursive: true });

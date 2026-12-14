@@ -20,7 +20,13 @@ const WEEK_MAX_AHEAD_MS = 7 * 24 * 60 * 60_000 + 60_000;
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Liefert { percent, resetsAt } aus dem Statuszeilen-JSON oder null, wenn nichts Gültiges drinsteht. */
-export function extractUsage(input, nowMs, key = 'five_hour', maxAheadMs = MAX_AHEAD_MS) {
+export function extractUsage(
+  input,
+  nowMs,
+  key = 'five_hour',
+  maxAheadMs = MAX_AHEAD_MS,
+  round = Math.round,
+) {
   const limit = isObject(input) && isObject(input.rate_limits) ? input.rate_limits[key] : null;
   if (!isObject(limit)) return null;
   const { used_percentage: percent, resets_at: resetsAt } = limit;
@@ -30,7 +36,7 @@ export function extractUsage(input, nowMs, key = 'five_hour', maxAheadMs = MAX_A
   if (typeof resetsAt !== 'number' || !Number.isSafeInteger(resetsAt)) return null;
   const resetMs = resetsAt * 1000;
   if (resetMs <= nowMs || resetMs > nowMs + maxAheadMs) return null;
-  return { percent: Math.round(percent), resetsAt };
+  return { percent: round(percent), resetsAt };
 }
 
 /** Bestehenden Inhalt lesen: O_NOFOLLOW, höchstens 1 KiB; alles Unlesbare zählt als "anders". */
@@ -66,6 +72,17 @@ export function writeWeeklyUsage(usage, env) {
   });
 }
 
+/** Löscht usage-7d.json, wenn kein gültiger Wochenwert mehr vorliegt (veralteter Wert sperrt nie). */
+export function removeWeeklyUsage(env) {
+  const dir = resolveLobbyDir(env);
+  if (dir === null) return;
+  try {
+    fs.unlinkSync(path.join(dir, WEEK_FILE));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
 function writeFileIfChanged(env, name, data) {
   const dir = resolveLobbyDir(env);
   if (dir === null || !ensureDir(dir)) return;
@@ -83,8 +100,10 @@ async function main() {
       const input = JSON.parse(text);
       const now = Date.now();
       usage = extractUsage(input, now);
-      const weekly = extractUsage(input, now, 'seven_day', WEEK_MAX_AHEAD_MS);
+      // Abrunden (94,6 -> 94): die Bremse darf nicht früher greifen als die angezeigte Zahl.
+      const weekly = extractUsage(input, now, 'seven_day', WEEK_MAX_AHEAD_MS, Math.floor);
       if (weekly !== null) writeWeeklyUsage(weekly, process.env);
+      else removeWeeklyUsage(process.env);
       if (usage !== null) writeUsage(usage, process.env);
     }
   } catch {
