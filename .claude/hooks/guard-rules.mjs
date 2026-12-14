@@ -15,7 +15,16 @@ const SECRET_FILES = [/(^|\/)\.env(\.(?!example$)[^/]*)?$/, /\.(pem|key|p12|pfx)
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
-const MODERATOR_FORBIDDEN_GIT = /\bgit\s+(add|commit|push|rebase|reset|merge|cherry-pick|am)\b/;
+const MODERATOR_FORBIDDEN_GIT = new Set([
+  'add',
+  'commit',
+  'push',
+  'rebase',
+  'reset',
+  'merge',
+  'cherry-pick',
+  'am',
+]);
 
 const deny = (reason) => ({ decision: 'deny', reason });
 const ask = (reason) => ({ decision: 'ask', reason });
@@ -158,6 +167,48 @@ function splitCommands(command) {
     .filter(Boolean);
 }
 
+/** Globale Git-Optionen, die einen eigenen Wert als nächstes Wort nehmen. */
+const GIT_OPTIONS_WITH_VALUE = new Set([
+  '-C',
+  '-c',
+  '--git-dir',
+  '--work-tree',
+  '--namespace',
+  '--config-env',
+  '--super-prefix',
+  '--attr-source',
+]);
+
+const GIT_CONFIG_ENV = /\bGIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|PARAMETERS)\b/;
+const HOOKS_PATH = /core\.hookspath/i;
+
+/**
+ * Findet `git`-Aufrufe in einem Einzelbefehl, ohne Regex mit offenen Quantoren (lineare Laufzeit).
+ * Liefert je Aufruf die globalen Optionen, das Unterkommando und die restlichen Wörter.
+ */
+function gitInvocations(cmd) {
+  const tokens = cmd.replace(/["'`]/g, '').split(/\s+/).filter(Boolean);
+  const starts = [];
+  tokens.forEach((token, index) => {
+    if (/(^|\/)git(\.exe)?$/i.test(token)) starts.push(index);
+  });
+  // Jeder Aufruf reicht nur bis zum nächsten `git`-Wort: so bleibt die Gesamtarbeit linear.
+  return starts.map((start, n) => {
+    const end = starts[n + 1] ?? tokens.length;
+    const globals = [];
+    let i = start + 1;
+    while (i < end && tokens[i].startsWith('-')) {
+      globals.push(tokens[i]);
+      if (GIT_OPTIONS_WITH_VALUE.has(tokens[i])) {
+        i += 1;
+        globals.push(tokens[i] ?? '');
+      }
+      i += 1;
+    }
+    return { globals, sub: i < end ? tokens[i] : '', args: tokens.slice(i + 1, end) };
+  });
+}
+
 /** true, wenn ein `git push` ohne explizites Ziel den aktuellen Branch pusht. */
 function pushTargetsCurrentBranch(cmd) {
   const args = cmd
@@ -177,7 +228,14 @@ export function checkBash({ command, agentType, currentBranch }) {
     return deny('Der Befehl ist zu lang (über 64 KB). Teile ihn in kleinere Schritte auf.');
   }
 
-  if (/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b/.test(full)) {
+  // Pipe-Stücke einzeln prüfen (statt `curl[^|]*\|…`): lineare Laufzeit.
+  const pipeParts = full.replace(/\|\|/g, ';').split('|');
+  if (
+    pipeParts.some(
+      (part, i) =>
+        i > 0 && /^\s*(sudo\s+)?(ba|z)?sh\b/.test(part) && /\b(curl|wget)\b/.test(pipeParts[i - 1]),
+    )
+  ) {
     return deny('Skripte aus dem Internet direkt auszuführen ist verboten.');
   }
 
@@ -185,18 +243,52 @@ export function checkBash({ command, agentType, currentBranch }) {
     return deny('Der Discord-Kanal-Ordner und seine Einstellungen sind für Agenten tabu.');
   }
 
-  for (const cmd of splitCommands(full)) {
-    if (agentType === 'moderator' && MODERATOR_FORBIDDEN_GIT.test(cmd)) {
+  const commands = splitCommands(full).map((cmd) => ({ cmd, gits: gitInvocations(cmd) }));
+
+  // Umgebungsvariablen können in einem früheren Teilbefehl gesetzt sein (`export …; git commit`).
+  if (
+    GIT_CONFIG_ENV.test(full) &&
+    commands.some(({ gits }) => gits.some((g) => g.sub === 'commit' || g.sub === 'push'))
+  ) {
+    return deny('Git-Einstellungen per GIT_CONFIG_*-Variablen sind bei commit/push verboten.');
+  }
+
+  for (const { cmd, gits } of commands) {
+    if (agentType === 'moderator' && gits.some((g) => MODERATOR_FORBIDDEN_GIT.has(g.sub))) {
       return deny(
         'Der Moderator committet und pusht nicht selbst. Delegiere die Umsetzung an einen Spezialisten-Agenten.',
       );
     }
 
-    if (/\bgit\b.*\s--no-verify\b/.test(cmd) || /\bgit\s+commit\b.*\s-n\b/.test(cmd)) {
+    if (gits.some((g) => g.globals.some((o) => HOOKS_PATH.test(o)))) {
+      return deny(
+        'core.hooksPath darf nicht per Befehlszeile gesetzt werden (Hooks bleiben aktiv).',
+      );
+    }
+
+    if (
+      gits.some(
+        (g) =>
+          g.sub === 'config' &&
+          g.args.some((a) => HOOKS_PATH.test(a)) &&
+          !g.args.some((a) => /^(--get\S*|--list|-l|--unset\S*)$/.test(a)),
+      )
+    ) {
+      return deny('core.hooksPath darf nicht per git config gesetzt werden (Hooks bleiben aktiv).');
+    }
+
+    if (
+      gits.some(
+        (g) =>
+          g.args.includes('--no-verify') ||
+          (g.sub === 'commit' && g.args.includes('-n')) ||
+          ((g.sub === 'commit' || g.sub === 'push') && g.args.some((a) => a.startsWith('--no-v'))),
+      )
+    ) {
       return deny('Prüfungen dürfen nicht mit --no-verify übersprungen werden.');
     }
 
-    if (/\bgit\b.*\bpush\b/.test(cmd)) {
+    if (gits.some((g) => g.sub === 'push')) {
       if (
         /\s(-f|--force|--force-with-lease|--force-if-includes)(\s|=|$)/.test(cmd) ||
         /\s\+\S+/.test(cmd)
@@ -216,11 +308,11 @@ export function checkBash({ command, agentType, currentBranch }) {
       }
     }
 
-    if (/\bgit\s+commit\b/.test(cmd) && onMain) {
+    if (onMain && gits.some((g) => g.sub === 'commit')) {
       return deny('Commits direkt auf main sind verboten. Lege zuerst einen Feature-Branch an.');
     }
 
-    if (/\bgit\s+config\b.*--(global|system)\b/.test(cmd)) {
+    if (gits.some((g) => g.sub === 'config' && g.args.some((a) => /^--(global|system)$/.test(a)))) {
       return deny('Globale Git-Einstellungen dürfen Agenten nicht ändern.');
     }
 
@@ -234,7 +326,7 @@ export function checkBash({ command, agentType, currentBranch }) {
       }
     }
 
-    if (/\bgh\s+pr\s+review\b.*\s(--approve|-a)\b/.test(cmd)) {
+    if (/\bgh\s+pr\s+review\b/.test(cmd) && /\s(--approve|-a)\b/.test(cmd)) {
       return deny('Agenten geben PRs nicht frei. Die Freigabe kommt aus den Prüfungen in GitHub.');
     }
 
@@ -277,9 +369,8 @@ export function checkBash({ command, agentType, currentBranch }) {
     }
 
     if (
-      /\b(cat|less|more|head|tail|type|bat|source|grep|strings|cp|mv)\b[^|]*(^|[\s/])\.env(?!\.example)(\.[\w-]+)?(\s|$)/.test(
-        cmd,
-      )
+      /\b(cat|less|more|head|tail|type|bat|source|grep|strings|cp|mv)\b/.test(cmd) &&
+      cmd.split(/\s+/).some((word) => /(^|\/)\.env(?!\.example)(\.[\w-]+)?$/.test(word))
     ) {
       return deny('Agenten lesen keine .env-Dateien mit Geheimnissen.');
     }

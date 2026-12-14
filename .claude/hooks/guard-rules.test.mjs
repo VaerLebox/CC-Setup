@@ -118,6 +118,104 @@ describe('checkBash', () => {
   });
 });
 
+describe('Git-Lücken (#258)', () => {
+  const mod = { agentType: 'moderator' };
+
+  it('verweigert dem Moderator commit/push mit globalen Optionen in jeder Reihenfolge', () => {
+    for (const cmd of [
+      'git -C /repo commit -m x',
+      'git -C /repo push origin feat/1-x',
+      'git -c user.name=x commit -m x',
+      'git --git-dir=/r/.git commit -m x',
+      'git --git-dir /r/.git --work-tree /r push',
+      'git --work-tree=/r -C /r -c a=b commit -m x',
+      '/usr/bin/git -C /repo commit -m x',
+      'env FOO=1 git -C /repo push',
+      'cd /repo && git -C . add -A',
+      'git "-C" "/repo" "commit" -m x',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt dem Moderator lesende Git-Befehle mit globalen Optionen', () => {
+    for (const cmd of [
+      'git -C /repo log --oneline',
+      'git -C /repo status',
+      'git -C /repo diff main',
+      'git -C /repo log --grep=commit',
+      'git --git-dir=/r/.git show HEAD',
+      'git config --get user.name',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'allow', cmd);
+    }
+  });
+
+  it('verweigert Commits mit -C auf main', () => {
+    assert.equal(decision(bash('git -C /repo commit -m x', { branch: 'main' })), 'deny');
+  });
+
+  it('verweigert core.hooksPath per -c bei allen Agenten', () => {
+    for (const cmd of [
+      'git -c core.hooksPath=/dev/null commit -m x',
+      'git -c core.hooksPath=/dev/null push origin feat/1-x',
+      'git -C /repo -c core.hookspath=/tmp commit -m x',
+      'git -c "core.hooksPath=/dev/null" commit -m x',
+      'git --config-env=core.hooksPath=HP commit -m x',
+      'git config core.hooksPath /dev/null',
+      'git config --local core.hooksPath /dev/null',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('verweigert das Überspringen der Hooks, auch in Kurzform und mit -C', () => {
+    for (const cmd of [
+      'git -C /repo commit --no-verify -m x',
+      'git -C /repo push --no-verify origin feat/1-x',
+      'git commit -n -m x',
+      'git -C /repo commit -n -m x',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('verweigert GIT_CONFIG_*-Variablen bei commit/push', () => {
+    for (const cmd of [
+      'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x',
+      'env GIT_CONFIG_COUNT=1 git push origin feat/1-x',
+      'export GIT_CONFIG_COUNT=1; git commit -m x',
+      'GIT_CONFIG_PARAMETERS="\'core.hooksPath=/dev/null\'" git commit -m x',
+      'GIT_CONFIG_KEY_3=a git -C /repo commit -m x',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt normale lesende Git-Nutzung und harmlose Konfiguration', () => {
+    for (const cmd of [
+      'git -C /repo log -1',
+      'git config --get core.hooksPath',
+      'git config --list',
+      'git -c color.ui=always diff',
+      'GIT_CONFIG_GLOBAL=/dev/null git status',
+      'git -C /repo commit -m "fix: hooks erklärt"',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('wertet lange Befehle mit offenen Quantoren in linearer Zeit aus', () => {
+    for (const unit of ['git ', 'curl ', 'cat ', 'git -c ', 'gh pr review ', 'git commit ']) {
+      const cmd = unit.repeat(Math.floor((64 * 1024) / unit.length));
+      const start = performance.now();
+      bash(cmd);
+      bash(cmd, mod);
+      assert.ok(performance.now() - start < 1000, unit);
+    }
+  });
+});
+
 describe('checkEdit', () => {
   const edit = (filePath, agentType = 'backend') =>
     checkEdit({ toolName: 'Edit', filePath, agentType, projectDir: '/repo' });
