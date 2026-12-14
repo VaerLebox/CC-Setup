@@ -31,8 +31,11 @@ Hintergrund und Risiken: [Bedrohungsmodell](docs/threat-models/discord-channel.m
 
 **Einrichtung (einmalig, Reihenfolge einhalten)**
 
-1. **Bun installieren** (das Plugin braucht es): Anleitung auf <https://bun.sh/docs/installation>
-   für Linux/WSL befolgen, Terminal neu öffnen und `bun --version` prüfen.
+1. **Bun installieren** (das Plugin braucht es). In WSL/Linux zuerst `sudo apt install unzip`
+   (ohne `unzip` klappt die Installation nicht), dann den Befehl von
+   <https://bun.com/docs/installation> ausführen: `curl -fsSL https://bun.com/install | bash`.
+   Danach das Terminal ganz schließen und neu öffnen, damit Bun im PATH gefunden wird, und
+   `bun --version` prüfen.
 2. **Discord-Konto absichern:** Zwei-Faktor-Schutz einschalten (Einstellungen > Konto).
 3. **Privaten Server anlegen**, auf dem nur du Mitglied bist (niemand einladen).
 4. **Bot anlegen** im [Developer Portal](https://discord.com/developers/applications): New
@@ -42,9 +45,7 @@ Hintergrund und Risiken: [Bedrohungsmodell](docs/threat-models/discord-channel.m
    Send Messages, Send Messages in Threads, Read Message History, Add Reactions. Die URL öffnen.
 6. **Deine Nutzer-ID ablegen:** `mkdir -p ~/.config/cc-setup`, dann `scripts/discord.env.example` nach
    `~/.config/cc-setup/discord.env` kopieren und die ID eintragen (Entwicklermodus in Discord an,
-   Rechtsklick auf dich, Nutzer-ID kopieren). Optional (für den Guard aus #254) kannst du
-   `DISCORD_DM_CHANNEL_ID` eintragen: DM mit dem Bot öffnen, Rechtsklick auf die Unterhaltung in
-   der Liste links, "Kanal-ID kopieren" (Zeile in der Vorlage entkommentieren).
+   Rechtsklick auf dich, Nutzer-ID kopieren). Die Kanal-ID kommt erst in Schritt 10.
 7. **Plugin installieren:** `claude` starten, dann `/plugin install discord@claude-plugins-official`
    (Bereich: user), dann `claude` beenden. **Den Token nie in Claude eingeben** (kein
    `/discord:configure <token>`): alles, was du dort tippst, landet im Modellkontext. Lege die
@@ -57,12 +58,21 @@ Hintergrund und Risiken: [Bedrohungsmodell](docs/threat-models/discord-channel.m
    Direktnachricht schreiben, dann in Claude `/discord:access pair <code>` und **sofort**
    `/discord:access policy allowlist`. Das Pairing-Fenster so kurz wie möglich halten: erst starten,
    wenn du am Handy bereit bist, und gleich danach die Richtlinie setzen.
-10. **Prüfen (Pflicht, nicht überspringen):** `pnpm discord:check` muss "OK" melden. Erst dann
+10. **Kanal-ID eintragen (Pflicht):** Ohne gültige `DISCORD_DM_CHANNEL_ID` sperrt der Guard alle
+    Discord-Werkzeuge. Die ID gibt es erst jetzt, weil die Direktnachricht mit dem Bot erst nach
+    dem Koppeln existiert: In Discord die DM mit dem Bot öffnen, Rechtsklick auf die Unterhaltung
+    in der Liste links, "Kanal-ID kopieren". In `~/.config/cc-setup/discord.env` die Zeile
+    `DISCORD_DM_CHANNEL_ID=` entkommentieren und die ID eintragen.
+11. **Prüfen (Pflicht, nicht überspringen):** `pnpm discord:check` muss "OK" melden. Erst dann
     gilt die Einrichtung als sicher.
 
 **Täglicher Start:** `pnpm discord` (statt `claude`), immer in WSL, nicht in PowerShell. Das Skript startet nur, wenn die Prüfung
 besteht, und lässt nur eine Kanal-Sitzung gleichzeitig zu. Es nutzt nie
 `--dangerously-skip-permissions`, `--dangerously-load-development-channels` oder `bypassPermissions`.
+
+**So nutzt du es:** Der Moderator schreibt von sich aus nur dann auf Discord, wenn du vorher
+sagst, dass du unterwegs bist. Schreibst du selbst über Discord, antwortet er dort. Wieder am PC
+endet das.
 
 **Was über Discord geht und was nicht**
 
