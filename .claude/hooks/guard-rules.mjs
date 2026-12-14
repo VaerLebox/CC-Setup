@@ -1,6 +1,7 @@
 // Regeln für den PreToolUse-Hook. Reine Funktionen, damit sie getestet werden können.
 // Ergebnis: null (erlaubt) oder { decision: 'deny' | 'ask', reason: string }.
 import fs from 'node:fs';
+import path from 'node:path';
 
 /** Dateien, die die Regeln des Systems festlegen. Änderungen nur mit Marcs Zustimmung. */
 const PROTECTED_PATHS = [
@@ -128,8 +129,17 @@ export function checkDiscord({ toolName, toolInput, agentType, dmChannelId }) {
   return null;
 }
 
+/** `<vault>/Agenten/` im Obsidian-Vault (Ordner `Brain`, Kurzlink `brain`), egal ob Linux- oder Windows-Pfad. */
+const VAULT_AGENTEN = /(^|\/)brain\/Agenten(\/|$)/i;
+
 export function checkEdit({ toolName, filePath, agentType, projectDir }) {
   if (!EDIT_TOOLS.has(toolName)) return null;
+  const slashed = path.posix.normalize(String(filePath ?? '').replace(/\\/g, '/'));
+  if (VAULT_AGENTEN.test(slashed)) {
+    return deny(
+      'Der Ordner Agenten/ im Vault ist gesperrt. Schreibe dort nur über `node scripts/brain.mjs`.',
+    );
+  }
   if (agentType === 'moderator') {
     return deny(
       'Der Moderator schreibt keinen Code und keine Dateien. Delegiere die Änderung an den passenden Spezialisten-Agenten.',
@@ -287,7 +297,17 @@ function pushTargetsCurrentBranch(cmd) {
   return refspecs.length === 0 || refspecs.some((r) => r === 'HEAD' || r === '@');
 }
 
-export function checkBash({ command, agentType, currentBranch }) {
+/** true, wenn das Wort auf den Vault zeigt (`brain`, `~/brain`, `/…/Brain`, `--git-dir=…/brain/.git`). */
+function isVaultPath(word) {
+  const w = word
+    .replace(/\\/g, '/')
+    .replace(/^\$/, '')
+    .replace(/^--[\w-]+=/, '')
+    .replace(/\/(\.git)?\/?$/, '');
+  return /^(?:(?:~|HOME|\.{1,2}|[a-z]:)?\/(?:.*\/)?)?brain$/i.test(w);
+}
+
+export function checkBash({ command, agentType, currentBranch, cwd }) {
   const full = String(command ?? '');
   const onMain = currentBranch === 'main' || currentBranch === 'master';
 
@@ -322,6 +342,15 @@ export function checkBash({ command, agentType, currentBranch }) {
     return deny(
       'Git-Einstellungen per GIT_*-Variablen, HOME oder XDG_CONFIG_HOME sind bei commit/push/merge verboten.',
     );
+  }
+
+  // Der Vault bleibt lokal: kein Push dorthin, auch nicht mit globalen Optionen vor `push`.
+  if (
+    commands.some(({ gits }) => gits.some(isPushLike)) &&
+    (isVaultPath(String(cwd ?? '')) ||
+      full.split(/[\s"'`();&|<>{}]+/).some((word) => isVaultPath(word)))
+  ) {
+    return deny('Der Vault wird von Agenten nie gepusht. Das entscheidet nur Marc.');
   }
 
   for (const { cmd, gits } of commands) {
@@ -497,7 +526,7 @@ export function evaluate(input, { currentBranch, dmChannelId } = {}) {
   }
 
   if (toolName === 'Bash') {
-    return checkBash({ command: toolInput.command, agentType, currentBranch });
+    return checkBash({ command: toolInput.command, agentType, currentBranch, cwd: input?.cwd });
   }
   return checkEdit({
     toolName,
