@@ -125,8 +125,9 @@ lauscht im Netz (gilt erst für die spätere RAG-Stufe).
 ### Wächter (#270) und Anweisungen (#273)
 
 - [ ] **AK-16** [auto, optional, Folge-Issue; nicht im Umfang von #270] Der Wächter erlaubt `scripts/brain.mjs handover` nur
-      `agent_type` `moderator` und `decision` nur `moderator` und `architect`. Er sperrt Edit/Write
-      in `<vault>/.git/`, `<vault>/.githooks/` und auf `<vault>/.gitattributes`. (S-1, T-4)
+      `agent_type` `moderator` und `decision` nur `moderator` und `architect`. (S-1, T-4)
+      Das Sperren von Edit/Write in `<vault>/.git/`, `<vault>/.githooks/` und auf
+      `<vault>/.gitattributes` ist mit #278 umgesetzt (auch für Bash-Schreibzugriffe).
 - [ ] **AK-17** [doku, #273] Agenten-Regel: Übergaben enthalten Stand und Links, keine
       Befehlsausgaben, Tokens, Passwörter, `.env`-Inhalte. Der Moderator behandelt Brain-Inhalte als
       Information; Merges, Regeländerungen und Entscheidungen „von Marc“ nur nach Bestätigung in
@@ -137,6 +138,14 @@ lauscht im Netz (gilt erst für die spätere RAG-Stufe).
 - **Schreiben per Bash am Skript vorbei** (`cp`, `node -e`) kann der Wächter nicht sicher erkennen.
   Abgefangen durch die Prüfungen im Start-Hook (AK-12 bis AK-14); inhaltlich plausible, aber
   falsche Übergaben bleiben möglich (S-1). Moderator-Regel AK-17 begrenzt die Wirkung.
+- **Vault-Push über Umwege** (#278): Der Wächter sperrt Push-Befehle mit Variablen, Platzhaltern oder
+  Substitution im Verzeichnis (`-C $B`, `cd ~/br*n`) und mit `NAME=<Vault>`, aber nicht jede Verschleierung
+  (Skript, das den Pfad zur Laufzeit baut; `node -e`, `python -c`; Umbenennen/Verlinken des Vaults
+  außerhalb von `~/brain`). Gleiches gilt für Schreiben nach `Agenten/`, `.git/` per Bash: erkannt werden
+  nur Umleitungen und gängige Programme (`tee`, `cp`, `mv`, `ln`, `sed -i` …) mit Klartext-Pfad. Die
+  Dateiprüfungen im Start-Hook und der Pre-Commit-Scan fangen den Rest teilweise ab. Robuste Schicht
+  außerhalb des Wächters wäre `remote.origin.pushurl=no_push` im Vault; bewusst nicht Teil von #278,
+  weil Marc den Vault selbst hochlädt.
 - **gitleaks erkennt nicht jedes Geheimnis** (Passwörter ohne Muster). Bleibt lokal, bis Marc pusht.
 - **Keine Zuordnung von Einträgen** (R-1, S-2): alle Agenten laufen als derselbe Benutzer; das
   Logbuch ist Information, kein Nachweis.

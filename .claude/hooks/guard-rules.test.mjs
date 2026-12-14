@@ -575,6 +575,140 @@ describe('Vault-Regeln (#270)', () => {
     assert.equal(decision(bash('git -C ~/brain commit -m x')), 'allow');
     assert.equal(decision(bash('git -C ~/brain pull', { agentType: 'backend' })), 'allow');
   });
+
+  it('R1: loest bei dem Wort brain ausserhalb von Verzeichnis-Angaben keinen Fehlalarm aus', () => {
+    for (const cmd of [
+      'git push origin brain',
+      'git push -u origin brain',
+      'git commit -m "docs: brain notes" && git push -u origin feat/x',
+      'git add brain && git push origin feat/x',
+      'echo brain; git push origin feat/x',
+      'git push origin HEAD:refs/heads/fix/brain-x',
+      'gh pr create --title "feat: brain" --body "cd ~/brain" && git push origin feat/x',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('R1: erkennt weiter -C, --git-dir, --work-tree, cd und pushd als Vault-Ziel', () => {
+    for (const cmd of [
+      'git -C ~/brain push',
+      'git -C~/brain push',
+      'git --work-tree=~/brain push',
+      'git --git-dir ~/brain/.git push',
+      'cd ~/brain && git push',
+      'pushd ~/brain && git push',
+      'cd "~/brain" && git push',
+      'git status && cd ~/brain && git push',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('S2: lehnt Push mit Variablen, Platzhaltern und Substitution im Verzeichnis ab', () => {
+    for (const cmd of [
+      'B=~/brain; git -C $B push',
+      'git -C "$B" push',
+      'git -C ${B} push',
+      'cd ~/br*n && git push',
+      'cd ~/brai? && git push',
+      'cd ~/[b]rain && git push',
+      'cd $(echo ~/brain) && git push',
+      'cd `echo ~/brain` && git push',
+      'git -C $(echo ~/brain) push',
+      'git --git-dir=$B/.git push',
+      'export B=~/brain; git push',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('git -C $HOME/CC-Setup push -u origin feat/x')), 'allow');
+    assert.equal(decision(bash('git -C ${HOME}/CC-Setup push -u origin feat/x')), 'allow');
+    assert.equal(decision(bash('cd /repo && git push -u origin feat/x')), 'allow');
+    assert.equal(decision(bash('cd $DIR && git status')), 'allow');
+  });
+
+  it('S4: sperrt Edit/Write in .git/, .githooks/ und .gitattributes des Vaults fuer alle', () => {
+    for (const agentType of ['backend', 'moderator', 'architect', '']) {
+      for (const file of [
+        `${VAULT}/.git/hooks/pre-commit`,
+        `${VAULT}/.git/config`,
+        `${VAULT}/.githooks/pre-commit`,
+        `${VAULT}/.githooks`,
+        `${VAULT}/.gitattributes`,
+        `${VAULT}/.GitAttributes`,
+        '~/brain/.git/config',
+        'C:\\Users\\schlu\\Desktop\\Brain\\.githooks\\pre-commit',
+        `${VAULT}/Wissen/../.githooks/x`,
+      ]) {
+        for (const toolName of ['Edit', 'Write', 'MultiEdit']) {
+          assert.equal(decision(edit(file, agentType, toolName)), 'deny', `${toolName}: ${file}`);
+        }
+      }
+    }
+  });
+
+  it('S4: laesst .gitignore, .obsidian und aehnliche Pfade ausserhalb des Vaults unberuehrt', () => {
+    assert.equal(decision(edit(`${VAULT}/.gitignore`)), 'allow');
+    assert.equal(decision(edit(`${VAULT}/.obsidian/app.json`)), 'allow');
+    assert.equal(decision(edit(`${VAULT}/Wissen/.gitattributes-notes.md`)), 'allow');
+    assert.equal(decision(edit('/repo/.gitattributes')), 'allow');
+  });
+
+  it('S4: sperrt Bash-Schreibzugriffe auf .git/, .githooks/ und .gitattributes des Vaults', () => {
+    for (const cmd of [
+      'echo x > ~/brain/.githooks/pre-commit',
+      'echo "*.md -diff" >> ~/brain/.gitattributes',
+      'cp /tmp/h ~/brain/.git/hooks/pre-commit',
+      `sed -i s/a/b/ ${VAULT}/.githooks/pre-commit`,
+      'tee ~/brain/.git/config < /tmp/c',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('cat ~/brain/.gitattributes')), 'allow');
+    assert.equal(decision(bash('git -C ~/brain commit -m x')), 'allow');
+  });
+
+  it('S3: Bash-Schreibzugriffe auf Agenten/ im Vault werden abgelehnt', () => {
+    for (const cmd of [
+      'echo x > ~/brain/Agenten/x.md',
+      'echo x >> ~/brain/Agenten/Logbuch/2026-12-14.md',
+      'echo x >~/brain/Agenten/x.md',
+      `cat a | tee ${VAULT}/Agenten/x.md`,
+      'sed -i s/a/b/ ~/brain/Agenten/Agenten.md',
+      'cp /tmp/a ~/brain/Agenten/a.md',
+      'mv /tmp/a ~/brain/agenten/a.md',
+      'ln -s ~/brain/Agenten /tmp/l',
+      'install -m 644 /tmp/a ~/brain/Agenten/a.md',
+      'cd ~/brain/Agenten && echo x > y.md',
+      'echo x > C:\\Users\\schlu\\Desktop\\Brain\\Agenten\\x.md',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('cat ~/brain/Agenten/Agenten.md')), 'allow');
+    assert.equal(decision(bash('ls ~/brain/Agenten | head')), 'allow');
+    assert.equal(decision(bash('echo x > ~/brain/Wissen/x.md')), 'allow');
+    assert.equal(decision(bash('echo x > ~/brain/Agenten-alt/x.md')), 'allow');
+  });
+
+  it('S3: checkEdit loest Symlinks im vorhandenen Elternordner auf', () => {
+    const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-vault-')));
+    try {
+      const agenten = path.join(tmp, 'brain', 'Agenten');
+      const hooks = path.join(tmp, 'brain', '.githooks');
+      const other = path.join(tmp, 'other');
+      for (const dir of [agenten, hooks, other]) fs.mkdirSync(dir, { recursive: true });
+      fs.symlinkSync(agenten, path.join(tmp, 'linkA'), 'dir');
+      fs.symlinkSync(hooks, path.join(tmp, 'linkH'), 'dir');
+      fs.symlinkSync(other, path.join(tmp, 'linkO'), 'dir');
+      assert.equal(decision(edit(path.join(tmp, 'linkA', 'x.md'))), 'deny');
+      assert.equal(decision(edit(path.join(tmp, 'linkA', 'neu', 'tief', 'x.md'))), 'deny');
+      assert.equal(decision(edit(path.join(tmp, 'linkH', 'pre-commit'))), 'deny');
+      assert.equal(decision(edit(path.join(tmp, 'linkO', 'x.md'))), 'allow');
+      assert.equal(decision(edit(path.join(tmp, 'gibt-es-nicht', 'x.md'))), 'allow');
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('Discord-Geheimnisse in Bash (AK-4)', () => {
