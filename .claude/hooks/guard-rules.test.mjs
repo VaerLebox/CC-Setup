@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checkBash, checkEdit } from './guard-rules.mjs';
+import { checkBash, checkDiscord, checkEdit, parseDmChannelId } from './guard-rules.mjs';
 
 const bash = (command, opts = {}) =>
   checkBash({
@@ -134,5 +134,96 @@ describe('checkEdit', () => {
 
   it('verbietet dem Moderator jede Dateiänderung', () => {
     assert.equal(decision(edit('/repo/docs/notes.md', 'moderator')), 'deny');
+  });
+});
+
+describe('Discord-Geheimnisse in Bash (AK-4)', () => {
+  it('verweigert Befehle mit Kanal-Ordner oder Discord-Variablen', () => {
+    for (const cmd of [
+      'cat ~/.claude/channels/discord/access.json',
+      'echo x > ~/.claude/channels/discord/.env',
+      'cp ~/.claude/channels/discord/access.json /tmp/a',
+      "sed -i 's/a/b/' ~/.claude/channels/discord/access.json",
+      'jq . ~/.claude/channels/discord/access.json',
+      'echo $DISCORD_BOT_TOKEN',
+      'DISCORD_ACCESS_MODE=static claude',
+      'export DISCORD_STATE_DIR=/tmp/x',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+});
+
+describe('checkDiscord (AK-5)', () => {
+  const DM = '123456789012345678';
+  const T = 'mcp__plugin_discord_discord__';
+  const call = (action, toolInput, opts = {}) =>
+    checkDiscord({
+      toolName: T + action,
+      toolInput,
+      agentType: 'agentType' in opts ? opts.agentType : 'moderator',
+      dmChannelId: 'dmChannelId' in opts ? opts.dmChannelId : DM,
+    });
+
+  it('erlaubt reply, edit_message, react, list_emojis, fetch_messages an Marcs DM', () => {
+    assert.equal(decision(call('reply', { chat_id: DM, text: 'hallo' })), 'allow');
+    assert.equal(decision(call('reply', { chat_id: DM, text: 'hi', files: [] })), 'allow');
+    assert.equal(decision(call('edit_message', { chat_id: DM, message_id: '1', text: 'x' })), 'allow');
+    assert.equal(decision(call('react', { chat_id: DM, message_id: '1', emoji: 'x' })), 'allow');
+    assert.equal(decision(call('list_emojis', { chat_id: DM })), 'allow');
+    assert.equal(decision(call('fetch_messages', { channel: DM })), 'allow');
+  });
+
+  it('verweigert reply mit files', () => {
+    assert.equal(decision(call('reply', { chat_id: DM, text: 'x', files: ['/etc/passwd'] })), 'deny');
+  });
+
+  it('verweigert Aufrufe anderer Agenten als des Moderators', () => {
+    assert.equal(decision(call('reply', { chat_id: DM, text: 'x' }, { agentType: 'backend' })), 'deny');
+    assert.equal(decision(call('reply', { chat_id: DM, text: 'x' }, { agentType: '' })), 'deny');
+    assert.equal(decision(call('reply', { chat_id: DM, text: 'x' }, { agentType: undefined })), 'deny');
+  });
+
+  it('verweigert chat_id ungleich der DM-ID (reply, edit_message, react, list_emojis)', () => {
+    assert.equal(decision(call('reply', { chat_id: '999', text: 'x' })), 'deny');
+    assert.equal(decision(call('edit_message', { chat_id: '999', message_id: '1', text: 'x' })), 'deny');
+    assert.equal(decision(call('react', { chat_id: '999', message_id: '1', emoji: 'x' })), 'deny');
+    assert.equal(decision(call('list_emojis', { chat_id: '999' })), 'deny');
+    assert.equal(decision(call('reply', { text: 'x' })), 'deny');
+  });
+
+  it('verweigert fetch_messages mit channel ungleich der DM-ID', () => {
+    assert.equal(decision(call('fetch_messages', { channel: '999' })), 'deny');
+    assert.equal(decision(call('fetch_messages', { chat_id: DM })), 'deny');
+  });
+
+  it('verweigert text ueber 1500 Zeichen bei reply und edit_message', () => {
+    const long = 'a'.repeat(1501);
+    assert.equal(decision(call('reply', { chat_id: DM, text: long })), 'deny');
+    assert.equal(decision(call('edit_message', { chat_id: DM, message_id: '1', text: long })), 'deny');
+    assert.equal(decision(call('reply', { chat_id: DM, text: 'a'.repeat(1500) })), 'allow');
+  });
+
+  it('verweigert ohne konfigurierte DM-ID und bei unbekannten oder verbotenen Werkzeugen', () => {
+    assert.equal(decision(call('reply', { chat_id: DM, text: 'x' }, { dmChannelId: '' })), 'deny');
+    assert.equal(decision(call('download_attachment', { chat_id: DM, message_id: '1' })), 'deny');
+    assert.equal(decision(call('create_thread', { chat_id: DM, name: 'x' })), 'deny');
+    assert.equal(decision(call('something_new', { chat_id: DM })), 'deny');
+  });
+
+  it('ignoriert fremde Werkzeuge', () => {
+    assert.equal(checkDiscord({ toolName: 'mcp__n8n__x', toolInput: {}, agentType: 'a' }), null);
+  });
+});
+
+describe('parseDmChannelId', () => {
+  it('liest DISCORD_DM_CHANNEL_ID aus einer env-Datei', () => {
+    assert.equal(parseDmChannelId('A=1\nDISCORD_DM_CHANNEL_ID="123456789012345678"\n'), '123456789012345678');
+    assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=42\r\n'), '42');
+  });
+  it('liefert leer bei fehlender oder ungueltiger ID', () => {
+    assert.equal(parseDmChannelId('A=1'), '');
+    assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=abc'), '');
+    assert.equal(parseDmChannelId(undefined), '');
   });
 });
