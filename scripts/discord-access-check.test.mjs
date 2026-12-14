@@ -12,7 +12,7 @@ import {
   parseUserId,
 } from './discord-access-check.mjs';
 
-const ID = '123456789012345678';
+const ID = '1'.repeat(18);
 const good = { dmPolicy: 'allowlist', allowFrom: [ID], groups: {}, pending: {} };
 const posixOnly = { skip: process.platform === 'win32' ? 'POSIX-only' : false };
 
@@ -61,6 +61,25 @@ describe('parseDmChannelId', () => {
   it('returns null for malformed or template values', () => {
     assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=abc'), null);
     assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=000000000000000000'), null);
+  });
+  it('checks trimmed lines and rejects indented broken lines', () => {
+    assert.equal(parseDmChannelId(`  DISCORD_DM_CHANNEL_ID=${ID}  \n`), ID);
+    assert.equal(parseDmChannelId('  DISCORD_DM_CHANNEL_ID=abc'), null);
+    assert.equal(parseDmChannelId('\tDISCORD_DM_CHANNEL_ID='), null);
+  });
+  it('rejects spaces around the equals sign', () => {
+    assert.equal(parseDmChannelId(`DISCORD_DM_CHANNEL_ID = ${ID}`), null);
+    assert.equal(parseDmChannelId(`DISCORD_DM_CHANNEL_ID= ${ID}`), null);
+  });
+  it('rejects duplicate keys even if one line is valid', () => {
+    assert.equal(
+      parseDmChannelId(`DISCORD_DM_CHANNEL_ID=${ID}\nDISCORD_DM_CHANNEL_ID=${ID}`),
+      null,
+    );
+    assert.equal(parseDmChannelId(`DISCORD_DM_CHANNEL_ID=abc\nDISCORD_DM_CHANNEL_ID=${ID}`), null);
+  });
+  it('ignores commented-out lines', () => {
+    assert.equal(parseDmChannelId(`# DISCORD_DM_CHANNEL_ID=${ID}\nA=1`), undefined);
   });
 });
 
