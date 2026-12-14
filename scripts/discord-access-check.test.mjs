@@ -12,7 +12,7 @@ import {
   parseUserId,
 } from './discord-access-check.mjs';
 
-const ID = '123456789012345678';
+const ID = '1'.repeat(18);
 const good = { dmPolicy: 'allowlist', allowFrom: [ID], groups: {}, pending: {} };
 const posixOnly = { skip: process.platform === 'win32' ? 'POSIX-only' : false };
 

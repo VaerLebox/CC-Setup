@@ -18,6 +18,8 @@ describe('Erlaubnisregeln in settings.json', () => {
       'Read(~/.claude/channels/**)',
       'Edit(~/.claude/channels/**)',
       'Write(~/.claude/channels/**)',
+      'Edit(~/.config/cc-setup/**)',
+      'Write(~/.config/cc-setup/**)',
       'Skill(discord:access)',
       'mcp__plugin_discord_discord__download_attachment',
       'mcp__plugin_discord_discord__create_thread',

@@ -158,14 +158,25 @@ describe('Discord-Geheimnisse in Bash (AK-4)', () => {
       'echo $DISCORD_BOT_TOKEN',
       'DISCORD_ACCESS_MODE=static claude',
       'export DISCORD_STATE_DIR=/tmp/x',
+      'cat ~/.config/cc-setup/discord.env',
+      'cd ~/.config/cc-setup && cat discord.env > /tmp/a; cat cc-setup/discord.env',
+      'cd ~/.claude && cat channels/discord/access.json',
+      'printenv DISCORD_BOT_TOKEN',
+      'env | grep DISCORD_',
+      'env -i DISCORD_X=1 sh',
     ]) {
       assert.equal(decision(bash(cmd)), 'deny', cmd);
     }
   });
+
+  it('laesst harmlose env-Befehle zu', () => {
+    assert.equal(decision(bash('env NODE_ENV=test pnpm test')), 'allow');
+    assert.equal(decision(bash('printenv PATH')), 'allow');
+  });
 });
 
 describe('checkDiscord (AK-5)', () => {
-  const DM = '123456789012345678';
+  const DM = '1'.repeat(18);
   const T = 'mcp__plugin_discord_discord__';
   const call = (action, toolInput, opts = {}) =>
     checkDiscord({
@@ -192,6 +203,14 @@ describe('checkDiscord (AK-5)', () => {
       decision(call('reply', { chat_id: DM, text: 'x', files: ['/etc/passwd'] })),
       'deny',
     );
+  });
+
+  it('verweigert reply mit files: null', () => {
+    assert.equal(decision(call('reply', { chat_id: DM, text: 'x', files: null })), 'deny');
+  });
+
+  it('verweigert list_emojis fuer andere Agenten als den Moderator', () => {
+    assert.equal(decision(call('list_emojis', { chat_id: DM }, { agentType: 'backend' })), 'deny');
   });
 
   it('verweigert Aufrufe anderer Agenten als des Moderators', () => {
@@ -245,15 +264,10 @@ describe('checkDiscord (AK-5)', () => {
 });
 
 describe('parseDmChannelId', () => {
+  const ID = '1'.repeat(18);
   it('liest DISCORD_DM_CHANNEL_ID aus einer env-Datei', () => {
-    assert.equal(
-      parseDmChannelId('A=1\nDISCORD_DM_CHANNEL_ID="123456789012345678"\n'),
-      '123456789012345678',
-    );
-    assert.equal(
-      parseDmChannelId('DISCORD_DM_CHANNEL_ID=123456789012345678\r\n'),
-      '123456789012345678',
-    );
+    assert.equal(parseDmChannelId(`A=1\nDISCORD_DM_CHANNEL_ID="${ID}"\n`), ID);
+    assert.equal(parseDmChannelId(`DISCORD_DM_CHANNEL_ID=${ID}\r\n`), ID);
   });
   it('liefert leer bei fehlender, ungueltiger, zu kurzer oder doppelter ID', () => {
     assert.equal(parseDmChannelId('A=1'), '');
@@ -261,17 +275,28 @@ describe('parseDmChannelId', () => {
     assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=42'), '');
     assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=000000000000000000'), '');
     assert.equal(
-      parseDmChannelId(
-        'DISCORD_DM_CHANNEL_ID=123456789012345678\nDISCORD_DM_CHANNEL_ID=223456789012345678',
-      ),
+      parseDmChannelId(`DISCORD_DM_CHANNEL_ID=${ID}\nDISCORD_DM_CHANNEL_ID=${'2'.repeat(18)}`),
       '',
     );
     assert.equal(parseDmChannelId(undefined), '');
   });
 });
 
+describe('guard-rules.mjs Importe (fail-open-Schutz)', () => {
+  it('importiert nur node:-Module, nichts aus ungeschuetzten Ordnern', () => {
+    const source = fs.readFileSync(new URL('./guard-rules.mjs', import.meta.url), 'utf8');
+    const specifiers = [
+      ...source.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s+['"]([^'"]+)['"]/gm),
+    ]
+      .map((m) => m[1])
+      .concat([...source.matchAll(/\bimport\s*\(\s*['"]([^'"]+)['"]/g)].map((m) => m[1]));
+    assert.ok(specifiers.length > 0);
+    for (const spec of specifiers) assert.match(spec, /^node:/, spec);
+  });
+});
+
 describe('readDmChannelId und evaluate', () => {
-  const DM = '123456789012345678';
+  const DM = '1'.repeat(18);
   const withEnvFile = (content, fn) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-dm-'));
     try {

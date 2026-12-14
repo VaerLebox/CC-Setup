@@ -1,7 +1,6 @@
 // Regeln für den PreToolUse-Hook. Reine Funktionen, damit sie getestet werden können.
 // Ergebnis: null (erlaubt) oder { decision: 'deny' | 'ask', reason: string }.
 import fs from 'node:fs';
-import { parseDmChannelId as parseStrictDmChannelId } from '../../scripts/discord-access-check.mjs';
 
 /** Dateien, die die Regeln des Systems festlegen. Änderungen nur mit Marcs Zustimmung. */
 const PROTECTED_PATHS = [
@@ -43,12 +42,47 @@ const DISCORD_ACTIONS = new Set([
 const DISCORD_MAX_TEXT = 1500;
 
 /** Geheimnisse und Einstellungen des Discord-Kanals: Befehle, die sie nennen, sind tabu. */
-const DISCORD_SECRETS = /\.claude\/channels|DISCORD_(ACCESS_MODE|STATE_DIR|BOT_TOKEN)/;
+const DISCORD_SECRETS =
+  /\.claude\/channels|channels\/discord|cc-setup\/discord\.env|DISCORD_(ACCESS_MODE|STATE_DIR|BOT_TOKEN)|\b(printenv|env)\b[^;&\n]*DISCORD_/;
+
+const SNOWFLAKE = /^\d{17,20}$/;
+const TEMPLATE_ID = /^0+$/;
+
+/**
+ * Wert von KEY=<Ziffern> (auch in Anführungszeichen) aus getrimmten Zeilen.
+ * undefined = Schlüssel fehlt, null = kaputte oder doppelte Zeile, sonst die Ziffern.
+ * Liegt hier (und nicht in scripts/), weil der Guard keine ungeschützten Dateien importieren darf.
+ */
+export function findValue(text, key) {
+  const startsKey = new RegExp(`^${key}\\s*=`);
+  const valid = new RegExp(`^${key}=(?:"(\\d+)"|'(\\d+)'|(\\d+))$`);
+  const lines = text
+    .split(/\r?\n/)
+    .map((raw) => raw.trim())
+    .filter((line) => startsKey.test(line));
+  if (lines.length === 0) return undefined;
+  if (lines.length > 1) return null;
+  const match = valid.exec(lines[0]);
+  return match ? (match[1] ?? match[2] ?? match[3]) : null;
+}
+
+/** Gültige Snowflake-ID (17 bis 20 Ziffern, nicht nur Nullen) oder null. */
+export function validId(value) {
+  return typeof value === 'string' && SNOWFLAKE.test(value) && !TEMPLATE_ID.test(value)
+    ? value
+    : null;
+}
+
+/** Strenge DM-Kanal-ID: undefined = nicht gesetzt, null = ungültig, sonst die ID. */
+export function parseDmChannelIdStrict(text) {
+  const value = findValue(text, 'DISCORD_DM_CHANNEL_ID');
+  return value === undefined ? undefined : validId(value);
+}
 
 /** DM-Kanal-ID aus dem Inhalt von discord.env; leer, wenn fehlend, ungültig oder doppelt. */
 export function parseDmChannelId(text) {
   if (typeof text !== 'string') return '';
-  const id = parseStrictDmChannelId(text);
+  const id = parseDmChannelIdStrict(text);
   return typeof id === 'string' ? id : '';
 }
 
