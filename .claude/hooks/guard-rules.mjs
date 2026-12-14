@@ -1,5 +1,6 @@
 // Regeln für den PreToolUse-Hook. Reine Funktionen, damit sie getestet werden können.
 // Ergebnis: null (erlaubt) oder { decision: 'deny' | 'ask', reason: string }.
+import fs from 'node:fs';
 
 /** Dateien, die die Regeln des Systems festlegen. Änderungen nur mit Marcs Zustimmung. */
 const PROTECTED_PATHS = [
@@ -28,6 +29,104 @@ function normalizePath(filePath, projectDir) {
     .replace(/^.*\/\.claude\/worktrees\/[^/]+\//, '')
     .replace(/^\.claude\/worktrees\/[^/]+\//, '');
   return p;
+}
+
+const DISCORD_PREFIX = 'mcp__plugin_discord_discord__';
+const DISCORD_ACTIONS = new Set([
+  'reply',
+  'edit_message',
+  'react',
+  'list_emojis',
+  'fetch_messages',
+]);
+const DISCORD_MAX_TEXT = 1500;
+
+/** Geheimnisse und Einstellungen des Discord-Kanals: Befehle, die sie nennen, sind tabu. */
+const DISCORD_SECRETS =
+  /\.claude\/channels|channels\/discord|cc-setup\/discord\.env|DISCORD_(ACCESS_MODE|STATE_DIR|BOT_TOKEN)|\b(printenv|env)\b[^;&\n]{0,300}DISCORD_/;
+
+/** Längere Befehle werden abgelehnt: Schutz vor Regex-Laufzeit über dem Hook-Timeout (fail-open). */
+const MAX_COMMAND_LENGTH = 64 * 1024;
+
+const SNOWFLAKE = /^\d{17,20}$/;
+const TEMPLATE_ID = /^0+$/;
+
+/**
+ * Wert von KEY=<Ziffern> (auch in Anführungszeichen) aus getrimmten Zeilen.
+ * undefined = Schlüssel fehlt, null = kaputte oder doppelte Zeile, sonst die Ziffern.
+ * Liegt hier (und nicht in scripts/), weil der Guard keine ungeschützten Dateien importieren darf.
+ */
+export function findValue(text, key) {
+  const startsKey = new RegExp(`^${key}\\s*=`);
+  const valid = new RegExp(`^${key}=(?:"(\\d+)"|'(\\d+)'|(\\d+))$`);
+  const lines = text
+    .split(/\r?\n/)
+    .map((raw) => raw.trim())
+    .filter((line) => startsKey.test(line));
+  if (lines.length === 0) return undefined;
+  if (lines.length > 1) return null;
+  const match = valid.exec(lines[0]);
+  return match ? (match[1] ?? match[2] ?? match[3]) : null;
+}
+
+/** Gültige Snowflake-ID (17 bis 20 Ziffern, nicht nur Nullen) oder null. */
+export function validId(value) {
+  return typeof value === 'string' && SNOWFLAKE.test(value) && !TEMPLATE_ID.test(value)
+    ? value
+    : null;
+}
+
+/** Strenge DM-Kanal-ID: undefined = nicht gesetzt, null = ungültig, sonst die ID. */
+export function parseDmChannelIdStrict(text) {
+  const value = findValue(text, 'DISCORD_DM_CHANNEL_ID');
+  return value === undefined ? undefined : validId(value);
+}
+
+/** DM-Kanal-ID aus dem Inhalt von discord.env; leer, wenn fehlend, ungültig oder doppelt. */
+export function parseDmChannelId(text) {
+  if (typeof text !== 'string') return '';
+  const id = parseDmChannelIdStrict(text);
+  return typeof id === 'string' ? id : '';
+}
+
+/** Liest die DM-Kanal-ID aus der Datei; bei jedem Lesefehler leer (dann verweigert der Guard). */
+export function readDmChannelId(file) {
+  try {
+    return parseDmChannelId(fs.readFileSync(file, 'utf8'));
+  } catch {
+    // Datei fehlt oder ist nicht lesbar: ohne ID bleibt Discord gesperrt.
+    return '';
+  }
+}
+
+/** Regeln für die Discord-Werkzeuge: nur der Moderator, nur Marcs DM, nur Text. */
+export function checkDiscord({ toolName, toolInput, agentType, dmChannelId }) {
+  if (!String(toolName ?? '').startsWith(DISCORD_PREFIX)) return null;
+  const action = toolName.slice(DISCORD_PREFIX.length);
+  if (!DISCORD_ACTIONS.has(action)) {
+    return deny(`Das Discord-Werkzeug ${action} ist nicht erlaubt.`);
+  }
+  if (agentType !== 'moderator') {
+    return deny('Nur der Moderator darf Discord nutzen.');
+  }
+  if (!dmChannelId) {
+    return deny('Keine gültige DISCORD_DM_CHANNEL_ID in ~/.config/cc-setup/discord.env.');
+  }
+  const input = toolInput ?? {};
+  const target = action === 'fetch_messages' ? input.channel : input.chat_id;
+  if (target !== dmChannelId) {
+    return deny('Discord-Nachrichten gehen nur an Marcs Direktnachrichten-Kanal mit dem Bot.');
+  }
+  if (input.files !== undefined && !(Array.isArray(input.files) && input.files.length === 0)) {
+    return deny('Über Discord werden keine Dateien gesendet.');
+  }
+  if (action === 'reply' || action === 'edit_message') {
+    const text = input.text;
+    if (typeof text !== 'string' || text.length > DISCORD_MAX_TEXT) {
+      return deny(`Discord-Text muss ein Text mit höchstens ${DISCORD_MAX_TEXT} Zeichen sein.`);
+    }
+  }
+  return null;
 }
 
 export function checkEdit({ toolName, filePath, agentType, projectDir }) {
@@ -74,8 +173,16 @@ export function checkBash({ command, agentType, currentBranch }) {
   const full = String(command ?? '');
   const onMain = currentBranch === 'main' || currentBranch === 'master';
 
+  if (full.length > MAX_COMMAND_LENGTH) {
+    return deny('Der Befehl ist zu lang (über 64 KB). Teile ihn in kleinere Schritte auf.');
+  }
+
   if (/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(ba|z)?sh\b/.test(full)) {
     return deny('Skripte aus dem Internet direkt auszuführen ist verboten.');
+  }
+
+  if (DISCORD_SECRETS.test(full)) {
+    return deny('Der Discord-Kanal-Ordner und seine Einstellungen sind für Agenten tabu.');
   }
 
   for (const cmd of splitCommands(full)) {
@@ -184,11 +291,15 @@ export function checkBash({ command, agentType, currentBranch }) {
   return null;
 }
 
-export function evaluate(input, { currentBranch } = {}) {
+export function evaluate(input, { currentBranch, dmChannelId } = {}) {
   const toolName = input?.tool_name;
   const toolInput = input?.tool_input ?? {};
   const agentType = input?.agent_type ?? '';
   const projectDir = process.env.CLAUDE_PROJECT_DIR ?? input?.cwd ?? '';
+
+  if (String(toolName ?? '').startsWith(DISCORD_PREFIX)) {
+    return checkDiscord({ toolName, toolInput, agentType, dmChannelId });
+  }
 
   if (toolName === 'Bash') {
     return checkBash({ command: toolInput.command, agentType, currentBranch });

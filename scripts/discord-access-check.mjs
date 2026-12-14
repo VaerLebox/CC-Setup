@@ -8,27 +8,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findValue, parseDmChannelIdStrict, validId } from '../.claude/hooks/guard-rules.mjs';
 
-const SNOWFLAKE = /^\d{17,20}$/;
 const MAX_FILE_BYTES = 64 * 1024;
-const TEMPLATE_ID = /^0+$/;
 
 const isPlainObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/** Wert von KEY=<Ziffern> (auch in Anführungszeichen) oder undefined, wenn die Zeile fehlt. */
-function findValue(text, key) {
-  const line = new RegExp(`^${key}=(?:"(\\d+)"|'(\\d+)'|(\\d+))$`);
-  for (const raw of text.split(/\r?\n/)) {
-    const match = line.exec(raw.trim());
-    if (match) return match[1] ?? match[2] ?? match[3];
-  }
-  return undefined;
-}
-
-function validId(value) {
-  return value !== undefined && SNOWFLAKE.test(value) && !TEMPLATE_ID.test(value) ? value : null;
-}
 
 /** Marcs Snowflake aus dem Inhalt von discord.env oder null (fehlt, falsch, Vorlagenwert). */
 export function parseUserId(text) {
@@ -36,12 +21,7 @@ export function parseUserId(text) {
 }
 
 /** Optionale DM-Kanal-ID: undefined = nicht gesetzt, null = ungültig, sonst die ID. */
-export function parseDmChannelId(text) {
-  const hasKey = /^DISCORD_DM_CHANNEL_ID=/m.test(text.replace(/\r/g, ''));
-  const value = findValue(text, 'DISCORD_DM_CHANNEL_ID');
-  if (value === undefined) return hasKey ? null : undefined;
-  return validId(value);
-}
+export const parseDmChannelId = parseDmChannelIdStrict;
 
 /** Liste von Fehlern (leer = in Ordnung) für den Inhalt von access.json. */
 export function checkAccess(access, expectedId) {

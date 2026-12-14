@@ -11,4 +11,49 @@ describe('Erlaubnisregeln in settings.json', () => {
     const nodeScriptRules = allow.filter((rule) => rule.startsWith('Bash(node scripts/'));
     assert.deepEqual(nodeScriptRules, ['Bash(node scripts/lobby-board.mjs *)']);
   });
+
+  it('verbietet Zugriff auf Discord-Kanal-Ordner, Skill discord:access und riskante Werkzeuge (AK-3)', () => {
+    const { deny } = JSON.parse(readFileSync(SETTINGS, 'utf8')).permissions;
+    for (const rule of [
+      'Read(~/.claude/channels/**)',
+      'Edit(~/.claude/channels/**)',
+      'Write(~/.claude/channels/**)',
+      'Edit(~/.config/cc-setup/**)',
+      'Write(~/.config/cc-setup/**)',
+      'Skill(discord:access)',
+      'mcp__plugin_discord_discord__download_attachment',
+      'mcp__plugin_discord_discord__create_thread',
+    ]) {
+      assert.ok(deny.includes(rule), rule);
+    }
+  });
+
+  it('erlaubt von Discord höchstens reply/react/edit_message, fetch_messages fragt nach (AK-11)', () => {
+    const { allow, ask } = JSON.parse(readFileSync(SETTINGS, 'utf8')).permissions;
+    const prefix = 'mcp__plugin_discord_discord__';
+    const allowed = allow.filter((r) => r.startsWith(prefix)).sort();
+    assert.deepEqual(
+      allowed,
+      ['edit_message', 'react', 'reply'].map((n) => prefix + n),
+    );
+    assert.ok(ask.includes(prefix + 'fetch_messages'));
+    assert.ok(!allow.includes(prefix + 'fetch_messages'));
+    assert.ok(!allow.some((r) => r === 'mcp__plugin_discord_discord' || r.endsWith('__*')));
+  });
+
+  it('wendet den Guard auch auf Discord-Werkzeuge an', () => {
+    const { hooks } = JSON.parse(readFileSync(SETTINGS, 'utf8'));
+    const guard = hooks.PreToolUse.find((h) =>
+      h.hooks.some((x) => x.command.includes('guard.mjs')),
+    );
+    assert.match('mcp__plugin_discord_discord__reply', new RegExp(`^(${guard.matcher})$`));
+  });
+
+  it('moderator.md: Discord nur für Rückfragen, keine Zustimmung per Discord (AK-8)', () => {
+    const file = fileURLToPath(new URL('../agents/moderator.md', import.meta.url));
+    const text = readFileSync(file, 'utf8').replace(/\s+/g, ' ');
+    assert.match(text, /Discord nutzt du nur für Rückfragen und Status an Marc/);
+    assert.match(text, /keine Zustimmung zu Änderungen an geschützten Dateien/);
+    assert.match(text, /Erlaubnis-Dialog am PC/);
+  });
 });
