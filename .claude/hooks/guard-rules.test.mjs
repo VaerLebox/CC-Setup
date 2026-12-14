@@ -118,6 +118,353 @@ describe('checkBash', () => {
   });
 });
 
+describe('Git-Lücken (#258)', () => {
+  const mod = { agentType: 'moderator' };
+
+  it('verweigert dem Moderator commit/push mit globalen Optionen in jeder Reihenfolge', () => {
+    for (const cmd of [
+      'git -C /repo commit -m x',
+      'git -C /repo push origin feat/1-x',
+      'git -c user.name=x commit -m x',
+      'git --git-dir=/r/.git commit -m x',
+      'git --git-dir /r/.git --work-tree /r push',
+      'git --work-tree=/r -C /r -c a=b commit -m x',
+      '/usr/bin/git -C /repo commit -m x',
+      'env FOO=1 git -C /repo push',
+      'cd /repo && git -C . add -A',
+      'git "-C" "/repo" "commit" -m x',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt dem Moderator lesende Git-Befehle mit globalen Optionen', () => {
+    for (const cmd of [
+      'git -C /repo log --oneline',
+      'git -C /repo status',
+      'git -C /repo diff main',
+      'git -C /repo log --grep=commit',
+      'git --git-dir=/r/.git show HEAD',
+      'git config --get user.name',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'allow', cmd);
+    }
+  });
+
+  it('verweigert Commits mit -C auf main', () => {
+    assert.equal(decision(bash('git -C /repo commit -m x', { branch: 'main' })), 'deny');
+  });
+
+  it('verweigert core.hooksPath per -c bei allen Agenten', () => {
+    for (const cmd of [
+      'git -c core.hooksPath=/dev/null commit -m x',
+      'git -c core.hooksPath=/dev/null push origin feat/1-x',
+      'git -C /repo -c core.hookspath=/tmp commit -m x',
+      'git -c "core.hooksPath=/dev/null" commit -m x',
+      'git --config-env=core.hooksPath=HP commit -m x',
+      'git config core.hooksPath /dev/null',
+      'git config --local core.hooksPath /dev/null',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('verweigert das Überspringen der Hooks, auch in Kurzform und mit -C', () => {
+    for (const cmd of [
+      'git -C /repo commit --no-verify -m x',
+      'git -C /repo push --no-verify origin feat/1-x',
+      'git commit -n -m x',
+      'git -C /repo commit -n -m x',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('verweigert GIT_CONFIG_*-Variablen bei commit/push', () => {
+    for (const cmd of [
+      'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x',
+      'env GIT_CONFIG_COUNT=1 git push origin feat/1-x',
+      'export GIT_CONFIG_COUNT=1; git commit -m x',
+      'GIT_CONFIG_PARAMETERS="\'core.hooksPath=/dev/null\'" git commit -m x',
+      'GIT_CONFIG_KEY_3=a git -C /repo commit -m x',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt normale lesende Git-Nutzung und harmlose Konfiguration', () => {
+    for (const cmd of [
+      'git -C /repo log -1',
+      'git config --get core.hooksPath',
+      'git config --list',
+      'git -c color.ui=always diff',
+      'GIT_CONFIG_GLOBAL=/dev/null git status',
+      'git -C /repo commit -m "fix: hooks erklärt"',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('wertet lange Befehle mit offenen Quantoren in linearer Zeit aus', () => {
+    for (const unit of ['git ', 'curl ', 'cat ', 'git -c ', 'gh pr review ', 'git commit ']) {
+      const cmd = unit.repeat(Math.floor((64 * 1024) / unit.length));
+      const start = performance.now();
+      bash(cmd);
+      bash(cmd, mod);
+      assert.ok(performance.now() - start < 3000, unit);
+    }
+  });
+
+  it('erkennt git hinter Klammern, $(…), Backticks, Backslash und {', () => {
+    for (const cmd of [
+      '(git commit -m x)',
+      'echo $(git commit -m x)',
+      '\\git commit -m x',
+      'echo `git commit -m x`',
+      '{ git commit -m x; }',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('(git push --force origin feat/x)')), 'deny');
+    assert.equal(decision(bash('echo $(git push --force origin feat/x)')), 'deny');
+    assert.equal(decision(bash('(git push origin main)')), 'deny');
+    assert.equal(decision(bash('git push origin "main"')), 'deny');
+  });
+
+  it('verweigert dem Moderator dynamische und indirekte Git-Unterbefehle', () => {
+    for (const cmd of [
+      'git $(echo commit) -m x',
+      'echo commit -m x | xargs git',
+      'git -c alias.x=commit x',
+      'git $(echo push) --force origin feat/x',
+      'git',
+      'git commit-tree HEAD^{tree}',
+      'git revert HEAD',
+      'git pull origin main',
+      'git stash',
+      'git update-ref refs/heads/x HEAD',
+      'git checkout -b x',
+      'git branch -D x',
+      'git branch newbranch',
+      'git worktree add ../x',
+      'git remote add x y',
+      'git config user.name x',
+      'git fetch --upload-pack=evil origin',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt dem Moderator seine lesenden Git-Befehle', () => {
+    for (const cmd of [
+      'git status',
+      'git fetch origin',
+      'git rev-parse HEAD',
+      'git worktree list',
+      'git worktree prune',
+      'git worktree remove /repo/.claude/worktrees/x',
+      'git pull --ff-only',
+      'git -C /repo pull --ff-only',
+      'git branch --list',
+      'git branch -a',
+      'git branch --merged main',
+      'git ls-files',
+      'git blame README.md',
+      'git remote -v',
+      'git config --list',
+      'git --version',
+      'git --no-pager log -1',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'allow', cmd);
+    }
+  });
+
+  it('verweigert Git-Aliase und Push über Umwege für alle Agenten', () => {
+    for (const cmd of [
+      'git -c alias.x=push x --force origin feat/x',
+      'git -calias.x=commit x',
+      'git config alias.x commit',
+      'git $(echo push) --force origin feat/x',
+      'git $(echo push) origin main',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('verweigert core.hooksPath in jeder Schreibweise, aber nicht beim Lesen', () => {
+    for (const cmd of [
+      'git -ccore.hooksPath=/dev/null commit -m x',
+      'git --config-env core.hooksPath=HP commit -m x',
+      'git --config-env=core.hookspath=HP push origin feat/x',
+      'git -c CORE.HOOKSPATH=/x commit -m x',
+      'git config core.hooksPath /dev/null',
+      'git commit --allow-empty -m x core.hooksPath',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('git config --get core.hooksPath')), 'allow');
+    assert.equal(decision(bash('git --no-pager commit -m x', mod)), 'deny');
+  });
+
+  it('verweigert include.path und includeIf per Befehlszeile', () => {
+    for (const cmd of [
+      'git -c include.path=/tmp/x commit -m x',
+      'git -c includeIf.gitdir:/r.path=/tmp/x commit -m x',
+      'git --config-env=include.path=P commit -m x',
+      'git config include.path /tmp/x',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('verweigert gebündelte Kurzoptionen mit -n bei commit', () => {
+    for (const cmd of ['git commit -nm x', 'git commit -anm x', 'git -C /r commit -anm x']) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('git commit -am x')), 'allow');
+  });
+
+  it('verweigert Umgebungsvariablen, die Git-Konfiguration verbiegen', () => {
+    for (const cmd of [
+      'GIT_CONFIG_GLOBAL=/tmp/x git commit -m x',
+      'GIT_CONFIG_SYSTEM=/tmp/x git push origin feat/x',
+      'GIT_DIR=/tmp/x git commit -m x',
+      'HOME=/tmp/x git commit -m x',
+      'XDG_CONFIG_HOME=/tmp/x git merge feat/x',
+      'export HOME=/tmp/x; git push origin feat/x',
+      'env HOME=/tmp/x git commit -m x',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('cd $HOME && git status')), 'allow');
+  });
+
+  it('verweigert Bash-Schreibzugriffe auf .git/config und .git/hooks', () => {
+    for (const cmd of [
+      'echo x >> .git/config',
+      'echo x > /repo/.git/hooks/pre-commit',
+      'printf x | tee .git/config',
+      'sed -i s/a/b/ .git/config',
+      'cp evil .git/hooks/pre-commit',
+      'mv evil /repo/.git/hooks/pre-push',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('cat .git/config')), 'allow');
+  });
+
+  it('prüft das --no-v…Präfix bei allen Git-Unterbefehlen', () => {
+    for (const cmd of ['git merge --no-verify feat/x', 'git merge --no-ver feat/x']) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('entfernt Backslashes wie bash (S1)', () => {
+    for (const cmd of [
+      'g\\it push --force',
+      'git pu\\sh --force',
+      'git push -\\f',
+      'git push origin ma\\in',
+      'git commit -\\n',
+      'git -c core.hooks\\Path=/x commit',
+      'git config core.hooks\\Path /x',
+      'echo x > .g\\it/config',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('git -C C:\\repo commit -m x')), 'allow');
+  });
+
+  it('gh-Text in Anführungszeichen ist kein Git-Aufruf (R8)', () => {
+    const mod = { agentType: 'moderator' };
+    for (const cmd of [
+      'gh issue create --body "use git"',
+      'gh issue comment 5 --body "fix: git checkout main"',
+      "gh issue comment 5 --body 'git commit -m x'",
+      'GH_TOKEN=x gh issue create --body "git push"',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'allow', cmd);
+    }
+    for (const cmd of [
+      'gh issue create --body "$(git commit -m x)"',
+      'gh issue create --body "`git commit -m x`"',
+      'gh alias set x "pr list"',
+      'gh extension install foo/bar',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+  });
+
+  it('gh-Quote-Stripping ist nicht per Backslash, & oder $ umgehbar (R4)', () => {
+    const mod = { agentType: 'moderator' };
+    for (const cmd of [
+      'gh issue create --title \\"x --body "y" git commit -m z \\"',
+      "gh issue create --title \\'x --body 'y' git commit -m z \\'",
+      'echo hi & git commit -m x',
+      'echo hi & gh pr merge 1 --admin',
+      'gh issue create --body $(git commit -m x)',
+      'gh issue create --title "a" --body $BODY git push',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+    assert.equal(
+      decision(bash('gh pr create --draft --title "feat: x" --body "Closes #1"', mod)),
+      'allow',
+    );
+    assert.equal(decision(bash('gh issue create --title "use git push" --body "y"', mod)), 'allow');
+  });
+
+  it('gh-Quote-Stripping: Backtick in Anführungszeichen wird geprüft (B1)', () => {
+    const mod = { agentType: 'moderator' };
+    for (const cmd of [
+      'gh pr view "\'`git push origin main`\'"',
+      'gh pr view "\'`git commit -m x --no-verify`\'"',
+      'gh pr view "\'`git push --force`\'"',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt harmlose & in gh-Text und Umleitungen wie 2>&1 (H3)', () => {
+    const mod = { agentType: 'moderator' };
+    for (const cmd of [
+      'gh pr create --draft --title "A & B" --body "y"',
+      'pnpm test 2>&1',
+      'pnpm test &> out.log',
+      'echo x >&2',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'allow', cmd);
+    }
+  });
+
+  it('Moderator: kein worktree remove --force, kein pull --rebase (S2)', () => {
+    const mod = { agentType: 'moderator' };
+    assert.equal(decision(bash('git worktree remove ../x', mod)), 'allow');
+    assert.equal(decision(bash('git pull --ff-only', mod)), 'allow');
+    for (const cmd of [
+      'git worktree remove --force ../x',
+      'git worktree remove -f ../x',
+      'git pull --ff-only --rebase',
+      'git pull --ff-only -r',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+  });
+
+  it('verweigert GIT_*-Variablen und --git-dir/--work-tree bei commit/push/merge (S5)', () => {
+    for (const cmd of [
+      'GIT_AUTHOR_NAME=x git commit -m x',
+      'GIT_SSH_COMMAND=evil git push origin feat/1-x',
+      'git --git-dir=/x/.git commit -m x',
+      'git --work-tree /x commit -m x',
+      'git --git-dir /x push origin feat/1-x',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('git -C ../other commit -m x')), 'allow');
+  });
+});
+
 describe('checkEdit', () => {
   const edit = (filePath, agentType = 'backend') =>
     checkEdit({ toolName: 'Edit', filePath, agentType, projectDir: '/repo' });
@@ -132,6 +479,8 @@ describe('checkEdit', () => {
     assert.equal(decision(edit('/repo/.github/workflows/ci.yml')), 'ask');
     assert.equal(decision(edit('/repo/.claude/hooks/guard.mjs')), 'ask');
     assert.equal(decision(edit('/repo/CLAUDE.md')), 'ask');
+    assert.equal(decision(edit('/repo/.git/config')), 'ask');
+    assert.equal(decision(edit('/repo/.git/hooks/pre-commit')), 'ask');
     assert.equal(decision(edit('/repo/.claude/worktrees/agent-1/.github/CODEOWNERS')), 'ask');
     assert.equal(decision(edit('C:\\repo\\.github\\workflows\\ci.yml')), 'ask');
   });
