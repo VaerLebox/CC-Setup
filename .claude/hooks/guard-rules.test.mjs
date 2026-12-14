@@ -395,6 +395,25 @@ describe('Git-Lücken (#258)', () => {
     }
   });
 
+  it('gh-Quote-Stripping ist nicht per Backslash, & oder $ umgehbar (R4)', () => {
+    const mod = { agentType: 'moderator' };
+    for (const cmd of [
+      'gh issue create --title \\"x --body "y" git commit -m z \\"',
+      "gh issue create --title \\'x --body 'y' git commit -m z \\'",
+      'echo hi & git commit -m x',
+      'echo hi & gh pr merge 1 --admin',
+      'gh issue create --body $(git commit -m x)',
+      'gh issue create --title "a" --body $BODY git push',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+    assert.equal(
+      decision(bash('gh pr create --draft --title "feat: x" --body "Closes #1"', mod)),
+      'allow',
+    );
+    assert.equal(decision(bash('gh issue create --title "use git push" --body "y"', mod)), 'allow');
+  });
+
   it('Moderator: kein worktree remove --force, kein pull --rebase (S2)', () => {
     const mod = { agentType: 'moderator' };
     assert.equal(decision(bash('git worktree remove ../x', mod)), 'allow');

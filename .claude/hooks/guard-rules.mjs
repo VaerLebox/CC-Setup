@@ -149,10 +149,10 @@ export function checkEdit({ toolName, filePath, agentType, projectDir }) {
   return null;
 }
 
-/** Teilt eine Befehlszeile grob in Einzelbefehle (&&, ||, ;, |, Zeilenumbruch). */
+/** Teilt eine Befehlszeile grob in Einzelbefehle (&&, ||, ;, |, einzelnes &, Zeilenumbruch). */
 function splitCommands(command) {
   return String(command)
-    .split(/&&|\|\||;|\n|\|/)
+    .split(/&&|\|\||;|\n|\||(?<![<>&])&(?!>)/)
     .map((c) => c.trim())
     .filter(Boolean);
 }
@@ -237,8 +237,11 @@ function cleanCommand(cmd) {
 /** Bei `gh`-Aufrufen sind Anführungszeichen-Texte (--body "…") Daten, keine Befehle. */
 const GH_SEGMENT = /^\s*(?:\w+=\S*\s+)*gh(?:\s|$)/;
 const SAFE_QUOTED = /'[^']*'|"[^"$`]*"/g;
+// Fail closed: mit `\`, `&` oder `$` im Segment (maskierte Anführungszeichen, Substitution) wird
+// nichts entfernt, der Rohtext wird geprüft.
+const UNSAFE_CHARS = /[\\&$]/;
 function stripGhText(cmd) {
-  return GH_SEGMENT.test(cmd) ? cmd.replace(SAFE_QUOTED, ' ') : cmd;
+  return GH_SEGMENT.test(cmd) && !UNSAFE_CHARS.test(cmd) ? cmd.replace(SAFE_QUOTED, ' ') : cmd;
 }
 
 /** Ein Aufruf, der pusht, auch wenn `push` nicht direkt hinter `git` steht (`git $(echo push)`). */
