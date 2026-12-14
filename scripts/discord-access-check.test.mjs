@@ -72,7 +72,10 @@ describe('parseDmChannelId', () => {
     assert.equal(parseDmChannelId(`DISCORD_DM_CHANNEL_ID= ${ID}`), null);
   });
   it('rejects duplicate keys even if one line is valid', () => {
-    assert.equal(parseDmChannelId(`DISCORD_DM_CHANNEL_ID=${ID}\nDISCORD_DM_CHANNEL_ID=${ID}`), null);
+    assert.equal(
+      parseDmChannelId(`DISCORD_DM_CHANNEL_ID=${ID}\nDISCORD_DM_CHANNEL_ID=${ID}`),
+      null,
+    );
     assert.equal(parseDmChannelId(`DISCORD_DM_CHANNEL_ID=abc\nDISCORD_DM_CHANNEL_ID=${ID}`), null);
   });
   it('ignores commented-out lines', () => {

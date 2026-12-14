@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
-import { checkBash, checkDiscord, checkEdit, parseDmChannelId } from './guard-rules.mjs';
+import {
+  checkBash,
+  checkDiscord,
+  checkEdit,
+  evaluate,
+  parseDmChannelId,
+  readDmChannelId,
+} from './guard-rules.mjs';
 
 const bash = (command, opts = {}) =>
   checkBash({
@@ -168,25 +178,40 @@ describe('checkDiscord (AK-5)', () => {
   it('erlaubt reply, edit_message, react, list_emojis, fetch_messages an Marcs DM', () => {
     assert.equal(decision(call('reply', { chat_id: DM, text: 'hallo' })), 'allow');
     assert.equal(decision(call('reply', { chat_id: DM, text: 'hi', files: [] })), 'allow');
-    assert.equal(decision(call('edit_message', { chat_id: DM, message_id: '1', text: 'x' })), 'allow');
+    assert.equal(
+      decision(call('edit_message', { chat_id: DM, message_id: '1', text: 'x' })),
+      'allow',
+    );
     assert.equal(decision(call('react', { chat_id: DM, message_id: '1', emoji: 'x' })), 'allow');
     assert.equal(decision(call('list_emojis', { chat_id: DM })), 'allow');
     assert.equal(decision(call('fetch_messages', { channel: DM })), 'allow');
   });
 
   it('verweigert reply mit files', () => {
-    assert.equal(decision(call('reply', { chat_id: DM, text: 'x', files: ['/etc/passwd'] })), 'deny');
+    assert.equal(
+      decision(call('reply', { chat_id: DM, text: 'x', files: ['/etc/passwd'] })),
+      'deny',
+    );
   });
 
   it('verweigert Aufrufe anderer Agenten als des Moderators', () => {
-    assert.equal(decision(call('reply', { chat_id: DM, text: 'x' }, { agentType: 'backend' })), 'deny');
+    assert.equal(
+      decision(call('reply', { chat_id: DM, text: 'x' }, { agentType: 'backend' })),
+      'deny',
+    );
     assert.equal(decision(call('reply', { chat_id: DM, text: 'x' }, { agentType: '' })), 'deny');
-    assert.equal(decision(call('reply', { chat_id: DM, text: 'x' }, { agentType: undefined })), 'deny');
+    assert.equal(
+      decision(call('reply', { chat_id: DM, text: 'x' }, { agentType: undefined })),
+      'deny',
+    );
   });
 
   it('verweigert chat_id ungleich der DM-ID (reply, edit_message, react, list_emojis)', () => {
     assert.equal(decision(call('reply', { chat_id: '999', text: 'x' })), 'deny');
-    assert.equal(decision(call('edit_message', { chat_id: '999', message_id: '1', text: 'x' })), 'deny');
+    assert.equal(
+      decision(call('edit_message', { chat_id: '999', message_id: '1', text: 'x' })),
+      'deny',
+    );
     assert.equal(decision(call('react', { chat_id: '999', message_id: '1', emoji: 'x' })), 'deny');
     assert.equal(decision(call('list_emojis', { chat_id: '999' })), 'deny');
     assert.equal(decision(call('reply', { text: 'x' })), 'deny');
@@ -200,7 +225,10 @@ describe('checkDiscord (AK-5)', () => {
   it('verweigert text ueber 1500 Zeichen bei reply und edit_message', () => {
     const long = 'a'.repeat(1501);
     assert.equal(decision(call('reply', { chat_id: DM, text: long })), 'deny');
-    assert.equal(decision(call('edit_message', { chat_id: DM, message_id: '1', text: long })), 'deny');
+    assert.equal(
+      decision(call('edit_message', { chat_id: DM, message_id: '1', text: long })),
+      'deny',
+    );
     assert.equal(decision(call('reply', { chat_id: DM, text: 'a'.repeat(1500) })), 'allow');
   });
 
@@ -218,12 +246,57 @@ describe('checkDiscord (AK-5)', () => {
 
 describe('parseDmChannelId', () => {
   it('liest DISCORD_DM_CHANNEL_ID aus einer env-Datei', () => {
-    assert.equal(parseDmChannelId('A=1\nDISCORD_DM_CHANNEL_ID="123456789012345678"\n'), '123456789012345678');
-    assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=42\r\n'), '42');
+    assert.equal(
+      parseDmChannelId('A=1\nDISCORD_DM_CHANNEL_ID="123456789012345678"\n'),
+      '123456789012345678',
+    );
+    assert.equal(
+      parseDmChannelId('DISCORD_DM_CHANNEL_ID=123456789012345678\r\n'),
+      '123456789012345678',
+    );
   });
-  it('liefert leer bei fehlender oder ungueltiger ID', () => {
+  it('liefert leer bei fehlender, ungueltiger, zu kurzer oder doppelter ID', () => {
     assert.equal(parseDmChannelId('A=1'), '');
     assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=abc'), '');
+    assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=42'), '');
+    assert.equal(parseDmChannelId('DISCORD_DM_CHANNEL_ID=000000000000000000'), '');
+    assert.equal(
+      parseDmChannelId(
+        'DISCORD_DM_CHANNEL_ID=123456789012345678\nDISCORD_DM_CHANNEL_ID=223456789012345678',
+      ),
+      '',
+    );
     assert.equal(parseDmChannelId(undefined), '');
+  });
+});
+
+describe('readDmChannelId und evaluate', () => {
+  const DM = '123456789012345678';
+  const withEnvFile = (content, fn) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-dm-'));
+    try {
+      const file = path.join(dir, 'discord.env');
+      if (content !== null) fs.writeFileSync(file, content);
+      return fn(file);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('liest die ID aus der Datei und liefert leer bei fehlender oder ungueltiger Datei', () => {
+    assert.equal(withEnvFile(`DISCORD_DM_CHANNEL_ID=${DM}\n`, readDmChannelId), DM);
+    assert.equal(withEnvFile('DISCORD_DM_CHANNEL_ID=42\n', readDmChannelId), '');
+    assert.equal(withEnvFile(null, readDmChannelId), '');
+  });
+
+  it('evaluate prueft Discord-Werkzeuge mit der uebergebenen DM-ID', () => {
+    const input = (chat_id) => ({
+      tool_name: 'mcp__plugin_discord_discord__reply',
+      tool_input: { chat_id, text: 'hi' },
+      agent_type: 'moderator',
+    });
+    assert.equal(decision(evaluate(input(DM), { dmChannelId: DM })), 'allow');
+    assert.equal(decision(evaluate(input('999'), { dmChannelId: DM })), 'deny');
+    assert.equal(decision(evaluate(input(DM), {})), 'deny');
   });
 });

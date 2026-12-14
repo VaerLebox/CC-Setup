@@ -30,7 +30,10 @@ describe('Erlaubnisregeln in settings.json', () => {
     const { allow, ask } = JSON.parse(readFileSync(SETTINGS, 'utf8')).permissions;
     const prefix = 'mcp__plugin_discord_discord__';
     const allowed = allow.filter((r) => r.startsWith(prefix)).sort();
-    assert.deepEqual(allowed, ['edit_message', 'react', 'reply'].map((n) => prefix + n));
+    assert.deepEqual(
+      allowed,
+      ['edit_message', 'react', 'reply'].map((n) => prefix + n),
+    );
     assert.ok(ask.includes(prefix + 'fetch_messages'));
     assert.ok(!allow.includes(prefix + 'fetch_messages'));
     assert.ok(!allow.some((r) => r === 'mcp__plugin_discord_discord' || r.endsWith('__*')));
@@ -38,7 +41,9 @@ describe('Erlaubnisregeln in settings.json', () => {
 
   it('wendet den Guard auch auf Discord-Werkzeuge an', () => {
     const { hooks } = JSON.parse(readFileSync(SETTINGS, 'utf8'));
-    const guard = hooks.PreToolUse.find((h) => h.hooks.some((x) => x.command.includes('guard.mjs')));
+    const guard = hooks.PreToolUse.find((h) =>
+      h.hooks.some((x) => x.command.includes('guard.mjs')),
+    );
     assert.match('mcp__plugin_discord_discord__reply', new RegExp(`^(${guard.matcher})$`));
   });
 });

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // PreToolUse-Hook: blockiert gefährliche Befehle und schützt die Regeldateien.
 import { execFileSync } from 'node:child_process';
-import { evaluate } from './guard-rules.mjs';
+import os from 'node:os';
+import path from 'node:path';
+import { evaluate, readDmChannelId } from './guard-rules.mjs';
 
 function readStdin() {
   return new Promise((resolve) => {
@@ -40,7 +42,14 @@ function respond(result) {
 
 try {
   const input = JSON.parse(await readStdin());
-  respond(evaluate(input, { currentBranch: currentBranch(input.cwd ?? process.cwd()) }));
+  // Die Datei mit der DM-ID wird nur für Discord-Werkzeuge gelesen.
+  const isDiscord = String(input.tool_name ?? '').startsWith('mcp__plugin_discord_discord__');
+  const dmChannelId = isDiscord
+    ? readDmChannelId(path.join(os.homedir(), '.config', 'cc-setup', 'discord.env'))
+    : '';
+  respond(
+    evaluate(input, { currentBranch: currentBranch(input.cwd ?? process.cwd()), dmChannelId }),
+  );
 } catch (error) {
   // Im Zweifel blockieren: ein kaputter Wächter darf nichts durchlassen.
   respond({

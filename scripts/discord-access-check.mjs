@@ -23,7 +23,10 @@ const isPlainObject = (value) =>
 function findValue(text, key) {
   const startsKey = new RegExp(`^${key}\\s*=`);
   const valid = new RegExp(`^${key}=(?:"(\\d+)"|'(\\d+)'|(\\d+))$`);
-  const lines = text.split(/\r?\n/).map((raw) => raw.trim()).filter((line) => startsKey.test(line));
+  const lines = text
+    .split(/\r?\n/)
+    .map((raw) => raw.trim())
+    .filter((line) => startsKey.test(line));
   if (lines.length === 0) return undefined;
   if (lines.length > 1) return null;
   const match = valid.exec(lines[0]);
@@ -31,7 +34,9 @@ function findValue(text, key) {
 }
 
 function validId(value) {
-  return typeof value === 'string' && SNOWFLAKE.test(value) && !TEMPLATE_ID.test(value) ? value : null;
+  return typeof value === 'string' && SNOWFLAKE.test(value) && !TEMPLATE_ID.test(value)
+    ? value
+    : null;
 }
 
 /** Marcs Snowflake aus dem Inhalt von discord.env oder null (fehlt, falsch, Vorlagenwert). */
