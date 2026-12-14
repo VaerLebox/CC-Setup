@@ -170,7 +170,7 @@ const GIT_OPTIONS_WITH_VALUE = new Set([
 ]);
 
 /** Umgebungsvariablen, die Git-Konfiguration oder Hook-Ort verbiegen (auch aus früheren Teilbefehlen). */
-const GIT_ENV_OVERRIDE = /(?:^|[^A-Za-z0-9_])(?:GIT_CONFIG\w*|GIT_DIR|HOME|XDG_CONFIG_HOME)=/;
+const GIT_ENV_OVERRIDE = /(?:^|[^A-Za-z0-9_])(?:GIT_\w*|HOME|XDG_CONFIG_HOME)=/;
 const HOOKS_PATH = /core\.hookspath/i;
 const ALIAS = /alias\./i;
 const INCLUDE = /include(if)?\./i;
@@ -211,13 +211,16 @@ function moderatorGitAllowed({ globals, sub, args }) {
     case 'branch':
       return moderatorBranchAllowed(args);
     case 'worktree':
-      return ['list', 'prune', 'remove'].includes(args[0]);
+      return (
+        ['list', 'prune', 'remove'].includes(args[0]) &&
+        !args.some((a) => /^(-f+|--force)$/.test(a))
+      );
     case 'remote':
       return args.every((a) => a === '-v' || a === '--verbose');
     case 'config':
       return args.some((a) => /^(--get\S*|--list|-l)$/.test(a)) && !args.some((a) => ALIAS.test(a));
     case 'pull':
-      return args.includes('--ff-only');
+      return args.includes('--ff-only') && !args.some((a) => /^(-r|--rebase(=.*)?)$/.test(a));
     default:
       return false;
   }
@@ -228,7 +231,14 @@ function cleanCommand(cmd) {
   return cmd
     .replace(/["']/g, '')
     .replace(/[()$`{}<>]/g, ' ')
-    .replace(/\\/g, '/');
+    .replace(/\\(.)/g, '$1'); // wie bash: `\x` wird zu `x` (`g\it` ist `git`)
+}
+
+/** Bei `gh`-Aufrufen sind Anführungszeichen-Texte (--body "…") Daten, keine Befehle. */
+const GH_SEGMENT = /^\s*(?:\w+=\S*\s+)*gh(?:\s|$)/;
+const SAFE_QUOTED = /'[^']*'|"[^"$`]*"/g;
+function stripGhText(cmd) {
+  return GH_SEGMENT.test(cmd) ? cmd.replace(SAFE_QUOTED, ' ') : cmd;
 }
 
 /** Ein Aufruf, der pusht, auch wenn `push` nicht direkt hinter `git` steht (`git $(echo push)`). */
@@ -241,7 +251,7 @@ function isPushLike(g) {
  * Liefert je Aufruf die globalen Optionen, das Unterkommando und die restlichen Wörter.
  */
 function gitInvocations(cmd) {
-  const tokens = cleanCommand(cmd).split(/\s+/).filter(Boolean);
+  const tokens = cleanCommand(stripGhText(cmd)).split(/\s+/).filter(Boolean);
   const starts = [];
   tokens.forEach((token, index) => {
     if (/(^|\/)git(\.exe)?$/i.test(token)) starts.push(index);
@@ -307,7 +317,7 @@ export function checkBash({ command, agentType, currentBranch }) {
     )
   ) {
     return deny(
-      'Git-Einstellungen per GIT_CONFIG_*, GIT_DIR, HOME oder XDG_CONFIG_HOME sind bei commit/push/merge verboten.',
+      'Git-Einstellungen per GIT_*-Variablen, HOME oder XDG_CONFIG_HOME sind bei commit/push/merge verboten.',
     );
   }
 
@@ -322,6 +332,20 @@ export function checkBash({ command, agentType, currentBranch }) {
       return deny(
         'Der Moderator darf Git nur lesend nutzen (status, log, diff, show, fetch, worktree, pull --ff-only). Delegiere die Umsetzung an einen Spezialisten-Agenten.',
       );
+    }
+
+    if (agentType === 'moderator' && /\bgh\s+(alias|extension)\b/.test(clean)) {
+      return deny('Der Moderator darf keine gh-Aliase oder -Erweiterungen verwenden.');
+    }
+
+    if (
+      gits.some(
+        (g) =>
+          (g.sub === 'commit' || g.sub === 'merge' || isPushLike(g)) &&
+          g.globals.some((o) => /^--(git-dir|work-tree)(=|$)/.test(o)),
+      )
+    ) {
+      return deny('--git-dir und --work-tree sind bei commit/push/merge verboten.');
     }
 
     if (
@@ -347,7 +371,7 @@ export function checkBash({ command, agentType, currentBranch }) {
     const readsConfig = gits.some(
       (g) => g.sub === 'config' && g.args.some((a) => /^(--get\S*|--list|-l|--unset\S*)$/.test(a)),
     );
-    if (gits.length > 0 && HOOKS_PATH.test(cmd) && !readsConfig) {
+    if (gits.length > 0 && HOOKS_PATH.test(clean) && !readsConfig) {
       return deny('core.hooksPath darf nicht gesetzt werden (Hooks bleiben aktiv).');
     }
 
@@ -381,7 +405,7 @@ export function checkBash({ command, agentType, currentBranch }) {
       }
     }
 
-    if (GIT_INTERNALS.test(cmd) && WRITES_FILES.test(cmd)) {
+    if ((GIT_INTERNALS.test(cmd) || GIT_INTERNALS.test(clean)) && WRITES_FILES.test(cmd)) {
       return deny('.git/config und .git/hooks/ dürfen nicht per Befehl geändert werden.');
     }
 

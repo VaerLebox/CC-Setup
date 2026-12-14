@@ -358,6 +358,69 @@ describe('Git-Lücken (#258)', () => {
       assert.equal(decision(bash(cmd)), 'deny', cmd);
     }
   });
+
+  it('entfernt Backslashes wie bash (S1)', () => {
+    for (const cmd of [
+      'g\\it push --force',
+      'git pu\\sh --force',
+      'git push -\\f',
+      'git push origin ma\\in',
+      'git commit -\\n',
+      'git -c core.hooks\\Path=/x commit',
+      'git config core.hooks\\Path /x',
+      'echo x > .g\\it/config',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('git -C C:\\repo commit -m x')), 'allow');
+  });
+
+  it('gh-Text in Anführungszeichen ist kein Git-Aufruf (R8)', () => {
+    const mod = { agentType: 'moderator' };
+    for (const cmd of [
+      'gh issue create --body "use git"',
+      'gh issue comment 5 --body "fix: git checkout main"',
+      "gh issue comment 5 --body 'git commit -m x'",
+      'GH_TOKEN=x gh issue create --body "git push"',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'allow', cmd);
+    }
+    for (const cmd of [
+      'gh issue create --body "$(git commit -m x)"',
+      'gh issue create --body "`git commit -m x`"',
+      'gh alias set x "pr list"',
+      'gh extension install foo/bar',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+  });
+
+  it('Moderator: kein worktree remove --force, kein pull --rebase (S2)', () => {
+    const mod = { agentType: 'moderator' };
+    assert.equal(decision(bash('git worktree remove ../x', mod)), 'allow');
+    assert.equal(decision(bash('git pull --ff-only', mod)), 'allow');
+    for (const cmd of [
+      'git worktree remove --force ../x',
+      'git worktree remove -f ../x',
+      'git pull --ff-only --rebase',
+      'git pull --ff-only -r',
+    ]) {
+      assert.equal(decision(bash(cmd, mod)), 'deny', cmd);
+    }
+  });
+
+  it('verweigert GIT_*-Variablen und --git-dir/--work-tree bei commit/push/merge (S5)', () => {
+    for (const cmd of [
+      'GIT_AUTHOR_NAME=x git commit -m x',
+      'GIT_SSH_COMMAND=evil git push origin feat/1-x',
+      'git --git-dir=/x/.git commit -m x',
+      'git --work-tree /x commit -m x',
+      'git --git-dir /x push origin feat/1-x',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('git -C ../other commit -m x')), 'allow');
+  });
 });
 
 describe('checkEdit', () => {
