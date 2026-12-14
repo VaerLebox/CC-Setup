@@ -496,6 +496,87 @@ describe('checkEdit', () => {
   });
 });
 
+describe('Vault-Regeln (#270)', () => {
+  const VAULT = '/mnt/c/Users/schlu/Desktop/Brain';
+  const edit = (filePath, agentType = 'backend', toolName = 'Write') =>
+    checkEdit({ toolName, filePath, agentType, projectDir: '/repo' });
+
+  it('sperrt Edit/Write in Agenten/ des Vaults fuer alle Agenten und nennt brain.mjs', () => {
+    for (const agentType of ['backend', 'moderator', 'architect', '']) {
+      for (const file of [
+        `${VAULT}/Agenten/Logbuch/2026-12-14.md`,
+        `${VAULT}/Agenten/Agenten.md`,
+        '/home/marc/brain/Agenten/Entscheidungen.md',
+        '~/brain/Agenten/x.md',
+        'C:\\Users\\schlu\\Desktop\\Brain\\Agenten\\x.md',
+        `${VAULT}/Wissen/../Agenten/x.md`,
+        `${VAULT}/agenten/x.md`,
+      ]) {
+        for (const toolName of ['Edit', 'Write', 'MultiEdit']) {
+          const r = edit(file, agentType, toolName);
+          assert.equal(decision(r), 'deny', `${agentType}/${toolName}: ${file}`);
+          assert.match(r.reason, /brain\.mjs/);
+        }
+      }
+    }
+  });
+
+  it('laesst andere Vault-Ordner und aehnliche Pfade unberuehrt', () => {
+    assert.equal(decision(edit(`${VAULT}/Projekte/CC-Setup/Notiz.md`)), 'allow');
+    assert.equal(decision(edit(`${VAULT}/Wissen/Agenten-Tipps.md`)), 'allow');
+    assert.equal(decision(edit('/repo/apps/Agenten/x.ts')), 'allow');
+    assert.equal(decision(edit(`${VAULT}/Agenten-alt/x.md`)), 'allow');
+  });
+
+  it('lehnt git push im Vault fuer alle Agenten ab, auch mit globalen Optionen', () => {
+    for (const agentType of ['backend', 'moderator', 'architect']) {
+      for (const cmd of [
+        'git -C ~/brain push',
+        'git -C ~/brain push origin main',
+        `git -C ${VAULT} push`,
+        `git -C "${VAULT}" push origin HEAD`,
+        'git -C /home/marc/brain push brain main',
+        'git --git-dir=/home/marc/brain/.git push',
+        'git --git-dir ~/brain/.git --work-tree ~/brain push',
+        'git -c user.name=x -C ~/brain push',
+        'git -C C:\\Users\\schlu\\Desktop\\Brain push',
+        'git -C $HOME/brain push',
+        'cd ~/brain && git push',
+        'cd ~/brain; git push origin feat/x',
+        'git -C ~/brain $(echo push)',
+        `cd ${VAULT}/Wissen && git push`,
+        'cd ~/brain/. && git push',
+        'git -C ~/brain/Agenten push',
+        'git send-pack ~/brain',
+        'cd ~/brain && git send-pack origin',
+        'cd ~/brain && gh repo create foo --private --push',
+        'gh repo create foo --source ~/brain --push',
+      ]) {
+        assert.equal(decision(bash(cmd, { agentType })), 'deny', `${agentType}: ${cmd}`);
+      }
+    }
+  });
+
+  it('lehnt git push ab, wenn der Agent im Vault-Ordner arbeitet', () => {
+    const run = (cwd) =>
+      checkBash({ command: 'git push', agentType: 'backend', currentBranch: 'x', cwd });
+    assert.equal(decision(run(VAULT)), 'deny');
+    assert.equal(decision(run('/home/marc/brain')), 'deny');
+    assert.equal(decision(run(`${VAULT}/Projekte`)), 'deny');
+    assert.equal(decision(run('/home/marc/CC-Setup')), 'allow');
+    assert.equal(decision(run(undefined)), 'allow');
+  });
+
+  it('blockiert normale Pushes und Vault-Lesezugriffe nicht', () => {
+    assert.equal(decision(bash('git push -u origin feat/270-brain')), 'allow');
+    assert.equal(decision(bash('git push origin feat/brain')), 'allow');
+    assert.equal(decision(bash('git -C ~/brain status')), 'allow');
+    assert.equal(decision(bash('git -C ~/brain log -3')), 'allow');
+    assert.equal(decision(bash('git -C ~/brain commit -m x')), 'allow');
+    assert.equal(decision(bash('git -C ~/brain pull', { agentType: 'backend' })), 'allow');
+  });
+});
+
 describe('Discord-Geheimnisse in Bash (AK-4)', () => {
   it('verweigert Befehle mit Kanal-Ordner oder Discord-Variablen', () => {
     for (const cmd of [
