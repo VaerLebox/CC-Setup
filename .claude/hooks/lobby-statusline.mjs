@@ -13,12 +13,21 @@ const USAGE_VERSION = 1;
 const MAX_FILE_BYTES = 1024;
 // Spiegelt LOBBY_USAGE_MAX_AHEAD_MS (packages/shared): 5 h plus 60 s Uhrenabweichung.
 const MAX_AHEAD_MS = 5 * 60 * 60_000 + 60_000;
+// Wochenlimit (#279): 7 Tage plus 60 s Uhrenabweichung; Datei usage-7d.json für usage-brake.mjs.
+const WEEK_FILE = 'usage-7d.json';
+const WEEK_MAX_AHEAD_MS = 7 * 24 * 60 * 60_000 + 60_000;
 
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Liefert { percent, resetsAt } aus dem Statuszeilen-JSON oder null, wenn nichts Gültiges drinsteht. */
-export function extractUsage(input, nowMs) {
-  const limit = isObject(input) && isObject(input.rate_limits) ? input.rate_limits.five_hour : null;
+export function extractUsage(
+  input,
+  nowMs,
+  key = 'five_hour',
+  maxAheadMs = MAX_AHEAD_MS,
+  round = Math.round,
+) {
+  const limit = isObject(input) && isObject(input.rate_limits) ? input.rate_limits[key] : null;
   if (!isObject(limit)) return null;
   const { used_percentage: percent, resets_at: resetsAt } = limit;
   if (typeof percent !== 'number' || !Number.isFinite(percent) || percent < 0 || percent > 100) {
@@ -26,8 +35,8 @@ export function extractUsage(input, nowMs) {
   }
   if (typeof resetsAt !== 'number' || !Number.isSafeInteger(resetsAt)) return null;
   const resetMs = resetsAt * 1000;
-  if (resetMs <= nowMs || resetMs > nowMs + MAX_AHEAD_MS) return null;
-  return { percent: Math.round(percent), resetsAt };
+  if (resetMs <= nowMs || resetMs > nowMs + maxAheadMs) return null;
+  return { percent: round(percent), resetsAt };
 }
 
 /** Bestehenden Inhalt lesen: O_NOFOLLOW, höchstens 1 KiB; alles Unlesbare zählt als "anders". */
@@ -47,15 +56,39 @@ function readExisting(file) {
 
 /** Schreibt usage-5h.json atomar, aber nur bei geändertem Inhalt. Wirft bei Fehlern. */
 export function writeUsage(usage, env) {
-  const dir = resolveLobbyDir(env);
-  if (dir === null || !ensureDir(dir)) return;
-  const content = JSON.stringify({
+  writeFileIfChanged(env, USAGE_FILE, {
     v: USAGE_VERSION,
     fiveHourPercent: usage.percent,
     resetsAt: usage.resetsAt,
   });
-  if (readExisting(path.join(dir, USAGE_FILE)) === content) return;
-  replaceFile(dir, USAGE_FILE, content);
+}
+
+/** Schreibt usage-7d.json (Wochenlimit) nach demselben Muster. Wirft bei Fehlern. */
+export function writeWeeklyUsage(usage, env) {
+  writeFileIfChanged(env, WEEK_FILE, {
+    v: USAGE_VERSION,
+    sevenDayPercent: usage.percent,
+    resetsAt: usage.resetsAt,
+  });
+}
+
+/** Löscht usage-7d.json, wenn kein gültiger Wochenwert mehr vorliegt (veralteter Wert sperrt nie). */
+export function removeWeeklyUsage(env) {
+  const dir = resolveLobbyDir(env);
+  if (dir === null) return;
+  try {
+    fs.unlinkSync(path.join(dir, WEEK_FILE));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+
+function writeFileIfChanged(env, name, data) {
+  const dir = resolveLobbyDir(env);
+  if (dir === null || !ensureDir(dir)) return;
+  const content = JSON.stringify(data);
+  if (readExisting(path.join(dir, name)) === content) return;
+  replaceFile(dir, name, content);
 }
 
 async function main() {
@@ -63,8 +96,16 @@ async function main() {
   let usage = null;
   try {
     const text = await readInput();
-    if (text !== null) usage = extractUsage(JSON.parse(text), Date.now());
-    if (usage !== null) writeUsage(usage, process.env);
+    if (text !== null) {
+      const input = JSON.parse(text);
+      const now = Date.now();
+      usage = extractUsage(input, now);
+      // Abrunden (94,6 -> 94): die Bremse darf nicht früher greifen als die angezeigte Zahl.
+      const weekly = extractUsage(input, now, 'seven_day', WEEK_MAX_AHEAD_MS, Math.floor);
+      if (weekly !== null) writeWeeklyUsage(weekly, process.env);
+      else removeWeeklyUsage(process.env);
+      if (usage !== null) writeUsage(usage, process.env);
+    }
   } catch {
     // Bewusst still: Schreibfehler ändern die Ausgabe nicht, die Statuszeile darf nie ausfallen.
   }
