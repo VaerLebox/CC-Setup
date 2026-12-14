@@ -15,7 +15,9 @@
   sie sind.
 - **Jeder Agent darf schreiben, auch der Moderator**, aber in `Agenten/` nur über ein kleines,
   geprüftes Skript. Das Skript wählt den Dateinamen selbst, begrenzt die Länge, sucht vorher mit
-  gitleaks nach Geheimnissen und committet nur diese eine Datei im Vault. Es pusht nie.
+  gitleaks nach Geheimnissen und committet nur diese eine Datei im Vault. Es pusht nie
+  (deine Entscheidung: der Vault bleibt lokal, Agenten pushen nie).
+- **Logbuch:** Der Moderator und jeder Spezialist schreiben je eine Zeile (deine Entscheidung).
 - **Übergabe vor `/clear`:** Ein Hook kann die KI vor `/clear` nicht mehr zum Schreiben bringen
   (laut Doku unmöglich). Deshalb schreibt der Moderator die Übergabe selbst, und zwar nach jeder
   fertigen Aufgabe und immer, bevor er `/clear` vorschlägt. Nach `/clear` (und beim Start) lädt
@@ -75,7 +77,7 @@ unter `Projekte/` bleiben, wie die Vault-Regeln es vorsehen.
 | Wer             | Schreibt                                                                                                                                              | Liest                                                              |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Moderator       | Übergabe nach jeder fertigen Aufgabe und vor jedem `/clear`-Vorschlag; Logbuch bei Start/Ende eines Issues; Entscheidung, wenn Marc etwas entscheidet | bekommt neueste Übergabe + heutiges Logbuch automatisch beim Start |
-| Spezialisten    | eine Logbuch-Zeile beim Öffnen ihres PRs                                                                                                              | bei Bedarf (`Agenten/Agenten.md`, Suche)                           |
+| Spezialisten    | genau eine Logbuch-Zeile beim Öffnen ihres PRs (Pflicht, Entscheidung 2)                                                                              | bei Bedarf (`Agenten/Agenten.md`, Suche)                           |
 | Architekt       | Entscheidungs-Zeile, wenn sein ADR angenommen ist                                                                                                     | bei Bedarf                                                         |
 | Marc (Obsidian) | darf alles, wie bisher                                                                                                                                | alles                                                              |
 
@@ -111,7 +113,9 @@ Shell-Probleme machen. Das Skript:
    `git -C <vault> commit -m "docs(agenten): …" -- <datei>`. Der Pre-Commit-Hook (gitleaks) läuft
    dabei normal mit, nie mit `--no-verify` oder geändertem `core.hooksPath`. Bei gesperrtem Index
    (`index.lock`, zwei Agenten gleichzeitig) bis zu dreimal kurz warten, dann Fehler melden.
-7. pusht nie. Der Vault wird wie bisher von Marc gepusht (globale Regel „nicht automatisch pushen“).
+7. pusht nie (Entscheidung 1: der Vault bleibt lokal). Ob und wann der Vault gepusht wird,
+   entscheidet nur Marc selbst. Der Wächter-Hook lehnt `git push` im Vault für alle Agenten ab
+   (Teil-Issue 2).
 
 Damit ist die Moderator-Sperre bewusst nur an dieser einen Stelle durchlässig: Er kann keine
 beliebigen Dateien committen, nur Text in `Agenten/`, nach Prüfung. Die Sperren für
@@ -160,9 +164,9 @@ Kernpunkte, die dort Akzeptanzkriterien werden:
 - **Geheimnisse im Vault:** drei Schichten: gitleaks-Scan des Textes vor dem Schreiben (Skript),
   gitleaks-Pre-Commit im Vault, Agenten-Regel „keine Tokens, Passwörter, `.env`-Inhalte,
   Kommandozeilen mit Schlüsseln“. Restrisiko: gitleaks erkennt nicht jedes Geheimnis (z. B.
-  Passwörter ohne typisches Muster). Weil der Vault in Marcs privates GitHub-Repo gepusht wird,
-  landet ein übersehenes Geheimnis dort. Gegenmaßnahme: Übergaben enthalten Stand und Links, keine
-  Befehlsausgaben.
+  Passwörter ohne typisches Muster). Agenten pushen nie; ein übersehenes Geheimnis bleibt also
+  lokal, bis Marc selbst pusht (der Vault hat ein privates GitHub-Remote). Gegenmaßnahme:
+  Übergaben enthalten Stand und Links, keine Befehlsausgaben.
 - **Gefundene Lücken im Wächter-Hook (gelten schon heute, Stand `guard-rules.mjs` auf `main`):**
   - `git -C <pfad> commit …` wird von der Moderator-Sperre nicht erkannt (Regex erwartet
     `git commit` direkt hintereinander). Geprüft: `checkBash` gibt für den Moderator `null` zurück.
@@ -214,7 +218,9 @@ Entscheidung    = "| YYYY-MM-DD | <was> | <warum> | <link> |"
 
 - Marc muss nichts mehr kopieren; neue Sitzungen kennen den letzten Stand automatisch.
 - Der Vault bekommt mehr Commits (eine pro Übergabe/Zeile). Das ist gewollt und klein.
-- Marc pusht den Vault weiter selbst. Ungepushte Agenten-Commits liegen nur lokal.
+- Agenten-Commits im Vault bleiben lokal; Agenten pushen nie. Pushen ist allein Marcs Sache.
+- Jeder Spezialist-PR erzeugt eine Logbuch-Zeile; das Logbuch zeigt damit lückenlos, wer was
+  gemacht hat.
 - Geschützte Dateien ändern sich (siehe Teil-Issues); jeder dieser PRs braucht Marcs Freigabe.
 - Die beiden Wächter-Lücken werden unabhängig vom Brain geschlossen.
 
@@ -233,7 +239,8 @@ Reihenfolge von oben nach unten. Start erst nach Abschluss von Projekt 1 (#251).
 1. **`security`: Bedrohungsmodell** `docs/threat-models/agent-brain.md`.
    Hängt ab von: –. Sicherheitsrelevant: ja. Geschützte Dateien: keine.
 2. **`devops`: Wächter-Lücken schließen** (Git-Optionen `-C`/`-c` vor dem Unterbefehl,
-   `core.hooksPath`-Override) und Edit/Write in `<vault>/Agenten/` sperren, mit Tests.
+   `core.hooksPath`-Override), Edit/Write in `<vault>/Agenten/` sperren und `git push` im Vault
+   für alle Agenten ablehnen (Entscheidung 1), mit Tests.
    Hängt ab von: 1 (der Lücken-Teil darf vorgezogen werden). Sicherheitsrelevant: ja.
    Geschützte Dateien: `.claude/hooks/guard-rules.mjs`, `.claude/hooks/guard-rules.test.mjs`.
 3. **`backend`: `scripts/brain.mjs`** mit Tests (Validierung, gitleaks-Scan, atomares Schreiben,
@@ -243,23 +250,28 @@ Reihenfolge von oben nach unten. Start erst nach Abschluss von Projekt 1 (#251).
    (Matcher `startup`, `clear`, `compact`).
    Hängt ab von: 3. Sicherheitsrelevant: ja (eingeschleuste Anweisungen).
    Geschützte Dateien: `.claude/hooks/brain-context.mjs` (neu), `.claude/settings.json`.
-5. **`devops`: Anweisungen und Einstieg:** Moderator Schritt 11 (Übergabe), Logbuch-Zeile beim PR
-   für Spezialisten, Hinweis in `CLAUDE.md`; Einstiegsnotizen `Agenten/Agenten.md` und
-   `Agenten/Ablauf-und-Standards.md` im Vault; Abschnitt `Agenten/` in `Brain/CLAUDE.md`.
+5. **`devops`: Agenten-Anweisungen:** Moderator Schritt 11 (Übergabe), Pflicht-Logbuch-Zeile beim
+   PR für jeden Spezialisten (Entscheidung 2), Hinweis in `CLAUDE.md`.
    Hängt ab von: 2, 3, 4. Sicherheitsrelevant: nein. Geschützte Dateien: `.claude/agents/*.md`,
-   `CLAUDE.md`, `Brain/CLAUDE.md` (Vault-Regeln, Marcs Zustimmung).
+   `CLAUDE.md`.
+6. **`docs`: Vault-Einstieg und Vault-Regeln:** Einstiegsnotizen `Agenten/Agenten.md` und
+   `Agenten/Ablauf-und-Standards.md`; kurzer Abschnitt `Agenten/` in `Brain/CLAUDE.md` („nur über
+   `scripts/brain.mjs` beschreiben, nur anhängen, Agenten pushen nie“). Akzeptanzkriterium:
+   Marc hat den genauen Wortlaut des Abschnitts vor dem Schreiben freigegeben (Entscheidung 3).
+   Hängt ab von: 3, 5. Sicherheitsrelevant: nein. Geschützte Dateien: `Brain/CLAUDE.md`
+   (Vault-Regeln, Freigabe durch Marc).
 
 Jedes Teil-Issue übernimmt die Abschnitte der Vorlage `task.yml` und die Gegenmaßnahmen aus dem
 Bedrohungsmodell als Akzeptanzkriterien. Windows-relevant: nein (läuft in WSL, Vault liegt auf
 `C:` über `/mnt/c`, wie heute).
 
-## Offene Fragen an Marc (mit Standardvorschlag)
+## Entscheidungen von Marc (2026-12-14)
 
-1. **Pushen des Vaults:** Sollen Agenten den Vault auch zu GitHub pushen?
-   _Standard: nein, Agenten committen nur lokal; du pushst wie bisher._
-2. **Logbuch-Umfang:** Soll jeder Spezialist beim Öffnen eines PRs eine Logbuch-Zeile schreiben,
-   oder nur der Moderator?
-   _Standard: jeder Spezialist eine Zeile beim PR, sonst nur der Moderator._
-3. **Vault-Regeln ergänzen:** Darf `Brain/CLAUDE.md` einen kurzen Abschnitt `Agenten/` bekommen
-   („nur über `scripts/brain.mjs` beschreiben, nur anhängen“)?
-   _Standard: ja, im Teil-Issue 5, mit deiner Zustimmung beim Schreiben._
+Antworten auf die offenen Fragen in #255:
+
+1. **Pushen des Vaults:** Der Vault bleibt lokal. Agenten committen nur lokal und pushen nie.
+   Umgesetzt in Abschnitt 3 (Schritt 7) und Teil-Issue 2 (Push-Sperre im Wächter).
+2. **Logbuch-Umfang:** Ja, jeder Spezialist schreibt beim Öffnen seines PRs eine Logbuch-Zeile,
+   zusätzlich zu den Zeilen des Moderators. Umgesetzt in Abschnitt 2 und Teil-Issue 5.
+3. **Vault-Regeln ergänzen:** Ja, `Brain/CLAUDE.md` bekommt einen kurzen Abschnitt `Agenten/`.
+   Marc sieht und gibt den Wortlaut vorher frei. Umgesetzt als eigenes Teil-Issue 6.
