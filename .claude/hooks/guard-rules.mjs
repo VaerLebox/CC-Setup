@@ -337,8 +337,13 @@ function pushTargetsCurrentBranch(cmd) {
 
 /** true, wenn das Wort auf den Vault zeigt (`brain`, `~/brain`, `/…/Brain`, `--git-dir=…/brain/.git`). */
 function isVaultPath(word) {
+  return (
+    isVaultPathSlashed(word.replace(/\\/g, '/')) || isVaultPathSlashed(word.replace(/\\/g, ''))
+  );
+}
+
+function isVaultPathSlashed(word) {
   const w = word
-    .replace(/\\/g, '/')
     .replace(/^\$\{HOME\}/, 'HOME')
     .replace(/^\$/, '')
     .replace(/^--[\w-]+=/, '')
@@ -376,15 +381,31 @@ function rawWords(cmd) {
   return cmd.replace(/["']/g, '').split(/\s+/).filter(Boolean);
 }
 
-/** Verzeichnis-Angaben eines Einzelbefehls: Ziel von cd/pushd, Werte von -C/--git-dir/--work-tree, Zuweisungen. */
-function directoryTargets(cmd) {
-  const words = rawWords(cmd);
-  const targets = words.map((w) => ASSIGNMENT.exec(w)?.[1]).filter((v) => v !== undefined);
+/** `$(git rev-parse --show-toplevel)` ist das eigene Repo und kein dynamischer Pfad. */
+const OWN_TOPLEVEL = /\$\(\s*git\s+rev-parse\s+--show-toplevel\s*\)/g;
+
+/** Zuweisungen `NAME=wert` eines Einzelbefehls (nur ein Vault-Pfad als Wert zählt). */
+function assignmentValues(cmd) {
+  return rawWords(cmd)
+    .map((w) => ASSIGNMENT.exec(w)?.[1])
+    .filter((v) => v !== undefined);
+}
+
+/** Ziel von cd/pushd (auch mit `builtin`, `command`, `eval`, `exec` davor). */
+function cdTarget(cmd) {
+  const words = rawWords(cmd.replace(OWN_TOPLEVEL, '/repo'));
+  while (/^(builtin|command|eval|exec)$/.test(words[0]?.replace(/^[({]+/, '') ?? '')) words.shift();
   const first = words[0]?.replace(/^[({]+/, '');
-  if (first === 'cd' || first === 'pushd') {
-    const value = words.slice(1).find((w) => !/^-(P|L|e|@)?-?$/.test(w));
-    if (value !== undefined) targets.push(value);
-  }
+  if (first !== 'cd' && first !== 'pushd') return undefined;
+  return words.slice(1).find((w) => !/^-(P|L|e|@)?-?$/.test(w));
+}
+
+/** Verzeichnis-Angaben eines Einzelbefehls: Ziel von cd/pushd, Werte von -C/--git-dir/--work-tree. */
+function directoryTargets(cmd) {
+  const words = rawWords(cmd.replace(OWN_TOPLEVEL, '/repo'));
+  const targets = [];
+  const cd = cdTarget(cmd);
+  if (cd !== undefined) targets.push(cd);
   if (words.some((w) => GIT_WORD.test(w))) {
     words.forEach((w, i) => {
       if (DIR_OPTION_VALUE.test(w) && words[i + 1] !== undefined) targets.push(words[i + 1]);
@@ -412,8 +433,30 @@ function pushesVault(commands, cwd) {
       ...gits.filter((g) => g.sub === 'send-pack').flatMap((g) => g.args),
       ...(isGhRepoCreatePush(cmd) ? ghSourceTargets(cmd) : []),
     ];
-    return sources.some((t) => isVaultPath(t) || (DYNAMIC_PATH.test(t) && !HOME_PATH.test(t)));
+    return (
+      sources.some((t) => isVaultPath(t) || (DYNAMIC_PATH.test(t) && !HOME_PATH.test(t))) ||
+      assignmentValues(cmd).some(isVaultPath) ||
+      copiesVault(cmd, gits)
+    );
   });
+}
+
+const COPY_PROGRAMS = /^(?:\S*\/)?(?:ln|cp|rsync|mv|install)$/;
+
+/** Kopie oder Link des Vaults (`ln -s`, `cp -r`, `rsync`, `git clone`) als Umweg für einen Push der Kopie. */
+function copiesVault(cmd, gits) {
+  const words = rawWords(cmd);
+  return (
+    (COPY_PROGRAMS.test(words[0] ?? '') && words.slice(1).some(isVaultPath)) ||
+    gits.some((g) => g.sub === 'clone' && g.args.some(isVaultPath))
+  );
+}
+
+/** Argument von `sh|bash|zsh -c "…"` als eigene Teilbefehle (rekursiv, begrenzte Tiefe). */
+const SHELL_C = /\b(?:ba|z|da)?sh\s+(?:-\w+\s+)*-\w*c\s+(["'])((?:(?!\1)[\s\S])*)\1/g;
+function expandShellC(text, depth = 0) {
+  const inner = depth < 3 ? [...text.matchAll(SHELL_C)].map((m) => m[2]) : [];
+  return [...splitCommands(text), ...inner.flatMap((t) => expandShellC(t, depth + 1))];
 }
 
 /** Schreibzugriffe per Shell auf gesperrte Vault-Stellen (Agenten/, .git/, .githooks/, .gitattributes). */
@@ -422,7 +465,17 @@ const VAULT_REDIRECT = />>?(?!\s*&)(?!\s*\/dev\/null)/;
 const VAULT_WRITERS =
   /\b(tee|cp|mv|ln|install|touch|rm|truncate|dd)\b|\bsed\b[^\n]*\s(-[a-zA-Z]*i|--in-place)/;
 
-function writesGuardedVault(commands) {
+/** Relativer Pfad auf gesperrte Vault-Stellen (nach `cd ~/brain`). */
+const VAULT_GUARDED_RELATIVE =
+  /(^|[\s"'>=(])(\.\/)?(Agenten|\.git|\.githooks|\.gitattributes)(?![\w.-])/i;
+
+function writesGuardedVault(commands, cwd) {
+  const inVault =
+    isVaultCwd(String(cwd ?? '')) ||
+    commands.some(({ cmd }) => {
+      const t = cdTarget(cmd);
+      return t !== undefined && isVaultPath(t);
+    });
   const slashed = commands.map(({ cmd }) => cmd.replace(/\\/g, '/'));
   const guardedCd = slashed.some(
     (cmd) => /^[({\s]*(cd|pushd)\s/.test(cmd) && VAULT_GUARDED.test(cmd.replace(/["']/g, '')),
@@ -430,7 +483,9 @@ function writesGuardedVault(commands) {
   return slashed.some(
     (cmd) =>
       (VAULT_REDIRECT.test(cmd) || VAULT_WRITERS.test(cmd)) &&
-      (guardedCd || VAULT_GUARDED.test(cmd.replace(/["']/g, ''))),
+      (guardedCd ||
+        VAULT_GUARDED.test(cmd.replace(/["']/g, '')) ||
+        (inVault && VAULT_GUARDED_RELATIVE.test(cmd))),
   );
 }
 
@@ -457,7 +512,10 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
     return deny('Der Discord-Kanal-Ordner und seine Einstellungen sind für Agenten tabu.');
   }
 
-  const commands = splitCommands(full).map((cmd) => ({ cmd, gits: gitInvocations(cmd) }));
+  const commands = expandShellC(full).map((cmd) => ({
+    cmd,
+    gits: gitInvocations(cmd),
+  }));
 
   // Umgebungsvariablen können in einem früheren Teilbefehl gesetzt sein (`export …; git commit`).
   if (
@@ -483,7 +541,7 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
     );
   }
 
-  if (writesGuardedVault(commands)) {
+  if (writesGuardedVault(commands, cwd)) {
     return deny(
       'Im Vault sind Agenten/, .git/, .githooks/ und .gitattributes für Schreibzugriffe per Befehl gesperrt (Agenten/ nur über `node scripts/brain.mjs`).',
     );

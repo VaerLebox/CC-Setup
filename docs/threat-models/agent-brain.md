@@ -142,7 +142,10 @@ lauscht im Netz (gilt erst für die spätere RAG-Stufe).
   Substitution im Verzeichnis (`-C $B`, `cd ~/br*n`) und mit `NAME=<Vault>`, aber nicht jede Verschleierung
   (Skript, das den Pfad zur Laufzeit baut; `node -e`, `python -c`; Umbenennen/Verlinken des Vaults
   außerhalb von `~/brain`). Gleiches gilt für Schreiben nach `Agenten/`, `.git/` per Bash: erkannt werden
-  nur Umleitungen und gängige Programme (`tee`, `cp`, `mv`, `ln`, `sed -i` …) mit Klartext-Pfad. Die
+  nur Umleitungen und gängige Programme (`tee`, `cp`, `mv`, `ln`, `sed -i` …) mit absolutem Pfad (relative Pfade nur nach einem `cd` in den Vault im selben Befehl
+  oder bei Arbeitsverzeichnis im Vault). Grundsätzlich bleibt der Umweg „Vault klonen oder kopieren und die
+  Kopie pushen“: erkannt werden nur gängige Formen (`git clone`, `cp`, `ln`, `rsync` mit Vault-Pfad neben
+  einem Push). Die
   Dateiprüfungen im Start-Hook und der Pre-Commit-Scan fangen den Rest teilweise ab. Robuste Schicht
   außerhalb des Wächters wäre `remote.origin.pushurl=no_push` im Vault; bewusst nicht Teil von #278,
   weil Marc den Vault selbst hochlädt.
