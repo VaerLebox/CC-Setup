@@ -166,11 +166,12 @@ async function readFolder(dir: string, readFile: FileReader): Promise<FolderRead
   return { texts, folderError: false, truncated, usageText };
 }
 
-/** Ersatz für eine unlesbare Board-Datei: ein Eintrag, damit der Alarm sichtbar bleibt. */
+/** Session-ID aus dem Dateinamen `board-<id>.json`. */
 function boardSessionId(name: string): string {
   return name.slice('board-'.length, -'.json'.length);
 }
 
+/** Ersatz für eine unlesbare Board-Datei: ein Eintrag, damit der Alarm sichtbar bleibt. */
 function unreadableBoard(name: string, now: Date): LobbyBoard {
   const sessionId = boardSessionId(name);
   return {
