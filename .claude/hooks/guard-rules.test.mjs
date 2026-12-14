@@ -544,6 +544,13 @@ describe('Vault-Regeln (#270)', () => {
         'cd ~/brain && git push',
         'cd ~/brain; git push origin feat/x',
         'git -C ~/brain $(echo push)',
+        `cd ${VAULT}/Wissen && git push`,
+        'cd ~/brain/. && git push',
+        'git -C ~/brain/Agenten push',
+        'git send-pack ~/brain',
+        'cd ~/brain && git send-pack origin',
+        'cd ~/brain && gh repo create foo --private --push',
+        'gh repo create foo --source ~/brain --push',
       ]) {
         assert.equal(decision(bash(cmd, { agentType })), 'deny', `${agentType}: ${cmd}`);
       }
@@ -555,6 +562,7 @@ describe('Vault-Regeln (#270)', () => {
       checkBash({ command: 'git push', agentType: 'backend', currentBranch: 'x', cwd });
     assert.equal(decision(run(VAULT)), 'deny');
     assert.equal(decision(run('/home/marc/brain')), 'deny');
+    assert.equal(decision(run(`${VAULT}/Projekte`)), 'deny');
     assert.equal(decision(run('/home/marc/CC-Setup')), 'allow');
     assert.equal(decision(run(undefined)), 'allow');
   });

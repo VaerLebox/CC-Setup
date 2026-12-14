@@ -256,7 +256,11 @@ function stripGhText(cmd) {
 
 /** Ein Aufruf, der pusht, auch wenn `push` nicht direkt hinter `git` steht (`git $(echo push)`). */
 function isPushLike(g) {
-  return g.sub === 'push' || (g.sub !== 'commit' && g.args.includes('push'));
+  return (
+    g.sub === 'push' ||
+    g.sub === 'send-pack' ||
+    (g.sub !== 'commit' && (g.args.includes('push') || g.args.includes('send-pack')))
+  );
 }
 
 /**
@@ -304,7 +308,23 @@ function isVaultPath(word) {
     .replace(/^\$/, '')
     .replace(/^--[\w-]+=/, '')
     .replace(/\/(\.git)?\/?$/, '');
-  return /^(?:(?:~|HOME|\.{1,2}|[a-z]:)?\/(?:.*\/)?)?brain$/i.test(w);
+  return /^(?:(?:~|HOME|\.{1,2}|[a-z]:)?\/(?:.*\/)?)?brain(?:\/.*)?$/i.test(w);
+}
+
+/** true, wenn das Arbeitsverzeichnis der Vault oder ein Unterordner davon ist. */
+function isVaultCwd(cwd) {
+  return /(^|\/)brain(\/|$)/i.test(cwd.replace(/\\/g, '/'));
+}
+
+/** `gh repo create … --push` pusht ebenfalls (aus dem Arbeitsverzeichnis oder `--source`). */
+function isGhRepoCreatePush(cmd) {
+  const t = cleanCommand(cmd).split(/\s+/);
+  return (
+    /(^|\/)gh(\.exe)?$/i.test(t[0] ?? '') &&
+    t[1] === 'repo' &&
+    t[2] === 'create' &&
+    t.includes('--push')
+  );
 }
 
 export function checkBash({ command, agentType, currentBranch, cwd }) {
@@ -346,8 +366,8 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
 
   // Der Vault bleibt lokal: kein Push dorthin, auch nicht mit globalen Optionen vor `push`.
   if (
-    commands.some(({ gits }) => gits.some(isPushLike)) &&
-    (isVaultPath(String(cwd ?? '')) ||
+    commands.some(({ cmd, gits }) => gits.some(isPushLike) || isGhRepoCreatePush(cmd)) &&
+    (isVaultCwd(String(cwd ?? '')) ||
       full.split(/[\s"'`();&|<>{}]+/).some((word) => isVaultPath(word)))
   ) {
     return deny('Der Vault wird von Agenten nie gepusht. Das entscheidet nur Marc.');
