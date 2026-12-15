@@ -15,33 +15,33 @@
 <text x="393" y="62" text-anchor="middle" font-size="16" fill="#aeb8c4">Auftrag</text>
 <path d="M760 75H846" fill="none" stroke="#9da7b3" stroke-width="2.5"  marker-end="url(#a)"/>
 <text x="803" y="62" text-anchor="middle" font-size="16" fill="#aeb8c4">schreibt</text>
-<rect x="30" y="200" width="320" height="130" rx="14" fill="#2b2145" stroke="#b18cff" stroke-width="2"/>
-<text x="190" y="234" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">Planung (bei Bedarf)</text>
-<text x="190" y="266" text-anchor="middle" font-size="17" fill="#aeb8c4">architect: ADR</text>
-<text x="190" y="294" text-anchor="middle" font-size="17" fill="#aeb8c4">security: Bedrohungsmodell</text>
-<rect x="440" y="200" width="320" height="130" rx="14" fill="#10294a" stroke="#58a6ff" stroke-width="2"/>
-<text x="600" y="234" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">Umsetzung</text>
-<text x="600" y="266" text-anchor="middle" font-size="17" fill="#aeb8c4">backend · frontend · mobile</text>
-<text x="600" y="294" text-anchor="middle" font-size="17" fill="#aeb8c4">devops · n8n</text>
-<text x="600" y="322" text-anchor="middle" font-size="17" fill="#aeb8c4">eigener Branch und Worktree</text>
-<rect x="850" y="200" width="320" height="130" rx="14" fill="#10294a" stroke="#58a6ff" stroke-width="2"/>
-<text x="1010" y="234" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">Draft-Pull-Request</text>
-<text x="1010" y="266" text-anchor="middle" font-size="17" fill="#aeb8c4">Test zuerst,</text>
-<text x="1010" y="294" text-anchor="middle" font-size="17" fill="#aeb8c4">pnpm verify grün</text>
+<rect x="30" y="200" width="320" height="140" rx="14" fill="#2b2145" stroke="#b18cff" stroke-width="2"/>
+<text x="190" y="246" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">Planung (bei Bedarf)</text>
+<text x="190" y="278" text-anchor="middle" font-size="17" fill="#aeb8c4">architect: ADR</text>
+<text x="190" y="306" text-anchor="middle" font-size="17" fill="#aeb8c4">security: Bedrohungsmodell</text>
+<rect x="440" y="200" width="320" height="140" rx="14" fill="#10294a" stroke="#58a6ff" stroke-width="2"/>
+<text x="600" y="232" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">Umsetzung</text>
+<text x="600" y="264" text-anchor="middle" font-size="17" fill="#aeb8c4">backend · frontend · mobile</text>
+<text x="600" y="292" text-anchor="middle" font-size="17" fill="#aeb8c4">devops · n8n</text>
+<text x="600" y="320" text-anchor="middle" font-size="17" fill="#aeb8c4">eigener Branch und Worktree</text>
+<rect x="850" y="200" width="320" height="140" rx="14" fill="#10294a" stroke="#58a6ff" stroke-width="2"/>
+<text x="1010" y="246" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">Draft-Pull-Request</text>
+<text x="1010" y="278" text-anchor="middle" font-size="17" fill="#aeb8c4">Test zuerst,</text>
+<text x="1010" y="306" text-anchor="middle" font-size="17" fill="#aeb8c4">pnpm verify grün</text>
 <path d="M1010 120V160H190V196" fill="none" stroke="#9da7b3" stroke-width="2.5"  marker-end="url(#a)"/>
 <text x="212" y="186" text-anchor="start" font-size="16" fill="#aeb8c4">große Aufgaben</text>
 <path d="M600 160V196" fill="none" stroke="#9da7b3" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#a)"/>
 <text x="612" y="188" text-anchor="start" font-size="16" fill="#aeb8c4">sonst direkt</text>
-<path d="M350 265H436" fill="none" stroke="#9da7b3" stroke-width="2.5"  marker-end="url(#a)"/>
-<text x="393" y="252" text-anchor="middle" font-size="16" fill="#aeb8c4">Plan</text>
-<path d="M760 265H846" fill="none" stroke="#9da7b3" stroke-width="2.5"  marker-end="url(#a)"/>
-<text x="803" y="252" text-anchor="middle" font-size="16" fill="#aeb8c4">öffnet</text>
+<path d="M350 270H436" fill="none" stroke="#9da7b3" stroke-width="2.5"  marker-end="url(#a)"/>
+<text x="393" y="257" text-anchor="middle" font-size="16" fill="#aeb8c4">Plan</text>
+<path d="M760 270H846" fill="none" stroke="#9da7b3" stroke-width="2.5"  marker-end="url(#a)"/>
+<text x="803" y="257" text-anchor="middle" font-size="16" fill="#aeb8c4">öffnet</text>
 <rect x="850" y="410" width="320" height="214" rx="14" fill="#0f3430" stroke="#3fd0bd" stroke-width="2"/>
-<text x="1010" y="444" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">Lokale Prüfung</text>
-<text x="1010" y="476" text-anchor="middle" font-size="17" fill="#aeb8c4">test-engineer</text>
-<text x="1010" y="504" text-anchor="middle" font-size="17" fill="#aeb8c4">reviewer</text>
-<text x="1010" y="532" text-anchor="middle" font-size="17" fill="#aeb8c4">security (bei Bedarf)</text>
-<path d="M1010 330V406" fill="none" stroke="#9da7b3" stroke-width="2.5"  marker-end="url(#a)"/>
+<text x="1010" y="478" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">Lokale Prüfung</text>
+<text x="1010" y="510" text-anchor="middle" font-size="17" fill="#aeb8c4">test-engineer</text>
+<text x="1010" y="538" text-anchor="middle" font-size="17" fill="#aeb8c4">reviewer</text>
+<text x="1010" y="566" text-anchor="middle" font-size="17" fill="#aeb8c4">security (bei Bedarf)</text>
+<path d="M1010 340V406" fill="none" stroke="#9da7b3" stroke-width="2.5"  marker-end="url(#a)"/>
 <text x="1022" y="372" text-anchor="start" font-size="16" fill="#aeb8c4">prüfen</text>
 <rect x="30" y="410" width="730" height="214" rx="14" fill="#1c2250" stroke="#8b97ff" stroke-width="2"/>
 <text x="52" y="444" font-size="21" font-weight="700" fill="#e6edf3">GitHub CI: alle Prüfungen müssen grün sein</text>
@@ -65,14 +65,14 @@
 <text x="630" y="598" text-anchor="middle" font-size="16" fill="#e6edf3">KI-Review</text>
 <path d="M850 517H764" fill="none" stroke="#9da7b3" stroke-width="2.5"  marker-end="url(#a)"/>
 <text x="807" y="504" text-anchor="middle" font-size="16" fill="#aeb8c4">bereit</text>
-<path d="M600 410V334" fill="none" stroke="#ff7b72" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#ar)"/>
+<path d="M600 410V344" fill="none" stroke="#ff7b72" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#ar)"/>
 <text x="612" y="362" text-anchor="start" font-size="16" fill="#ff7b72">rot: zurück an den Agenten</text>
 <text x="612" y="384" text-anchor="start" font-size="16" fill="#ff7b72">(höchstens drei Runden)</text>
 <path d="M395 624V676" fill="none" stroke="#56d364" stroke-width="2.5"  marker-end="url(#ag)"/>
 <text x="407" y="658" text-anchor="start" font-size="16" fill="#56d364">alles grün</text>
 <rect x="30" y="680" width="1140" height="76" rx="14" fill="#10331c" stroke="#56d364" stroke-width="2"/>
-<text x="600" y="714" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">Auto-Merge auf main</text>
-<text x="600" y="738" text-anchor="middle" font-size="17" fill="#aeb8c4">Der Moderator schaltet Auto-Merge ein, GitHub merged erst bei lauter grünen Prüfungen.</text>
+<text x="600" y="712" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">Auto-Merge auf main</text>
+<text x="600" y="736" text-anchor="middle" font-size="17" fill="#aeb8c4">Der Moderator schaltet Auto-Merge ein, GitHub merged erst bei lauter grünen Prüfungen.</text>
 <rect x="30" y="800" width="370" height="170" rx="14" fill="#1f242b" stroke="#6e7681" stroke-width="2"/>
 <text x="52" y="834" text-anchor="start" font-size="21" font-weight="700" fill="#e6edf3">Leitplanken</text>
 <text x="52" y="866" text-anchor="start" font-size="17" fill="#aeb8c4">Guard-Hooks</text>
