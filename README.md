@@ -9,7 +9,7 @@ Prüfungen grün sind.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/overview-dark.svg">
-  <img src="docs/assets/overview-light.svg" alt="Übersicht: Marc spricht mit dem Moderator, der ein Issue schreibt. Bei Bedarf planen architect und security, danach setzen Spezialisten das Issue auf eigenem Branch um und öffnen einen Draft-PR. Lokale Prüfung und GitHub CI folgen; bei Rot geht es zurück an den Agenten, bei Grün merged GitHub automatisch auf main." width="900">
+  <img src="docs/assets/overview-light.svg" alt="Übersicht: Der Operator spricht mit dem Moderator, der ein Issue schreibt. Bei Bedarf planen architect und security, danach setzen Spezialisten das Issue auf eigenem Branch um und öffnen einen Draft-PR. Lokale Prüfung und GitHub CI folgen; bei Rot geht es zurück an den Agenten, bei Grün merged GitHub automatisch auf main." width="900">
 </picture>
 
 ## Was drin ist

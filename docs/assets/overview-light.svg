@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1000" width="1200" height="1000" role="img" aria-labelledby="t d" font-family="'Segoe UI', Helvetica, Arial, sans-serif">
 <title id="t">Claude Eclipse: Ablauf von der Anfrage bis zum Merge</title>
-<desc id="d">Marc spricht mit dem Moderator, der ein Issue schreibt. Bei Bedarf planen architect und security. Spezialisten setzen es auf eigenem Branch um und öffnen einen Draft-PR. Lokale Prüfung und GitHub CI folgen, bei Rot geht es zurück an den Agenten, bei Grün merged GitHub automatisch auf main.</desc>
+<desc id="d">Der Operator spricht mit dem Moderator, der ein Issue schreibt. Bei Bedarf planen architect und security. Spezialisten setzen es auf eigenem Branch um und öffnen einen Draft-PR. Lokale Prüfung und GitHub CI folgen, bei Rot geht es zurück an den Agenten, bei Grün merged GitHub automatisch auf main.</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#57606a"/></marker><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#cf222e"/></marker><marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1a7f37"/></marker></defs>
 <rect x="30" y="30" width="320" height="90" rx="14" fill="#fff1d6" stroke="#d98a00" stroke-width="2"/>
-<text x="190" y="64" text-anchor="middle" font-size="21" font-weight="700" fill="#1f2328">Marc</text>
+<text x="190" y="64" text-anchor="middle" font-size="21" font-weight="700" fill="#1f2328">Operator</text>
 <text x="190" y="96" text-anchor="middle" font-size="17" fill="#475058">Terminal oder Discord unterwegs</text>
 <rect x="440" y="30" width="320" height="90" rx="14" fill="#fff1d6" stroke="#d98a00" stroke-width="2"/>
 <text x="600" y="64" text-anchor="middle" font-size="21" font-weight="700" fill="#1f2328">Moderator</text>
