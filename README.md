@@ -1,9 +1,9 @@
 # Claude Eclipse
 
 Eine Entwicklungsumgebung, in der spezialisierte Claude-Code-Agenten Heimprojekte bauen.
-Ich spreche nur mit dem **Moderator**. Er versteht, was ich will, schreibt daraus GitHub-Issues und
+Der Operator spricht nur mit dem **Moderator**. Er versteht, was der Operator will, schreibt daraus GitHub-Issues und
 verteilt die Arbeit an Spezialisten (Backend, Frontend, Mobile, Tests, Security, Review, DevOps).
-Ich lese keinen Code: Qualität und Sicherheit sichern Tests, Guard-Hooks, geschützte Dateien und
+Der Operator liest keinen Code: Qualität und Sicherheit sichern Tests, Guard-Hooks, geschützte Dateien und
 die Prüfungen auf GitHub. Ein Pull Request wird nur dann automatisch gemerged, wenn alle
 Prüfungen grün sind.
 
