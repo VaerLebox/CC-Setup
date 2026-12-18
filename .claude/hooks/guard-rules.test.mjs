@@ -173,6 +173,80 @@ describe('checkBash', () => {
     }
   });
 
+  it('erlaubt process.env und andere Code-Bezeichner (R1, #71)', () => {
+    for (const cmd of [
+      'grep -r process.env src',
+      'echo "use process.env.PORT"',
+      'grep -rn "process\\.env" src',
+      'grep -r import.meta.env src',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('sperrt Geheimnis-Zugriffe per Platzhalter, Escape und Variable (S1, #71)', () => {
+    for (const cmd of [
+      'cut -c1- .e*',
+      'jq -R . .[e]nv',
+      'tr a a < .e?v',
+      'head .e\\nv',
+      'X=.e; head ${X}nv',
+      'tail ~/.config/cc-set*/n8n.en?',
+      'cd ~/.config && head cc-setup/*',
+      'cat .env{,}',
+      "cat $'.env'",
+      'diff a .en[v]',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt normale Muster bei Lese-Helfern (S1, #71)', () => {
+    for (const cmd of [
+      'find . -name "*.ts"',
+      'wc -l packages/*/src/index.ts',
+      'head docs/*.md',
+      'echo $HOME',
+      "grep -E 'a|b$' src/a.ts",
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('erkennt Lese-Helfer mit Pfad oder Backslash (S2, #71)', () => {
+    for (const cmd of ['/bin/cat .env', '/usr/bin/head .env', '\\cat .env', 'c\\at .env']) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('sperrt Umgehungen beim Schreiben in geschützte Dateien (S3, #71)', () => {
+    for (const cmd of [
+      'echo x &> CLAUDE.md',
+      'echo x >& .claude/x',
+      'echo x >| CLAUDE.md',
+      'echo x > CLAUDE.m?',
+      'echo x > .cl\\aude/x',
+      'D=.claude; echo x > $D/x',
+      'cd .claude && echo x > settings.json',
+      'cd .git/hooks && echo x > pre-commit',
+      'cp x CLAUDE.md',
+      'mv x .claude/settings.json',
+      'cp -t .github x',
+      'cp x CLAUDE.m?',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    for (const cmd of ['cp a.txt b.txt', 'cd apps/web && echo x > out.txt', 'echo x >&2']) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('sperrt jq mit env und $ENV (S5, #71)', () => {
+    for (const cmd of ['jq -n env', "jq -n '$ENV'", "jq -n 'env.HOME'"]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
   it('lässt den Moderator nicht committen oder pushen', () => {
     assert.equal(decision(bash('git commit -m x', { agentType: 'moderator' })), 'deny');
     assert.equal(decision(bash('git push -u origin feat/1-x', { agentType: 'moderator' })), 'deny');
