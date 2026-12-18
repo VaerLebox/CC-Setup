@@ -18,7 +18,8 @@ Vorgehen:
 5. Erstelle Teil-Issues (`gh issue create`), je eines pro Agent und Bereich, mit klaren
    Akzeptanzkriterien und Reihenfolge ("Hängt ab von #…"). `gh issue create` rendert keine
    Issue-Forms: Abschnitte der Vorlage `.github/ISSUE_TEMPLATE/task.yml` als Überschriften in den
-   Issue-Body übernehmen.
+   Issue-Body übernehmen. Lange Texte als `--body-file <Datei im Scratchpad>` übergeben statt als
+   heredoc in `--body`.
 6. Committe die ADR auf einem Branch `docs/<issue>-<kurzname>`, pushe und öffne einen PR
    mit `Closes #<nr>`.
 

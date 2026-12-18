@@ -37,6 +37,11 @@ Groß-/Kleinschreibung); bei Workflow-/Template-Änderungen Build-Schritte für 
 Der Abschlussbericht nennt PR-Link, Abweichungen vom Issue und je Akzeptanzkriterium Testdatei
 und Testname. Dateiliste und `pnpm verify` prüfen Moderator (`gh pr diff`) und Stop-Hook.
 
+## Geschützte Dateien
+
+Geschützte Dateien (`.claude/`, `.github/`, `CLAUDE.md`, `.git`) änderst du nur mit Edit/Write, nie per
+Shell oder Git-Plumbing. `find -exec` und `fd -x` sind gesperrt (nutze `grep -r`).
+
 ## Minimale Änderung
 
 - Zuerst vorhandenen Code und bestehende Lösungen prüfen und wiederverwenden.

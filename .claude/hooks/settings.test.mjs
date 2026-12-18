@@ -62,6 +62,30 @@ describe('Erlaubnisregeln in settings.json', () => {
     assert.match('mcp__plugin_discord_discord__reply', new RegExp(`^(${guard.matcher})$`));
   });
 
+  it('#306: EnterWorktree ist verboten und node .claude/hooks/* ist nicht mehr erlaubt', () => {
+    const { allow, deny } = JSON.parse(readFileSync(SETTINGS, 'utf8')).permissions;
+    assert.ok(deny.includes('EnterWorktree'));
+    // Relativ im Worktree ausgeführt würde die Regel dessen Hook-Kopie ohne Klassifizierer starten.
+    assert.deepEqual(
+      allow.filter((rule) => /^Bash\(node\s+\S*\.claude\/hooks/.test(rule)),
+      [],
+    );
+  });
+
+  it('#306/#309: Agenten-Anweisungen verbieten claude im Worktree und empfehlen --body-file', () => {
+    const read = (name) =>
+      readFileSync(fileURLToPath(new URL(`../agents/${name}`, import.meta.url)), 'utf8').replace(
+        /\s+/g,
+        ' ',
+      );
+    assert.match(
+      read('moderator.md'),
+      /Starte nie `claude` \(auch nicht `claude -p`\) in einem Agenten-Worktree/,
+    );
+    assert.match(read('moderator.md'), /--body-file <Datei im Scratchpad>/);
+    assert.match(read('architect.md'), /--body-file <Datei im Scratchpad>/);
+  });
+
   it('moderator.md: Discord nur für Rückfragen, keine Zustimmung per Discord (AK-8)', () => {
     const file = fileURLToPath(new URL('../agents/moderator.md', import.meta.url));
     const text = readFileSync(file, 'utf8').replace(/\s+/g, ' ');
