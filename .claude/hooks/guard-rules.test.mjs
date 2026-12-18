@@ -107,6 +107,227 @@ describe('checkBash', () => {
     }
   });
 
+  it('sperrt Lesen von Geheimnissen mit allen erlaubten Lese-Helfern (#71)', () => {
+    for (const cmd of [
+      'jq -R . .env',
+      'diff /dev/null .env',
+      'cut -c1- apps/web/.env.local',
+      'tr a a < .env',
+      'head -n 5 .env',
+      'tail n8n.env',
+      'wc -c .env.production',
+      'cat < .env',
+      'cat ~/.config/cc-setup/n8n.env',
+      'head ~/.local/share/cc-setup/n8n-raw/x.json',
+      'grep -r KEY ~/.config/cc-setup/',
+      'cat "$HOME/.config/cc-setup/n8n.env"',
+      'echo $(cat .env)',
+      'jq . --argfile x=.env',
+      'cat secrets/server.key',
+      'cd ~/.config/cc-setup && head n8n.env',
+      'cd ~/.config/cc-setup && head *',
+      'cd ~/.local/share/cc-setup/n8n-raw; cat x.json',
+      'cd ~/.config/cc-setup && tr a a < file',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('sperrt Ausgabeumleitung auf Geheimnis- und geschützte Dateien (#71)', () => {
+    for (const cmd of [
+      'echo x > .env',
+      'echo x >> apps/web/.env.local',
+      'echo x | tee .env',
+      'echo x | tee -a n8n.env',
+      'echo x > ~/.config/cc-setup/n8n.env',
+      'echo x > CLAUDE.md',
+      'echo x >> .claude/settings.json',
+      'echo x > .github/CODEOWNERS',
+      'echo x >SECURITY.md',
+      'echo x | tee LICENSE',
+      'echo x 2> .claude/hooks/guard.mjs',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt normale Nutzung der Lese-Helfer und Umleitungen (#71)', () => {
+    for (const cmd of [
+      'cat .env.example',
+      'echo x > .env.example',
+      'head -n 5 package.json',
+      'cat < README.md',
+      'wc -l src/a.ts | sort | uniq',
+      'jq . package.json',
+      'diff a.txt b.txt',
+      'grep -r foo packages/shared/src',
+      'grep x node_modules/@cc-setup/shared/package.json',
+      'cd apps/web && head index.ts',
+      'echo hi > out.txt',
+      'echo hi > /dev/null 2>&1',
+      'pnpm test 2>&1 | tail -n 20',
+      'cat .claude/settings.json',
+      'tr a-z A-Z <<EOF',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('erlaubt process.env und andere Code-Bezeichner (R1, #71)', () => {
+    for (const cmd of [
+      'grep -r process.env src',
+      'echo "use process.env.PORT"',
+      'grep -rn "process\\.env" src',
+      'grep -r import.meta.env src',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('sperrt Geheimnis-Zugriffe per Platzhalter, Escape und Variable (S1, #71)', () => {
+    for (const cmd of [
+      'cut -c1- .e*',
+      'jq -R . .[e]nv',
+      'tr a a < .e?v',
+      'head .e\\nv',
+      'X=.e; head ${X}nv',
+      'tail ~/.config/cc-set*/n8n.en?',
+      'cd ~/.config && head cc-setup/*',
+      'cat .env{,}',
+      "cat $'.env'",
+      'diff a .en[v]',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt normale Muster bei Lese-Helfern (S1, #71)', () => {
+    for (const cmd of [
+      'find . -name "*.ts"',
+      'wc -l packages/*/src/index.ts',
+      'head docs/*.md',
+      'echo $HOME',
+      "grep -E 'a|b$' src/a.ts",
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('erkennt Lese-Helfer mit Pfad oder Backslash (S2, #71)', () => {
+    for (const cmd of ['/bin/cat .env', '/usr/bin/head .env', '\\cat .env', 'c\\at .env']) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('sperrt Umgehungen beim Schreiben in geschützte Dateien (S3, #71)', () => {
+    for (const cmd of [
+      'echo x &> CLAUDE.md',
+      'echo x >& .claude/x',
+      'echo x >| CLAUDE.md',
+      'echo x > CLAUDE.m?',
+      'echo x > .cl\\aude/x',
+      'D=.claude; echo x > $D/x',
+      'cd .claude && echo x > settings.json',
+      'cd .git/hooks && echo x > pre-commit',
+      'cp x CLAUDE.md',
+      'mv x .claude/settings.json',
+      'cp -t .github x',
+      'cp x CLAUDE.m?',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    for (const cmd of ['cp a.txt b.txt', 'cd apps/web && echo x > out.txt', 'echo x >&2']) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('sperrt jq mit env und $ENV (S5, #71)', () => {
+    for (const cmd of ['jq -n env', "jq -n '$ENV'", "jq -n 'env.HOME'"]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('R6: erlaubt > und $ in Anführungszeichen (#71)', () => {
+    for (const cmd of [
+      'echo "a > $b"',
+      'git commit -m "fix: a > $x"',
+      'echo \'a > b\' && echo "x < y"',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+    for (const cmd of ['echo x > "CLAUDE.md"', 'echo "$(echo x > CLAUDE.md)"', 'cp x "$D/y"']) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('S1: sperrt Platzhalter hinter Wrappern, Gruppen und Substitution (#71)', () => {
+    for (const cmd of [
+      'timeout 5 head .e*',
+      'time -p head .e*',
+      'env -i head .e*',
+      'nice -n 5 head .e*',
+      '(cat .e*)',
+      '! head .e*',
+      'if true; then head .e*; fi',
+      'head .en$(echo v)',
+      'head .en`echo v`',
+      'cat -- "$(echo .e)nv"',
+      'cat .[[:alpha:]]nv',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('S7: schließende Klammern und Backticks am Schreibziel (#71)', () => {
+    for (const cmd of [
+      '(echo x > CLAUDE.md)',
+      '$(echo x > SECURITY.md)',
+      'echo a | (tee LICENSE)',
+      'echo x > `echo CLAUDE.md`',
+      '{ echo x > LICENSE; }',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('(echo x > out.txt)')), 'allow');
+  });
+
+  it('S8: .. hebelt die Worktree-Ausnahme nicht aus (#71)', () => {
+    for (const cmd of [
+      'echo x > .claude/worktrees/../settings.json',
+      'echo x | tee .claude/worktrees/../settings.json',
+      'cd .claude/worktrees/.. && echo x > settings.json',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('echo x > .claude/worktrees/agent-1/out.txt')), 'allow');
+  });
+
+  it('S3: cd mit Platzhalter oder Variable gilt als geschütztes Verzeichnis (#71)', () => {
+    for (const cmd of ['cd .cl* && echo x > settings.json', 'cd $D && echo x > settings.json']) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('cd apps/web && echo x > out.txt')), 'allow');
+    assert.equal(
+      decision(bash('cd "$(git rev-parse --show-toplevel)" && echo x > out.txt')),
+      'allow',
+    );
+  });
+
+  it('S5: jq mit env in jeder Schreibweise, jq -f und /proc/*/environ (#71)', () => {
+    for (const cmd of [
+      "jq -n '.|env'",
+      'jq -n "e""nv"',
+      "jq -n 'en''v'",
+      'jq -f prog.jq x.json',
+      'jq --from-file prog.jq x.json',
+      'cat /proc/self/environ',
+      "tr '\\0' '\\n' < /proc/self/environ",
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('jq .name package.json')), 'allow');
+  });
+
   it('lässt den Moderator nicht committen oder pushen', () => {
     assert.equal(decision(bash('git commit -m x', { agentType: 'moderator' })), 'deny');
     assert.equal(decision(bash('git push -u origin feat/1-x', { agentType: 'moderator' })), 'deny');
@@ -475,6 +696,11 @@ describe('checkEdit', () => {
     assert.equal(decision(edit('/repo/.env.example')), 'allow');
   });
 
+  it('S8: .. hebelt die Worktree-Ausnahme nicht aus (#71)', () => {
+    assert.equal(decision(edit('/repo/.claude/worktrees/../settings.json')), 'ask');
+    assert.equal(decision(edit('/repo/.claude/worktrees/agent-1/../../settings.json')), 'ask');
+  });
+
   it('fragt bei Regeldateien nach', () => {
     assert.equal(decision(edit('/repo/.github/workflows/ci.yml')), 'ask');
     assert.equal(decision(edit('/repo/.claude/hooks/guard.mjs')), 'ask');
@@ -489,6 +715,39 @@ describe('checkEdit', () => {
     assert.equal(decision(edit('/repo/.env')), 'deny');
     assert.equal(decision(edit('/repo/apps/pc-server/.env.local')), 'deny');
     assert.equal(decision(edit('/repo/certs/server.key')), 'deny');
+  });
+
+  it('sperrt alle .env-Varianten außer exakt .env.example (#71)', () => {
+    for (const f of ['.env.example.bak', 'x.env', '.env.local', 'apps/web/prod.env']) {
+      assert.equal(decision(edit(`/repo/${f}`)), 'deny', f);
+    }
+    assert.equal(decision(edit('/repo/apps/web/.env.example')), 'allow');
+  });
+
+  it('blockiert Symlinks, die auf Geheimnisse zeigen (#71)', () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-env-')));
+    try {
+      fs.writeFileSync(path.join(dir, '.env'), 'SECRET=1');
+      fs.writeFileSync(path.join(dir, 'plain.txt'), 'x');
+      fs.symlinkSync(path.join(dir, '.env'), path.join(dir, '.env.example'));
+      fs.mkdirSync(path.join(dir, 'sub'));
+      fs.symlinkSync(path.join(dir, 'missing'), path.join(dir, 'sub', '.env.example'));
+      const run = (f) =>
+        checkEdit({
+          toolName: 'Write',
+          filePath: path.join(dir, f),
+          agentType: 'backend',
+          projectDir: dir,
+        });
+      assert.equal(decision(run('.env.example')), 'deny');
+      assert.equal(decision(run(path.join('sub', '.env.example'))), 'deny');
+      assert.equal(decision(run('plain.txt')), 'allow');
+    } catch (error) {
+      if (error?.code === 'EPERM') return; // Windows ohne Symlink-Recht
+      throw error;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('verbietet dem Moderator jede Dateiänderung', () => {

@@ -13,7 +13,12 @@ const PROTECTED_PATHS = [
   /(^|\/)\.git\/(config|hooks\/)/,
 ];
 
-const SECRET_FILES = [/(^|\/)\.env(\.(?!example$)[^/]*)?$/, /\.(pem|key|p12|pfx)$/];
+// Alles mit ".env" im Dateinamen (.env, .env.local, x.env, .env.example.bak) ist gesperrt.
+// Einzige Ausnahme: exakt ".env.example" (Vorlage ohne echte Werte).
+const SECRET_FILES = [/(^|\/)[^/]*\.env(\.[^/]*)?$/, /\.(pem|key|p12|pfx)$/];
+const ENV_EXAMPLE = /(^|\/)\.env\.example$/;
+
+const isSecretFile = (rel) => !ENV_EXAMPLE.test(rel) && SECRET_FILES.some((re) => re.test(rel));
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
@@ -25,10 +30,11 @@ function normalizePath(filePath, projectDir) {
   const root = String(projectDir ?? '').replace(/\\/g, '/');
   if (root && p.startsWith(root + '/')) p = p.slice(root.length + 1);
   // Worktrees liegen unter .claude/worktrees/<name>/ – relativer Pfad innerhalb des Worktrees zählt.
-  p = p
-    .replace(/^.*\/\.claude\/worktrees\/[^/]+\//, '')
-    .replace(/^\.claude\/worktrees\/[^/]+\//, '');
-  return p;
+  // Erst `..` auflösen, sonst hebelt `.claude/worktrees/../x` die Ausnahme aus. Name darf nicht mit "." beginnen.
+  if (p !== '') p = path.posix.normalize(p);
+  return p
+    .replace(/^.*\/\.claude\/worktrees\/[^/.][^/]*\//, '')
+    .replace(/^\.claude\/worktrees\/[^/.][^/]*\//, '');
 }
 
 const DISCORD_PREFIX = 'mcp__plugin_discord_discord__';
@@ -158,6 +164,20 @@ function resolveExistingParent(filePath, projectDir) {
   }
 }
 
+/** Wie resolveExistingParent, aber ein Symlink ohne Ziel gilt als Verweis auf eine .env-Datei. */
+function resolveFinalPath(filePath, projectDir) {
+  const raw = String(filePath ?? '');
+  if (raw !== '' && !raw.startsWith('~')) {
+    const abs = path.resolve(String(projectDir ?? '') || '.', raw);
+    try {
+      if (fs.lstatSync(abs).isSymbolicLink() && !fs.existsSync(abs)) return '.env';
+    } catch {
+      // Datei existiert nicht: normal weiterprüfen.
+    }
+  }
+  return resolveExistingParent(filePath, projectDir);
+}
+
 function vaultEditDenial(filePath) {
   const slashed = path.posix.normalize(String(filePath ?? '').replace(/\\/g, '/'));
   if (VAULT_AGENTEN.test(slashed)) {
@@ -182,7 +202,11 @@ export function checkEdit({ toolName, filePath, agentType, projectDir }) {
     );
   }
   const rel = normalizePath(filePath, projectDir);
-  if (SECRET_FILES.some((re) => re.test(rel))) {
+  // Auch der aufgelöste Pfad zählt: ein Link namens .env.example darf nicht auf .env zeigen.
+  if (
+    isSecretFile(rel) ||
+    isSecretFile(normalizePath(resolveFinalPath(filePath, projectDir), ''))
+  ) {
     return deny(
       'Dateien mit Geheimnissen (.env, Schlüssel) dürfen Agenten nicht anlegen oder ändern.',
     );
@@ -195,10 +219,254 @@ export function checkEdit({ toolName, filePath, agentType, projectDir }) {
   return null;
 }
 
+// --- Geheimnis-Schutz in Shell-Befehlen (fail-closed: im Zweifel blockieren) ---
+
+/** Programme, die Dateiinhalte lesen, kopieren oder ausgeben. */
+const READ_HELPERS = new Set(
+  `cat less more head tail type bat source . grep egrep fgrep rg strings cp mv wc sort uniq cut tr
+   jq diff cmp od xxd hexdump base64 awk sed tac nl paste column fold comm join rev get-content gc
+   findstr echo printf xargs find`.split(/\s+/),
+);
+
+/** Ordner mit Geheimnissen außerhalb des Repos (Pfad in Kleinschreibung, mit "/"). */
+const SECRET_DIRS = [
+  /\.config\/cc-setup(\/|$)/,
+  /\.local\/share\/cc-setup(\/|$)/,
+  /xdg_(config|data)_home\}?\/cc-setup(\/|$)/,
+  /(^|\/)n8n-raw(\/|$)/,
+  /(^|\/)proc\/[^/]+\/environ$/,
+];
+
+const unquote = (t) => t.replace(/^[<>&]+/, '').replace(/['"`]/g, '');
+/** Bash-Regel: `\x` wird zu `x`. */
+const unescape = (t) => t.replace(/\\(.)/g, '$1');
+
+/** Zwei Lesarten eines Pfads: Backslash als Escape (bash) und als Trenner (Windows), klein geschrieben. */
+const pathForms = (t) => {
+  const u = unquote(t).toLowerCase();
+  return [unescape(u), u.replace(/\\/g, '/')];
+};
+
+/** Namen, unter denen ein Befehlswort aufgerufen werden kann (`/bin/cat`, `\cat`, `c\at`, `cat.exe`). */
+const commandNames = (w) => {
+  const u = unquote(w).toLowerCase();
+  return [path.posix.basename(unescape(u)), u.split(/[\\/]/).pop()].map((n) =>
+    n.replace(/\.exe$/, ''),
+  );
+};
+
+/** Bezeichner wie process.env.X oder import.meta.env sind Code, keine Datei. */
+const IDENT_ENV = /^(process|import\.meta|deno|bun|globalthis)\.env(?![\w-])/;
+
+const isSecretPath = (t) => {
+  const forms = pathForms(t);
+  const identifier = IDENT_ENV.test(path.posix.basename(forms[0]));
+  return forms.some(
+    (c) => c !== '' && ((!identifier && isSecretFile(c)) || SECRET_DIRS.some((re) => re.test(c))),
+  );
+};
+
+const isProtectedPath = (t) =>
+  pathForms(t).some((f) => {
+    const c = normalizePath(f, '');
+    return c !== '' && PROTECTED_PATHS.some((re) => new RegExp(re.source, 'i').test(c));
+  });
+
+// Namen, die ein Platzhalter-Argument treffen könnte (nur Namen, keine Inhalte).
+const SECRET_LEAF_NAMES = ['.env', '.env.local', 'n8n.env', 'server.key', 'server.pem'];
+const SECRET_DIR_NAMES = ['.config', '.local', 'cc-setup', 'n8n-raw'];
+const SPECIAL = /[*?[${]/;
+const PURE_WILDCARD = /^(\*+|~|\$\w+|\$\{\w+\})$/;
+
+const escapeRe = (x) => [...x].map((c) => ('.*+?^$|(){}[]\\'.includes(c) ? `\\${c}` : c)).join('');
+
+/** Platzhalter-Segment (`*`, `?`, `[..]`, `{a,b}`, `$VAR`, `${VAR}`, `$(…)`) als Regex; Fehler = Treffer (fail closed). */
+function globToRegExp(seg) {
+  let out = '';
+  for (let i = 0; i < seg.length; i++) {
+    const ch = seg[i];
+    const rest = seg.slice(i);
+    let m;
+    if (ch === '*') out += '[^/]*';
+    else if (ch === '?') out += '.';
+    else if ((m = /^\[[^\]]+\]/.exec(rest))) {
+      out += m[0].replace(/^\[!/, '[^');
+      i += m[0].length - 1;
+    } else if ((m = /^(?:\$(?:\{[^}]*\}|\w+)|\$\([^)]*\)?|\x60[^\x60]*\x60?)/.exec(rest))) {
+      out += '[^/]*';
+      i += m[0].length - 1;
+    } else if ((m = /^\{([^{}]*,[^{}]*)\}/.exec(rest))) {
+      out += '(?:' + m[1].split(',').map(escapeRe).join('|') + ')';
+      i += m[0].length - 1;
+    } else out += escapeRe(ch);
+  }
+  return new RegExp(`^${out}$`);
+}
+
+function segmentCouldMatch(seg, names) {
+  if (!SPECIAL.test(seg)) return false;
+  if (seg.length > 100) return true;
+  try {
+    const re = globToRegExp(seg);
+    return names.some((n) => re.test(n));
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Konservativ: Könnte dieses Argument per Platzhalter, Variable oder Escape auf .env, cc-setup
+ * oder n8n-Dateien zeigen? Normale Namen und Muster wie `*.ts` bleiben erlaubt.
+ */
+function globCouldHitSecret(t) {
+  if (/(^|[=/.])\$'/.test(t)) return true;
+  const u = unescape(unquote(t)).toLowerCase();
+  if (!SPECIAL.test(u)) return false;
+  if (u.includes('[:')) return true; // POSIX-Klassen wie [[:alpha:]] sind nicht auswertbar
+  const segs = u.split('/');
+  const leaf = segs.pop();
+  return (
+    segmentCouldMatch(leaf, [...SECRET_LEAF_NAMES, ...SECRET_DIR_NAMES]) ||
+    segs.some((s) => !PURE_WILDCARD.test(s) && segmentCouldMatch(s, SECRET_DIR_NAMES))
+  );
+}
+
+/** Umleitungs- und Kopierziele mit Platzhaltern oder Variablen sind nicht prüfbar. */
+const hasUnverifiableTarget = (t) => /\x60/.test(t) || /[*?$\x60{]|\[/.test(unquote(t));
+
+/** Schließende Klammern am Ende gehören zur Gruppe, nicht zum Dateinamen (`(echo x > f)`). */
+const stripClosers = (t) => t.replace(/[)}"']+$/, '');
+
+/** Ersetzt < und > in Anführungszeichen (ohne $( oder Backtick) durch _, damit sie nicht als Umleitung zählen. */
+const QUOTED = /'[^']*'|"[^"]*"/g;
+const maskQuotedRedirects = (cmd) =>
+  cmd.replace(QUOTED, (q) => (/\$\(|\x60/.test(q) ? q : q.replace(/[<>]/g, '_')));
+
+/** Ersetzt $( … ) und Backtick-Paare durch ${S}, damit sie wie Variablen als Platzhalter behandelt werden. */
+function flattenSubstitutions(cmd) {
+  let out = cmd;
+  for (let i = 0; i < 4; i++) {
+    const next = out.replace(/\$\([^()]*\)|\x60[^\x60]*\x60/g, '${S}');
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+/** Wörter eines Befehls, auch innerhalb von $( ), Backticks und hinter "--opt=". */
+const words = (cmd) =>
+  cmd
+    .split(/[\s()`]+/)
+    .flatMap((w) => (w.includes('=') ? [w, w.slice(w.indexOf('=') + 1)] : [w]))
+    .filter(Boolean);
+
+const WRAPPERS = new Set(['command', 'builtin', 'exec', 'time', 'nice', 'nohup', 'env']);
+
+/** Befehlsname(n) am Anfang des Befehls und hinter `$(` oder Backtick. */
+function leadingCommands(cmd) {
+  const starts = [cmd, ...[...cmd.matchAll(/(?:\$\(|\x60)\s*([^)\x60]*)/g)].map((m) => m[1])];
+  return starts.flatMap((start) => {
+    const toks = start
+      .replace(/^(\w+=\S*\s+)*/, '')
+      .split(/\s+/)
+      .filter(Boolean);
+    let i = 0;
+    while (i < toks.length - 1 && WRAPPERS.has(commandNames(toks[i])[0])) i += 1;
+    return toks.length ? commandNames(toks[i]) : [];
+  });
+}
+
+/** Ziele von >, >>, >|, >&, &> und &>> sowie Argumente von tee. */
+function outputTargets(cmd) {
+  const masked = maskQuotedRedirects(cmd);
+  const targets = [...masked.matchAll(/(?:&>>?|\d*>>?[|&]?)\s*([^\s&<>|;]+)/g)].map((m) => m[1]);
+  const tee = masked.match(/\btee\b(.*)$/);
+  if (tee) targets.push(...tee[1].split(/\s+/).filter((w) => w && !w.startsWith('-')));
+  return targets.map(stripClosers);
+}
+
+/** Ziele von < (Eingabeumleitung), ohne Here-Documents (<<) und <( ). */
+const inputTargets = (cmd) =>
+  [...maskQuotedRedirects(cmd).matchAll(/(?<!<)<(?![<(])\s*([^\s&<>|;]+)/g)].map((m) =>
+    stripClosers(m[1]),
+  );
+
+/** Ziel (letztes Nicht-Options-Wort oder -t Wert) von cp, mv, install und ln. */
+function copyTargets(cmd) {
+  if (!leadingCommands(cmd).some((n) => COPY_COMMANDS.has(n))) return [];
+  const ws = cmd.split(/\s+/).filter(Boolean);
+  const plain = ws.filter((w) => !w.startsWith('-'));
+  const tIdx = ws.findIndex((w) => /^(-t|--target-directory)$/.test(w));
+  const optValue = ws.filter((w) => /^--target-directory=/.test(w)).map((w) => w.slice(19));
+  return [plain[plain.length - 1], tIdx >= 0 ? ws[tIdx + 1] : '', ...optValue]
+    .filter(Boolean)
+    .map(stripClosers);
+}
+const COPY_COMMANDS = new Set(['cp', 'mv', 'install', 'ln']);
+
+/**
+ * Liest jq Umgebungsvariablen (`env`, `$ENV`) oder ein Programm aus einer Datei (-f)?
+ * Prüft die ganze Zeile ohne Anführungszeichen (`e""nv`, `.|env` im Filter).
+ */
+function jqIsRisky(line) {
+  const flat = line.replace(/["']/g, '');
+  if (!flat.split(/[\s()\x60;&|]+/).some((w) => commandNames(w).includes('jq'))) return false;
+  return (
+    /(^|[^\w.-])(\$ENV|env)(?![\w-])/.test(flat) ||
+    /(^|\s)(-[a-zA-Z]*f|--from-file)(\s|=|$)/.test(flat)
+  );
+}
+
+/** Lesende Programme, die ihre Argumente als Dateien öffnen (echo und printf nicht). */
+const ARG_READERS = new Set([...READ_HELPERS].filter((n) => n !== 'echo' && n !== 'printf'));
+
+function touchesSecrets(cmd, inSecretDir) {
+  const targets = outputTargets(cmd);
+  const inputs = inputTargets(cmd);
+  if ([...targets, ...inputs].some(isSecretPath)) return true;
+  // Auch Lese-Befehle in $( ) oder Backticks erkennen, ohne die Befehlsliste zu verlassen.
+  const reads =
+    words(cmd).some((w) => commandNames(w).some((n) => READ_HELPERS.has(n))) ||
+    leadingCommands(cmd).some((n) => READ_HELPERS.has(n));
+  if (reads && words(cmd).some(isSecretPath)) return true;
+  // Platzhalter, Variablen und Escapes können .env oder cc-setup treffen: bei Lese-Befehlen blockieren.
+  const flat = flattenSubstitutions(cmd);
+  if (
+    words(flat).some((w) => commandNames(w).some((n) => ARG_READERS.has(n))) &&
+    [...words(flat), ...inputs].some(globCouldHitSecret)
+  ) {
+    return true;
+  }
+  // Nach `cd <Geheimnis-Ordner>` sind relative Namen nicht prüfbar: alles Lesende/Schreibende blockieren.
+  return inSecretDir && (reads || inputs.length > 0 || targets.length > 0);
+}
+
+const CD = /^(cd|pushd|set-location|sl)\b/i;
+const SECRET_PARENT_DIR = /(^|\/)\.(config|local(\/share)?)\/?$/;
+const isSecretDirCd = (cmd) =>
+  CD.test(cmd) &&
+  words(cmd)
+    .slice(1)
+    .some((w) => isSecretPath(w) || pathForms(w).some((f) => SECRET_PARENT_DIR.test(f)));
+
+/** `cd` in .claude/, .github/ oder .git/ (Worktrees unter .claude/worktrees/<name> zählen nicht). */
+const PROTECTED_DIR = /(^|\/)\.(claude|github|git)(\/|$)/;
+const isProtectedDirCd = (cmd) =>
+  CD.test(cmd) &&
+  (words(cmd)
+    .slice(1)
+    .some((w) => pathForms(w).some((f) => PROTECTED_DIR.test(normalizePath(`${f}/`, '')))) ||
+    isDynamicCd(cmd));
+/** `cd` mit Platzhalter oder Variable (außer $HOME und dem eigenen Repo-Root): Ziel nicht prüfbar. */
+function isDynamicCd(cmd) {
+  const target = cdTarget(cmd);
+  return target !== undefined && DYNAMIC_PATH.test(target) && !HOME_PATH.test(target);
+}
+
 /** Teilt eine Befehlszeile grob in Einzelbefehle (&&, ||, ;, |, einzelnes &, Zeilenumbruch). */
 function splitCommands(command) {
   return String(command)
-    .split(/&&|\|\||;|\n|\||(?<![<>&])&(?!>)/)
+    .split(/&&|\|\||;|\n|(?<!>)\||(?<![<>&])&(?!>)/)
     .map((c) => c.trim())
     .filter(Boolean);
 }
@@ -514,6 +782,12 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
     return deny('Der Discord-Kanal-Ordner und seine Einstellungen sind für Agenten tabu.');
   }
 
+  if (jqIsRisky(full)) {
+    return deny(
+      'jq darf weder die Umgebung (env, $ENV) lesen noch Programme aus Dateien (-f) laden.',
+    );
+  }
+
   const commands = expandShellC(full).map((cmd) => ({
     cmd,
     gits: gitInvocations(cmd),
@@ -549,6 +823,8 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
     );
   }
 
+  let inSecretDir = false;
+  let inProtectedDir = false;
   for (const { cmd, gits } of commands) {
     const clean = cleanCommand(cmd);
 
@@ -697,12 +973,27 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
       return deny('Rekursives Löschen von Wurzel-, Home- oder Elternverzeichnissen ist verboten.');
     }
 
-    if (
-      /\b(cat|less|more|head|tail|type|bat|source|grep|strings|cp|mv)\b/.test(cmd) &&
-      cmd.split(/\s+/).some((word) => /(^|\/)\.env(?!\.example)(\.[\w-]+)?$/.test(word))
-    ) {
-      return deny('Agenten lesen keine .env-Dateien mit Geheimnissen.');
+    if (touchesSecrets(cmd, inSecretDir)) {
+      return deny(
+        'Agenten lesen oder schreiben keine Geheimnis-Dateien (.env, Schlüssel, n8n.env, ~/.config/cc-setup).',
+      );
     }
+    const writeTargets = [...outputTargets(cmd), ...copyTargets(maskQuotedRedirects(cmd))];
+    if (writeTargets.some((t) => isProtectedPath(t) || isProtectedPath(`${t}/`))) {
+      return deny(
+        'Umleitungen, tee, cp und mv auf geschützte Dateien (.claude/, .github/, CLAUDE.md, SECURITY.md, LICENSE) sind verboten.',
+      );
+    }
+    if (writeTargets.some(hasUnverifiableTarget)) {
+      return deny(
+        'Umleitungen, tee, cp und mv brauchen feste Zielpfade (keine Platzhalter, Variablen oder Substitution).',
+      );
+    }
+    if (inProtectedDir && WRITES_FILES.test(cmd)) {
+      return deny('Nach `cd` in .claude/, .github/ oder .git/ sind Schreibbefehle verboten.');
+    }
+    if (isProtectedDirCd(cmd)) inProtectedDir = true;
+    if (isSecretDirCd(cmd)) inSecretDir = true;
 
     if (/\bsudo\b/.test(cmd)) {
       return deny('sudo ist verboten.');
