@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  linkSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -500,5 +501,463 @@ describe('error messages never contain the checked text (AK-10)', posixOnly, () 
     const { code, err } = exec(['bogus']);
     assert.equal(code, 1);
     assert.match(err[0], /^Usage: /u);
+  });
+});
+/** Fake-gitleaks, das beliebig antwortet. */
+function fakeGitleaks(body) {
+  return sh(path.join(root, 'fake-gitleaks'), body);
+}
+
+describe('extra: symlinks, hard links and odd targets', posixOnly, () => {
+  it('rejects a dangling symlink as Agenten folder and creates nothing behind it', () => {
+    const missing = path.join(root, 'missing');
+    symlinkSync(missing, path.join(vault, 'Agenten'));
+    assert.equal(exec(['log', 'backend'], 'x').code, 1);
+    assert.equal(exec(['decision'], 'x').code, 1);
+    assert.equal(existsSync(missing), false);
+  });
+
+  it('rejects a dangling symlink as target file and does not create the link target', () => {
+    mkdirSync(agentFile(), { recursive: true });
+    const missing = path.join(root, 'created-by-attack.md');
+    symlinkSync(missing, agentFile('Entscheidungen.md'));
+    assert.equal(exec(['decision'], 'x').code, 1);
+    mkdirSync(agentFile('Logbuch'));
+    symlinkSync(missing, agentFile('Logbuch', '2026-12-18.md'));
+    assert.equal(exec(['log', 'backend'], 'x').code, 1);
+    assert.equal(existsSync(missing), false);
+  });
+
+  it('rejects a symlinked Uebergaben folder for handover and latest', () => {
+    const outside = path.join(root, 'outside');
+    mkdirSync(outside);
+    mkdirSync(agentFile());
+    symlinkSync(outside, agentFile('Uebergaben'));
+    assert.equal(exec(['handover'], 'x').code, 1);
+    assert.equal(exec(['latest']).code, 1);
+    assert.deepEqual(readdirSync(outside), []);
+  });
+
+  it('rejects a symlink to a sibling folder inside Agenten', () => {
+    mkdirSync(agentFile('Logbuch'), { recursive: true });
+    symlinkSync(agentFile('Logbuch'), agentFile('Uebergaben'));
+    assert.equal(exec(['handover'], 'x').code, 1);
+    assert.deepEqual(readdirSync(agentFile('Logbuch')), []);
+  });
+
+  it('rejects files or directories where a folder or file is expected', () => {
+    mkdirSync(agentFile(), { recursive: true });
+    writeFileSync(agentFile('Logbuch'), 'ich bin eine Datei');
+    assert.equal(exec(['log', 'backend'], 'x').code, 1);
+    rmSync(agentFile('Logbuch'));
+    mkdirSync(agentFile('Entscheidungen.md'));
+    assert.equal(exec(['decision'], 'x').code, 1);
+    assert.deepEqual(commits(), []);
+  });
+
+  it('refuses a vault path that is a symlink to another repository', () => {
+    const decoy = path.join(root, 'Decoy');
+    mkdirSync(path.join(decoy, '.githooks'), { recursive: true });
+    const link = path.join(root, 'VaultLink');
+    symlinkSync(decoy, link);
+    const result = exec(['log', 'backend'], 'x', {
+      config: { ...cfg, vault: link },
+    });
+    assert.equal(result.code, 1);
+    assert.deepEqual(readdirSync(decoy), ['.githooks']);
+  });
+
+  it('reports a missing vault with a fixed message', () => {
+    rmSync(vault, { recursive: true });
+    assert.deepEqual(exec(['log', 'backend'], 'x').err, ['Vault is not available']);
+  });
+
+  // BUG (gemeldet): checkTarget prueft nur Symlinks, keine Hardlinks. Ein Hardlink im Logbuch auf
+  // eine Datei ausserhalb von Agenten/ wird per O_APPEND beschrieben. Der Test schlaegt derzeit fehl.
+  it(
+    'does not append through a hard link to a file outside Agenten',
+    { todo: 'BUG: hard link target is written (appendLine ignores st_nlink)' },
+    () => {
+      const outside = path.join(vault, 'Privat.md');
+      writeFileSync(outside, 'PRIVAT\n');
+      mkdirSync(agentFile('Logbuch'), { recursive: true });
+      linkSync(outside, agentFile('Logbuch', '2026-12-18.md'));
+      exec(['log', 'backend'], 'eingeschleust');
+      assert.equal(readFileSync(outside, 'utf8'), 'PRIVAT\n');
+    },
+  );
+
+  it('leaves no temp file behind after success or a failed commit', () => {
+    exec(['log', 'backend'], 'ok');
+    exec(['decision'], 'HOOKBLOCK');
+    exec(['init']);
+    for (const dir of [agentFile(), agentFile('Logbuch')]) {
+      assert.deepEqual(
+        readdirSync(dir).filter((n) => n.startsWith('.tmp-')),
+        [],
+      );
+    }
+  });
+
+  it('fails with a fixed message when all 99 handover names of the minute are taken', () => {
+    mkdirSync(agentFile('Uebergaben'), { recursive: true });
+    writeFileSync(agentFile('Uebergaben', '2026-12-18-1405.md'), 'x');
+    for (let n = 2; n <= 99; n += 1) {
+      writeFileSync(agentFile('Uebergaben', `2026-12-18-1405-${n}.md`), 'x');
+    }
+    const result = exec(['handover'], 'neu');
+    assert.deepEqual(result.err, ['No free file name for the handover']);
+    assert.equal(readdirSync(agentFile('Uebergaben')).length, 99);
+  });
+});
+
+describe('extra: input edge cases and unicode', posixOnly, () => {
+  it('counts log and decision limits in characters, not bytes', () => {
+    assert.equal(exec(['log', 'backend'], '😀'.repeat(LIMITS.logChars)).code, 0);
+    assert.equal(exec(['log', 'backend'], '😀'.repeat(LIMITS.logChars + 1)).code, 1);
+    assert.equal(exec(['decision'], '😀'.repeat(LIMITS.decisionChars)).code, 0);
+    assert.equal(exec(['decision'], '😀'.repeat(LIMITS.decisionChars + 1)).code, 1);
+  });
+
+  it('keeps umlauts and emoji intact', () => {
+    exec(['log', 'backend'], 'Übergabe ✓ 日本語');
+    assert.ok(
+      readFileSync(agentFile('Logbuch', '2026-12-18.md'), 'utf8').endsWith(
+        '- 14:05 backend: Übergabe ✓ 日本語\n',
+      ),
+    );
+  });
+
+  it('rejects overlong, surrogate and truncated UTF-8 byte sequences', () => {
+    const sequences = [
+      [0xc0, 0x80],
+      [0xed, 0xa0, 0x80],
+      [0xe2, 0x82],
+      [0xf8, 0x88, 0x80, 0x80, 0x80],
+    ];
+    for (const bytes of sequences) {
+      const code = run({
+        cfg,
+        argv: ['handover'],
+        env: { HOME: root },
+        readInput: () => Buffer.from(bytes),
+        now: NOW,
+        io: { log() {}, error() {} },
+      });
+      assert.equal(code, 1, JSON.stringify(bytes));
+    }
+    assert.ok(treeEmpty());
+  });
+
+  it('rejects ZWNJ, word joiner and C1 controls in log text, and empty input', () => {
+    for (const bad of ['\u200c', '\u2060', '\u0080', '\u009f', '\u2029']) {
+      assert.equal(exec(['log', 'backend'], `a${bad}b`).code, 1, JSON.stringify(bad));
+    }
+    for (const empty of ['', '\n', '   ']) {
+      assert.deepEqual(exec(['decision'], empty).err, ['Text is empty']);
+    }
+  });
+
+  it('strips only one trailing line break from log text, so a second one is rejected', () => {
+    assert.equal(exec(['log', 'backend'], 'a\n').code, 0);
+    assert.equal(exec(['log', 'backend'], 'a\n\n').code, 1);
+  });
+
+  it('keeps markdown syntax in a log line on that one line', () => {
+    exec(['log', 'backend'], '# Titel - [[Link]] ```');
+    const lines = readFileSync(agentFile('Logbuch', '2026-12-18.md'), 'utf8').trimEnd().split('\n');
+    assert.equal(lines.at(-1), '- 14:05 backend: # Titel - [[Link]] ```');
+  });
+
+  it('ignores session ids with line breaks or more than 64 characters', () => {
+    exec(['handover'], 'a', {
+      env: { CLAUDE_CODE_SESSION_ID: 'abc\nkaputt: 1' },
+    });
+    exec(['handover'], 'b', {
+      env: { CLAUDE_CODE_SESSION_ID: 'a'.repeat(65) },
+    });
+    exec(['handover'], 'c', {
+      env: { CLAUDE_CODE_SESSION_ID: 'a'.repeat(64) },
+    });
+    const files = readdirSync(agentFile('Uebergaben')).sort();
+    const texts = files.map((f) => readFileSync(agentFile('Uebergaben', f), 'utf8'));
+    assert.equal(texts.length, 3);
+    assert.equal(texts.filter((t) => t.includes('sitzung:')).length, 1);
+    assert.ok(texts.every((t) => !t.includes('kaputt')));
+  });
+
+  it('formats single-digit date parts with leading zeros', () => {
+    const early = new Date(2026, 0, 5, 0, 3);
+    exec(['handover'], 'a', { now: early });
+    exec(['log', 'backend'], 'b', { now: early });
+    assert.ok(existsSync(agentFile('Uebergaben', '2026-01-05-0003.md')));
+    assert.ok(
+      readFileSync(agentFile('Logbuch', '2026-01-05.md'), 'utf8').includes('- 00:03 backend: b'),
+    );
+  });
+
+  it('rejects wrong argument counts and prototype-like command names', () => {
+    const bad = [
+      [],
+      ['log'],
+      ['log', 'backend', 'x'],
+      ['latest', 'x'],
+      ['init', 'x'],
+      ['decision', 'x'],
+      ['toString'],
+      ['__proto__'],
+      ['constructor'],
+    ];
+    for (const argv of bad) {
+      const result = exec(argv, 'a');
+      assert.equal(result.code, 1, JSON.stringify(argv));
+      assert.match(result.err[0], /^Usage: /u);
+    }
+    assert.ok(treeEmpty());
+  });
+
+  it('matches agent names exactly and reports a missing agent list with a fixed message', () => {
+    writeFileSync(path.join(cfg.agentsDir, 'Backend.md'), '');
+    writeFileSync(path.join(cfg.agentsDir, 'a b.md'), '');
+    assert.equal(exec(['log', 'Backend'], 'x').code, 1);
+    assert.equal(exec(['log', 'a b'], 'x').code, 1);
+    const result = exec(['log', 'backend'], 'x', {
+      config: { ...cfg, agentsDir: path.join(root, 'nope') },
+    });
+    assert.deepEqual(result.err, ['Agent list is not available']);
+  });
+
+  it('hides unexpected errors behind a generic message', () => {
+    const err = [];
+    const code = run({
+      cfg,
+      argv: ['handover'],
+      env: { HOME: root },
+      readInput: () => {
+        throw new Error(`boom ${root} GEHEIM`);
+      },
+      now: NOW,
+      io: { log() {}, error: (m) => err.push(m) },
+    });
+    assert.equal(code, 1);
+    assert.deepEqual(err, ['Brain could not be updated']);
+  });
+});
+
+describe('extra: secret scan details', posixOnly, () => {
+  it('calls gitleaks with stdin, redaction and no banner', () => {
+    const argsFile = path.join(root, 'gitleaks.args');
+    const gitleaks = fakeGitleaks(`echo "$*" > "${argsFile}"\ncat > /dev/null`);
+    exec(['handover'], 'Text\nzwei', { config: { ...cfg, gitleaks } });
+    assert.equal(readFileSync(argsFile, 'utf8').trim(), 'stdin --redact --no-banner');
+  });
+
+  it('fails closed when gitleaks floods its output buffer or is killed by a signal', () => {
+    const flood = fakeGitleaks('cat > /dev/null\nhead -c 3000000 /dev/zero');
+    assert.deepEqual(exec(['log', 'backend'], 'x', { config: { ...cfg, gitleaks: flood } }).err, [
+      'Secret scan is not available',
+    ]);
+    const killed = fakeGitleaks('kill -9 $$');
+    assert.equal(exec(['log', 'backend'], 'x', { config: { ...cfg, gitleaks: killed } }).code, 1);
+    assert.ok(treeEmpty());
+  });
+
+  it('treats every exit code other than 0 as a failure', () => {
+    for (const status of [2, 3, 126, 127, 255]) {
+      const gitleaks = fakeGitleaks(`cat > /dev/null\nexit ${status}`);
+      const result = exec(['decision'], 'x', { config: { ...cfg, gitleaks } });
+      assert.deepEqual(result.err, ['Secret scan is not available'], String(status));
+    }
+    assert.ok(treeEmpty());
+  });
+
+  it('scans a secret hidden in a multi-line handover with unicode', () => {
+    assert.equal(exec(['handover'], `Zeile 1\n\nüü ${FAKE_SECRET} 😀\nEnde`).code, 1);
+    assert.ok(treeEmpty());
+  });
+});
+
+describe('extra: git failures and environment', posixOnly, () => {
+  it('reports a missing git binary as an unusable vault', () => {
+    const result = exec(['log', 'backend'], 'x', {
+      config: { ...cfg, git: path.join(root, 'no-git') },
+    });
+    assert.deepEqual(result.err, ['Vault is not a git repository with the expected hooks']);
+    assert.ok(treeEmpty());
+  });
+
+  it('reports a failing git add or commit (not a lock) with a fixed message', () => {
+    for (const verb of ['add', 'commit']) {
+      const failing = sh(
+        path.join(root, `failing-${verb}`),
+        `case "$*" in *" ${verb} "*) echo "fatal: boom ${root} GEHEIM" >&2; exit 1;; esac\nexec /usr/bin/git "$@"`,
+      );
+      const result = exec(['log', 'backend'], 'x', {
+        config: { ...cfg, git: failing },
+      });
+      assert.deepEqual(result.err, ['Commit failed'], verb);
+    }
+  });
+
+  it('does not retry a failure that is not an index lock', () => {
+    const counter = path.join(root, 'count');
+    const failing = sh(
+      path.join(root, 'count-git'),
+      `case "$*" in *" commit "*) echo x >> "${counter}"; echo "fatal: nope" >&2; exit 1;; esac\nexec /usr/bin/git "$@"`,
+    );
+    exec(['log', 'backend'], 'x', { config: { ...cfg, git: failing } });
+    assert.equal(readFileSync(counter, 'utf8').trim().split('\n').length, 1);
+  });
+
+  it('retries a locked index on add as well and gives up after lockRetries', () => {
+    const counter = path.join(root, 'count');
+    const locking = sh(
+      path.join(root, 'lock-add-git'),
+      `case "$*" in *" add "*) echo x >> "${counter}"; echo "fatal: index.lock exists" >&2; exit 128;; esac\nexec /usr/bin/git "$@"`,
+    );
+    const result = exec(['log', 'backend'], 'x', {
+      config: { ...cfg, git: locking },
+    });
+    assert.deepEqual(result.err, ['Vault index is locked']);
+    assert.equal(readFileSync(counter, 'utf8').trim().split('\n').length, cfg.lockRetries + 1);
+  });
+
+  it('succeeds once a real index.lock file is gone on the retry', () => {
+    const lock = path.join(vault, '.git', 'index.lock');
+    writeFileSync(lock, '');
+    const releasing = sh(
+      path.join(root, 'release-git'),
+      `case "$*" in *" add "*) if [ -f "${root}/seen" ]; then rm -f "${lock}"; fi; touch "${root}/seen";; esac\nexec /usr/bin/git "$@"`,
+    );
+    const result = exec(['log', 'backend'], 'x', {
+      config: { ...cfg, git: releasing },
+    });
+    assert.equal(result.code, 0);
+    assert.equal(commits().length, 1);
+  });
+
+  it('never executes tools from a PATH given by the caller', () => {
+    const evil = path.join(root, 'evil');
+    mkdirSync(evil);
+    const marker = path.join(root, 'pwned');
+    for (const tool of ['git', 'gitleaks']) sh(path.join(evil, tool), `touch "${marker}"`);
+    const result = exec(['log', 'backend'], 'x', { env: { PATH: evil } });
+    assert.equal(result.code, 0);
+    assert.equal(existsSync(marker), false);
+  });
+
+  it('drops dangerous variables before starting git and gitleaks', () => {
+    const dangerous = {
+      GIT_EXEC_PATH: '/nonexistent',
+      GIT_CONFIG_GLOBAL: '/nonexistent',
+      GIT_CONFIG_PARAMETERS: "'core.hooksPath=/tmp'",
+      GIT_SSH_COMMAND: 'evil',
+      GIT_WORK_TREE: '/nonexistent',
+      LD_PRELOAD: '/nonexistent.so',
+      BASH_ENV: '/nonexistent',
+      ENV: '/nonexistent',
+      HTTPS_PROXY: 'http://evil.invalid',
+    };
+    assert.equal(exec(['log', 'backend'], 'x', { env: dangerous }).code, 0);
+    for (const file of ['git.env', 'gitleaks.env']) {
+      const env = readFileSync(path.join(root, file), 'utf8');
+      for (const key of Object.keys(dangerous)) {
+        assert.doesNotMatch(env, new RegExp(`^${key}=`, 'mu'), `${file} ${key}`);
+      }
+    }
+  });
+
+  it('works with non-string HOME and LANG by falling back to a fixed LANG', () => {
+    const out = [];
+    const code = run({
+      cfg,
+      argv: ['log', 'backend'],
+      env: { HOME: 42, LANG: ['x'] },
+      readInput: () => Buffer.from('x'),
+      now: NOW,
+      io: { log: (m) => out.push(m), error: (m) => out.push(m) },
+    });
+    assert.equal(code, 0, out.join());
+    assert.match(readFileSync(path.join(root, 'git.env'), 'utf8'), /^LANG=C\.UTF-8$/mu);
+  });
+
+  // Niedrige Schwere (gemeldet): HOME wird durchgereicht. Fehlt der hooksPath im Vault, kann eine
+  // globale ~/.gitconfig aus einem vom Aufrufer gesetzten HOME die Hook-Pruefung erfuellen.
+  it(
+    'does not accept the hooks setting when it only comes from a global git config',
+    {
+      todo: 'BUG (low): checkVault reads the merged config, HOME is caller-controlled',
+    },
+    () => {
+      realGit(['config', '--unset', 'core.hooksPath']);
+      const home = path.join(root, 'home');
+      mkdirSync(home);
+      writeFileSync(path.join(home, '.gitconfig'), '[core]\n\thooksPath = .githooks\n');
+      assert.equal(exec(['log', 'backend'], 'x', { env: { HOME: home } }).code, 1);
+    },
+  );
+});
+
+describe('extra: latest and init edge cases', posixOnly, () => {
+  const dir = () => agentFile('Uebergaben');
+  beforeEach(() => mkdirSync(dir(), { recursive: true }));
+
+  it('accepts a file of exactly 8 KiB and quotes every line, also empty ones', () => {
+    const long = 'c'.repeat(LIMITS.fileBytes - 5);
+    writeFileSync(path.join(dir(), '2026-12-18-1400.md'), `a\n\nb${long}\n`);
+    const { code, out } = exec(['latest']);
+    assert.equal(code, 0);
+    assert.deepEqual(out.slice(1, 4), ['> a', '> ', `> b${long}`]);
+  });
+
+  it('refuses a dangling symlink, a directory and invalid UTF-8 as newest file', () => {
+    const newest = path.join(dir(), '2026-12-18-1400.md');
+    symlinkSync(path.join(root, 'missing.md'), newest);
+    assert.deepEqual(exec(['latest']).err, ['Handover file is invalid']);
+    rmSync(newest);
+    mkdirSync(newest);
+    assert.deepEqual(exec(['latest']).err, ['Handover file is invalid']);
+    rmSync(newest, { recursive: true });
+    writeFileSync(newest, Buffer.from([0xff, 0xfe]));
+    const result = exec(['latest']);
+    assert.deepEqual(result.err, ['Text is not valid UTF-8']);
+    assert.deepEqual(result.out, []);
+  });
+
+  it('ignores files that do not match the handover name pattern', () => {
+    writeFileSync(path.join(dir(), '2026-12-18-1400.md'), 'echt');
+    writeFileSync(path.join(dir(), 'zzz.md'), 'ignoriert');
+    writeFileSync(path.join(dir(), '2026-12-18-1401.md.bak'), 'ignoriert');
+    assert.ok(exec(['latest']).out.includes('> echt'));
+  });
+
+  // BUG (gemeldet): '-' sortiert vor '.', also liegt '...-1405-2.md' vor '...-1405.md'. Die
+  // zweite Uebergabe derselben Minute wird von `latest` nie geliefert, sondern die erste.
+  it(
+    'returns the later handover when two were written in the same minute',
+    {
+      todo: 'BUG: suffix sorts before base name, latest returns the older handover',
+    },
+    () => {
+      exec(['handover'], 'erste');
+      exec(['handover'], 'zweite');
+      assert.ok(exec(['latest']).out.includes('> zweite'));
+    },
+  );
+
+  it('neither writes nor commits', () => {
+    writeFileSync(path.join(dir(), '2026-12-18-1400.md'), 'x');
+    exec(['latest']);
+    assert.equal(readFileSync(path.join(dir(), '2026-12-18-1400.md'), 'utf8'), 'x');
+    assert.deepEqual(commits(), []);
+  });
+
+  it('init refuses a symlinked Agenten folder and writes nothing outside', () => {
+    rmSync(agentFile(), { recursive: true });
+    const outside = path.join(root, 'outside');
+    mkdirSync(outside);
+    symlinkSync(outside, agentFile());
+    assert.equal(exec(['init']).code, 1);
+    assert.deepEqual(readdirSync(outside), []);
   });
 });
