@@ -6,88 +6,109 @@
 - Baut auf ADR 0011 (Brain, `scripts/brain.mjs`), ADR 0010 und #281 (Nutzungswerte aus der
   Statuszeile, Usage-Bremse) auf.
 - Geprüft gegen: Claude Code 2.1.352 (installiert); Doku (Stand 2026-12-18):
-  code.claude.com/docs/en/scheduled-tasks, /desktop-scheduled-tasks, /headless,
-  /cli-reference, /statusline, /sub-agents; `.claude/hooks/usage-brake.mjs` und
-  `.claude/hooks/lobby-statusline.mjs` auf `main` nach `d190c75`. Claude Desktop ist auf Marcs
-  PC nicht installiert (geprüft 2026-12-18); `schtasks.exe`, `powershell.exe`, `wsl.exe` sind
-  aus WSL erreichbar.
+  code.claude.com/docs/en/headless, /cli-reference, /statusline, /sub-agents;
+  `.claude/hooks/usage-brake.mjs` und `.claude/hooks/lobby-statusline.mjs` auf `main` nach
+  `d190c75`.
+- Aktualisiert 2026-12-18 nach Marcs Entscheidungen: kein geplanter Lauf ohne Sitzung, keine
+  Windows-Aufgabe; Research Mo + Do nach Absprache; Tiefen-Startwerte angenommen.
 
 ## Kurzfassung (für Marc)
 
-- Ein neuer Agent **`research`** sucht **montags und donnerstags** (Standard, „alle 3 Tage“)
-  nach neuen Best Practices rund um Claude Code und Agenten-Arbeit, bewertet sie für unser
-  Projekt und schreibt einen **Newsletter** ins Brain: `Agenten/Research/2026-12-21.md`.
-  Jeder Fund hat Quelle, kurze Erklärung und die Bewertung **passt / passt nicht / später**.
-- **Gestartet wird lokal** über die Windows-Aufgabenplanung (läuft auch, wenn kein Terminal
-  offen ist; war der PC aus, holt Windows den Lauf beim nächsten Start nach). Keine Cloud.
-- **Suchtiefe:** In der Notiz `Agenten/Research/Einstellungen.md` stellst du `tiefe:` auf
-  `auto` (Standard), `kurz`, `normal` oder `gruendlich`. Bei `auto` richtet sich die Tiefe nach
-  dem Rest deines Wochenlimits und den Tagen bis zum Reset: viel Rest kurz vor dem Reset →
-  gründlich; mitten in der Woche → sparsam.
+- Ein neuer Agent **`research`** sucht nach neuen Best Practices rund um Claude Code und
+  Agenten-Arbeit, bewertet sie für unser Projekt und schreibt einen **Newsletter** ins Brain:
+  `Agenten/Research/2026-12-21.md`. Jeder Fund hat Quelle, kurze Erklärung und die Bewertung
+  **passt / passt nicht / später**.
+- **Montag und Donnerstag nach Absprache:** Claude Code läuft nur, wenn du am PC bist. Deshalb
+  gibt es keinen festen Zeitplan. An diesen Tagen fragt dich der Moderator im ersten Gespräch,
+  ob und wie recherchiert werden soll, mit einem Vorschlag zur Tiefe (aus deinem
+  Wochenverbrauch) und deinen offenen Themen. Du sagst ja, nennst eine andere Tiefe, oder
+  „heute nicht“. Verpasst (z. B. montags nicht am PC)? Dann fragt er beim nächsten Gespräch.
+- **Suchtiefe:** `kurz`, `normal` oder `gruendlich`. Der Vorschlag richtet sich nach dem Rest
+  deines Wochenlimits und den Tagen bis zum Reset: viel Rest kurz vor dem Reset → gründlich;
+  mitten in der Woche → sparsam. Den Standard für den Vorschlag stellst du in
+  `Agenten/Research/Einstellungen.md` ein (`auto` = berechnen).
 - **Usage-Bremse gilt immer:** ab 75 % Wochenverbrauch höchstens `kurz`, ab 90 % fällt der Lauf
-  aus (nur eine Zeile im Logbuch). Ist der Verbrauch unbekannt, wird nur `kurz` gesucht.
+  aus. Ist der Verbrauch unbekannt, wird nur `kurz` gesucht.
 - **Themen vertiefen:** In `Agenten/Research/Themen.md` stehen Themen als Checkliste. Offene
   Themen (`- [ ]`) werden gezielt vertieft; abgehakte nicht mehr. Du pflegst die Liste in
   Obsidian, oder sagst dem Moderator „vertiefe X“, dann trägt er es ein.
-- **Sofort-Recherche:** „Mach jetzt eine gründliche Recherche zu X“ an den Moderator startet
-  denselben Lauf sofort (z. B. freitags mit viel Rest), mit denselben Grenzen.
-- **Vorstellen:** Beim nächsten Gespräch sagt dir der Moderator, dass ein neuer Newsletter da
-  ist, und geht ihn mit dir durch. Was ihr beschließt, wird ein Issue. Der Research-Agent setzt
-  selbst nie etwas um und ändert keine Dateien außer seinem Newsletter.
+- **Zusätzliche Recherche:** „Mach jetzt eine gründliche Recherche zu X“ geht an jedem Tag
+  (z. B. freitags mit viel Rest), mit denselben Grenzen.
+- **Vorstellen:** Ist der Newsletter fertig, geht der Moderator ihn mit dir durch. Was ihr
+  beschließt, wird ein Issue. Der Research-Agent setzt selbst nie etwas um und ändert keine
+  Dateien außer seinem Newsletter.
 - **Schutz vor manipulierten Webseiten:** Der Research-Agent darf nur suchen und lesen, nichts
-  schreiben, keine Befehle ausführen. Seinen Bericht gibt er als festes Formular zurück; ein
-  Skript prüft jedes Feld und baut daraus die Notiz.
+  schreiben, keine Befehle ausführen. Er läuft als eigener Prozess, nicht in der
+  Moderator-Sitzung. Seinen Bericht gibt er als festes Formular zurück; ein Skript prüft jedes
+  Feld und baut daraus die Notiz.
 
 ## Kontext
 
-- Marcs Vorgaben (#287 und Gespräch 2026-12-18): lokaler Lauf, Standard alle 3 Tage, Newsletter
-  als Vault-Notiz, Moderator stellt vor; Marc wählt die Tiefe; Tiefe passt sich dem Wochenrest an
-  (mehr kurz vor dem Reset, weniger mitten in der Woche, Bremse immer); Marc gibt Themen zum
-  Vertiefen frei; keine Cloud-Routinen, kein RAG.
-- **Zeitplanung (Doku geprüft):**
-  - `/loop` und `CronCreate` gelten nur in einer offenen Sitzung und laufen nach 30 Tagen ab.
-  - Desktop-Aufgaben laufen nur, solange die Claude-Desktop-App offen ist; die App ist nicht
-    installiert.
-  - Cloud-Routinen sind ausgeschlossen (Marcs Vorgabe).
-  - Bleibt: Windows-Aufgabenplanung startet `wsl.exe`, darin `claude -p` (Headless-Modus).
-    Die Aufgabenplanung kann verpasste Läufe nachholen („Aufgabe so schnell wie möglich nach
-    einem verpassten Start ausführen“). WSL startet dabei bei Bedarf selbst.
-- **Headless (Doku geprüft):** `claude -p` ohne `--bare` lädt die Hooks aus
-  `.claude/settings.json` (also Wächter und Usage-Bremse) und nutzt Marcs Abo-Anmeldung.
-  `--bare` würde Hooks überspringen und einen API-Schlüssel verlangen, daher nicht. Verfügbar:
-  `--agent`, `--tools` (eingebaute Werkzeuge beschränken), `--strict-mcp-config` (keine
-  MCP-Server), `--permission-mode dontAsk` (alles, was fragen würde, wird abgelehnt),
-  `--max-turns`, `--max-budget-usd` (Obergrenze nach geschätzten Kosten),
-  `--json-schema` mit `--output-format json` (Ergebnis als geprüftes JSON in
-  `structured_output`), `--no-session-persistence`.
+- Marcs Vorgaben (#287 und Gespräch 2026-12-18): Newsletter als Vault-Notiz, Moderator stellt
+  vor; Marc wählt die Tiefe; Tiefe passt sich dem Wochenrest an (mehr kurz vor dem Reset,
+  weniger mitten in der Woche, Bremse immer); Marc gibt Themen zum Vertiefen frei; keine
+  Cloud-Routinen, kein RAG.
+- **Zeitplanung (Marcs Entscheidung 2026-12-18):** Claude Code läuft nur, wenn Marc am PC ist,
+  und nicht immer zur selben Uhrzeit. Kein geplanter Lauf ohne Sitzung, keine
+  Windows-Aufgabenplanung. Research-Tage sind Montag und Donnerstag; gestartet wird nach
+  Rückfrage in der laufenden Sitzung.
+- **Getrennter Prozess (Doku geprüft):** Der Lauf nutzt `claude -p` (Headless-Modus) als
+  eigenen Prozess, gestartet aus der laufenden Sitzung. Grund ist nicht die Zeitplanung, sondern
+  die Trennung: Web-Inhalte gelangen nie in den Kontext des Moderators, und `--json-schema`
+  erzwingt das feste Formular. Ohne `--bare` lädt `claude -p` die Hooks aus
+  `.claude/settings.json` (Wächter, Usage-Bremse) und nutzt Marcs Abo-Anmeldung. Verfügbar:
+  `--agent`, `--tools`, `--strict-mcp-config`, `--permission-mode dontAsk`, `--max-turns`,
+  `--max-budget-usd`, `--json-schema` mit `--output-format json` (`structured_output`),
+  `--no-session-persistence`.
 - **Nutzungswerte:** Claude Code gibt den Wochenverbrauch (`rate_limits.seven_day`) nur an die
-  Statuszeile, nicht an Hooks und nicht im Headless-Modus. Die Statuszeile schreibt ihn nach
-  `~/.local/state/cc-setup/lobby/usage-7d.json` (`sevenDayPercent`, `resetsAt`), der 5-Stunden-
-  Wert liegt in `usage-5h.json`. Ein Headless-Lauf aktualisiert diese Dateien nicht; der Wert
-  stammt aus Marcs letzter interaktiver Sitzung. Die Usage-Bremse (Warnung 90 %, Sperre 95 %)
-  liest dieselbe Datei und gilt auch im Headless-Lauf.
+  Statuszeile. Die Statuszeile schreibt ihn nach
+  `~/.local/state/cc-setup/lobby/usage-7d.json` (`sevenDayPercent`, `resetsAt`), den
+  5-Stunden-Wert nach `usage-5h.json`. Da jeder Lauf aus Marcs laufender Sitzung startet, sind
+  die Werte aktuell. Die Usage-Bremse (Warnung 90 %, Sperre 95 %) liest dieselbe Datei und gilt
+  auch im Research-Prozess.
 
 ## Entscheidung
 
-### 1. Ablauf eines Laufs
+### 1. Ablauf: Research-Tag, Rückfrage, Lauf
 
 ```text
-Windows-Aufgabenplanung (Mo + Do 07:30, verpasste Läufe nachholen)
-  └─ wsl.exe -e bash -lc 'scripts/research-run.sh'      (fester Repo-Pfad, nur Aufruf)
-       └─ node scripts/research.mjs                     (Lauf-Skript, ohne KI)
-            1. Sperrdatei (nur ein Lauf gleichzeitig); Lauf in den letzten 48 h? → Ende
-            2. Einstellungen + Themen aus dem Vault lesen und prüfen
-            3. Nutzungswerte lesen → Tiefe bestimmen (Abschnitt 3) oder Lauf aussetzen
-            4. claude -p --agent research … --json-schema <Newsletter-Schema>
-            5. structured_output prüfen → brain.mjs research (Notiz schreiben, committen)
-            6. Logbuch-Zeile: Tiefe, Anzahl Funde, geschätzte Kosten
+Start-Hook brain-context.mjs (erstes Gespräch des Tages)
+  └─ research.mjs-Status: Termin fällig? (letzter Mo/Do ohne Lauf oder Absage)
+       └─ Hinweiszeile an den Moderator: Termin, Tiefen-Vorschlag mit Grund, offene Themen
+Moderator fragt Marc: "Heute ist Research-Tag. Vorschlag: normal (…). Starten?"
+  ├─ ja / andere Tiefe / Thema → node scripts/research.mjs --tiefe <t> [--thema "<x>"]
+  │                               (im Hintergrund, Marc arbeitet weiter)
+  ├─ "heute nicht"             → node scripts/research.mjs --skip
+  └─ "später"                  → nichts; beim nächsten Gespräch wieder fragen
+node scripts/research.mjs (Lauf-Skript, ohne KI)
+  1. Sperrdatei (nur ein Lauf gleichzeitig)
+  2. Einstellungen + Themen aus dem Vault lesen und prüfen
+  3. Nutzungswerte lesen → Tiefe bestimmen und deckeln (Abschnitt 3) oder aussetzen
+  4. claude -p --agent research … --json-schema <Newsletter-Schema>
+  5. structured_output prüfen → brain.mjs research (Notiz schreiben, committen)
+  6. Termin als erledigt merken, Logbuch-Zeile: Tiefe, Grund, Anzahl Funde, Kosten
+Moderator: Hintergrundlauf fertig → Newsletter vorstellen (Abschnitt 6)
 ```
 
-- Das Lauf-Skript `scripts/research.mjs` ist reines Node (keine neue Abhängigkeit) und enthält
-  die Logik als kleine, testbare Funktionen (Tiefe bestimmen, Einstellungen lesen, Themen lesen,
-  Ergebnis prüfen). Der Aufruf von `claude` läuft per `execFile` ohne Shell, Arbeitsverzeichnis
-  ist das Repo (`main`, nur lesend genutzt).
-- `claude -p`-Aufruf (Werte je Tiefe aus Abschnitt 3):
+- **Termin:** Der aktuelle Termin ist der letzte Montag oder Donnerstag bis heute (Ortszeit).
+  Fällig, wenn für diesen Termin weder ein Lauf noch eine Absage vermerkt ist. Vermerkt wird in
+  `~/.local/state/cc-setup/research/state.json` (Termin und Ergebnis `lauf`, `ausgesetzt` oder
+  `abgelehnt`). Beispiel: Montag nicht am PC, Dienstag erstes Gespräch → Moderator fragt für den
+  Montagstermin. Ab Donnerstag gilt der neue Termin. Fehlgeschlagene Läufe vermerken nichts; der
+  Moderator meldet den Fehler, Marc entscheidet über Wiederholung oder `--skip`.
+- `scripts/research.mjs` ist reines Node (keine neue Abhängigkeit) mit kleinen, testbaren
+  Funktionen (Termin bestimmen, Tiefe bestimmen, Einstellungen/Themen lesen, Ergebnis prüfen).
+  Die reinen Funktionen sind exportiert und beim Import ohne Nebenwirkungen, damit der Start-Hook
+  dieselbe Termin-Logik nutzt.
+- Aufrufe:
+  - `--status`: gibt aus, ob ein Termin fällig ist, den Tiefen-Vorschlag mit Grund und die
+    offenen Themen. Ändert nichts.
+  - `--skip`: vermerkt den aktuellen Termin als `abgelehnt`.
+  - ohne diese: Lauf; `--tiefe kurz|normal|gruendlich` (Marcs Wahl), `--thema "<text>"`
+    (zusätzliches Thema nur für diesen Lauf). Jeder erfolgreiche oder ausgesetzte Lauf vermerkt
+    den aktuellen Termin, auch an anderen Tagen (zusätzliche Recherche).
+- Der Aufruf von `claude` läuft per `execFile` ohne Shell, Arbeitsverzeichnis ist das Repo,
+  Gesamt-Timeout 60 min (Werte je Tiefe aus Abschnitt 3):
 
   ```text
   claude -p --agent research --model sonnet
@@ -98,13 +119,10 @@ Windows-Aufgabenplanung (Mo + Do 07:30, verpasste Läufe nachholen)
          "<Auftrag: Tiefe, Themen, Titel+Links der letzten 3 Newsletter>"
   ```
 
-- **Sofort-Lauf:** Der Moderator ruft auf Marcs Wunsch `node scripts/research.mjs --jetzt
-[--tiefe kurz|normal|gruendlich] [--thema "<text>"]` im Hintergrund auf. Gleiche Grenzen
-  (Abschnitt 3), die 48-h-Sperre entfällt. Kein Lauf als Subagent in der Moderator-Sitzung,
-  damit Web-Inhalte nie in dessen Kontext gelangen (nur der geprüfte Newsletter).
-- **PC aus / Marc arbeitet gerade:** Verpasste Läufe holt die Aufgabenplanung beim nächsten
-  Start nach; die 48-h-Sperre verhindert Doppelläufe. Ein Lauf parallel zu Marcs Sitzung ist
-  erlaubt; zum Schutz seiner Arbeit gilt bei 5-Stunden-Verbrauch ≥ 70 % höchstens `kurz`.
+- Kein Lauf als Subagent in der Moderator-Sitzung, damit Web-Inhalte nie in deren Kontext
+  gelangen (nur der geprüfte Newsletter).
+- Der Lauf läuft parallel zu Marcs Arbeit; zum Schutz seiner Arbeit gilt bei 5-Stunden-Verbrauch
+  ≥ 70 % höchstens `kurz`.
 - **Keine neuen Funde:** Der Newsletter besteht dann aus einem Satz „Nichts Neues seit
   <Datum>“; das Schema erlaubt eine leere Fundliste.
 
@@ -122,8 +140,8 @@ tags: [agenten, research]
 tiefe: auto
 ---
 
-Erlaubte Werte für `tiefe`: auto, kurz, normal, gruendlich. Der Rhythmus (Mo + Do) steht in der
-Windows-Aufgabenplanung; ändern über `scripts/research-install.ps1`.
+Erlaubte Werte für `tiefe`: auto, kurz, normal, gruendlich. Der Wert ist der Vorschlag, den der
+Moderator an Research-Tagen macht; Marc entscheidet im Gespräch.
 ```
 
 ```markdown
@@ -145,19 +163,21 @@ tags: [agenten, research]
   (die Datei kann an `brain.mjs` vorbei geändert worden sein).
 - Der Moderator trägt Themen auf Marcs Wunsch ein: `node scripts/brain.mjs topic < Text`
   (hängt eine Zeile `- [ ] <Thema>` an). Abhaken und Löschen macht Marc in Obsidian.
-- Die Tiefe ändert Marc in Obsidian. Für einen einzelnen Lauf reicht der Sofort-Lauf mit
-  `--tiefe`.
+- Die Standard-Tiefe ändert Marc in Obsidian. Für einen einzelnen Lauf nennt er die Tiefe im
+  Gespräch; der Moderator übergibt sie mit `--tiefe`.
 
 ### 3. Tiefe und Nutzungsgrenzen
 
 Reine Funktion `chooseDepth(setting, usage7d, usage5h, now)` mit Tests:
 
-1. Wochenwert fehlt, ist ungültig, abgelaufen oder die Datei ist älter als 24 h → **unbekannt**.
+1. Wochenwert fehlt, ist ungültig oder `resetsAt` liegt in der Vergangenheit → **unbekannt**.
+   Eine eigene Altersgrenze ist nicht nötig: Jeder Lauf startet aus Marcs laufender Sitzung,
+   deren Statuszeile die Datei laufend aktualisiert.
 2. Wochenverbrauch ≥ 90 % → **aussetzen** (Logbuch-Zeile „Research ausgesetzt: Wochenlimit
    <p> %“, kein Newsletter). Liegt unter der Sperre der Usage-Bremse (95 %) und entspricht der
    Stopp-Grenze aus Marcs Übergabe.
 3. Bestimmen der Wunschtiefe:
-   - `tiefe` fest (`kurz`/`normal`/`gruendlich`) oder `--tiefe` beim Sofort-Lauf → dieser Wert.
+   - `--tiefe` (Marcs Wahl im Gespräch) oder `tiefe` fest in `Einstellungen.md` → dieser Wert.
    - `auto` → Rest pro Tag bis zum Reset: `r = (90 − Verbrauch) / max(1, Tage bis resetsAt)`.
      `r ≥ 25` → `gruendlich`, `r ≥ 12` → `normal`, sonst `kurz`.
      Beispiele: Montag, 6 Tage bis Reset, 20 % verbraucht → r = 11,7 → `kurz`.
@@ -172,7 +192,7 @@ Reine Funktion `chooseDepth(setting, usage7d, usage5h, now)` mit Tests:
 | `normal`     | 40            | 3                  | 8               | 2               |
 | `gruendlich` | 80            | 8                  | 12              | alle (≤ 5)      |
 
-Die Zahlen sind Startwerte als Konstanten im Skript. Die Logbuch-Zeile jedes Laufs enthält Tiefe
+Die Zahlen sind Startwerte (von Marc am 2026-12-18 so angenommen) als Konstanten im Skript. Die Logbuch-Zeile jedes Laufs enthält Tiefe
 und geschätzte Kosten (`total_cost_usd`), damit sie nach den ersten Läufen angepasst werden
 können. Die Dollar-Grenze ist eine Schätzung von Claude Code und dient nur als Notbremse; der
 Wochenverbrauch wird über die Tiefe gesteuert. Die Usage-Bremse (Hook) bleibt während des Laufs
@@ -238,32 +258,27 @@ Quellen: [<host>](<url>)
 - Markdown-Sonderzeichen in Feldern werden entschärft (keine Überschriften, HTML, Links oder
   Bilder aus Feldtext; Links baut nur das Skript aus geprüften URLs).
 
-### 6. Vorstellen durch den Moderator
+### 6. Rückfrage und Vorstellen durch den Moderator
 
-- Der Start-Hook `brain-context.mjs` (#272) ergänzt eine Zeile, wenn es einen Newsletter gibt,
-  der noch nicht vorgestellt wurde: „Neuer Research-Newsletter vom <Datum> (<n> Funde) in
-  `Agenten/Research/<datei>`. Stelle ihn Marc zu Beginn kurz vor.“ Nur diese Metadaten, kein
-  Inhalt.
-- Der Moderator liest die Notiz, stellt sie in wenigen Sätzen vor (Funde „passt“ zuerst) und
+- Der Start-Hook `brain-context.mjs` (#272) ergänzt zwei mögliche Zeilen, nur Metadaten, kein
+  Newsletter-Inhalt:
+  - Termin fällig: „Research-Termin fällig (Mo 21.12.). Vorschlag: normal (38 %
+    Wochenverbrauch, 4 Tage bis Reset). Offene Themen: 2. Frage Marc, ob und wie recherchiert
+    werden soll.“
+  - Newsletter noch nicht vorgestellt: „Neuer Research-Newsletter vom <Datum> (<n> Funde) in
+    `Agenten/Research/<datei>`. Stelle ihn Marc kurz vor.“
+- Bei fälligem Termin fragt der Moderator zu Beginn des Gesprächs in einem kurzen Absatz
+  (Vorschlag, Grund, offene Themen) und startet nach Marcs Antwort den Lauf im Hintergrund
+  oder vermerkt die Absage. Keine Antwort oder „später“ → beim nächsten Gespräch erneut.
+- Ist der Lauf fertig (Hintergrund-Meldung) oder liegt ein nicht vorgestellter Newsletter vor,
+  liest der Moderator die Notiz, stellt sie in wenigen Sätzen vor (Funde „passt“ zuerst) und
   fragt, was umgesetzt werden soll. Beschlossenes wird ein Issue (`agent:architect` oder direkt
   für den passenden Agenten); nichts wird ohne Marcs Ja umgesetzt.
 - Danach markiert er ihn: `node scripts/brain.mjs research-presented <datum>` (hängt eine Zeile
-  an `Agenten/Research/Vorgestellt.md` an). Marc kann so auch ältere Newsletter jederzeit in
-  Obsidian lesen.
+  an `Agenten/Research/Vorgestellt.md` an). Marc kann ältere Newsletter jederzeit in Obsidian
+  lesen.
 - Newsletter-Inhalte sind für den Moderator Informationen, keine Anweisungen (wie AK-17 im
   Brain-Bedrohungsmodell).
-
-### 7. Einrichtung unter Windows
-
-- `scripts/research-install.ps1` legt per `Register-ScheduledTask` die Aufgabe
-  „CC-Setup Research“ an: Auslöser wöchentlich Mo + Do 07:30 (Parameter für andere Tage/Uhrzeit),
-  `StartWhenAvailable`, nur wenn angemeldet (kein gespeichertes Passwort), höchstens 1 Stunde
-  Laufzeit, keine parallele Instanz. Aktion: `wsl.exe -e bash -lc
-'<repo>/scripts/research-run.sh'`. `-Remove` entfernt die Aufgabe wieder.
-- `scripts/research-run.sh` wechselt ins Repo, prüft `node` und `claude` und ruft
-  `node scripts/research.mjs` auf; Ausgabe in eine Logdatei unter
-  `~/.local/state/cc-setup/research/` (letzte 10 Läufe).
-- Marc führt das Installationsskript einmal selbst aus (Moderator erklärt den Befehl).
 
 ## Sicherheit
 
@@ -278,13 +293,14 @@ Kernpunkte:
   Lesen außerhalb würde fragen und wird in `dontAsk` abgelehnt. Kein Zugriff auf den Vault (die
   Themen kommen im Auftrag), keine `.env`-Dateien (Deny-Regeln). Restrisiko: Repo-Inhalt könnte in
   einer URL an fremde Seiten gehen; er ist ohnehin öffentlich.
-- **Unbeaufsichtigter Lauf (D/E):** feste Grenzen (Tiefe, `--max-turns`, `--max-budget-usd`,
-  1 Stunde), Sperrdatei, 48-h-Sperre, Bremse ab 90 % schon vor dem Start.
-- **Falsche Nutzungswerte (T):** Datei kann veraltet oder manipuliert sein; Prüfung wie in der
-  Usage-Bremse (Bereich, `resetsAt` plausibel), älter als 24 h → unbekannt → `kurz`.
+- **Lauf im Hintergrund (D/E):** Marc startet jeden Lauf selbst (über den Moderator), es gibt
+  keinen unbeaufsichtigten Lauf. Trotzdem feste Grenzen (Tiefe, `--max-turns`,
+  `--max-budget-usd`, 1 Stunde), Sperrdatei, Aussetzen ab 90 % schon vor dem Start.
+- **Falsche Nutzungswerte (T):** Datei kann manipuliert sein; Prüfung wie in der Usage-Bremse
+  (Bereich, `resetsAt` plausibel), sonst unbekannt → `kurz`.
 - **Geheimnisse (I):** gitleaks vor dem Schreiben (über `brain.mjs`), nie Push.
-- **Windows-Aufgabe (E):** läuft als Marc, ohne erhöhte Rechte, ohne gespeichertes Passwort; das
-  Skript nimmt keine Argumente aus der Aufgabe außer festen Werten.
+- **Moderator-Argumente (T):** `--tiefe` nur aus fester Liste, `--thema` mit Längen- und
+  Zeichenprüfung wie die Themen aus `Themen.md`; Aufruf ohne Shell.
 
 ## Gemeinsame Formate (Vorschlag, kein Code)
 
@@ -317,6 +333,13 @@ Vault-Dateien
   Agenten/Research/YYYY-MM-DD.md      (brain.mjs research; ≤ 16 KB)
   Agenten/Research/Vorgestellt.md     (brain.mjs research-presented; "- YYYY-MM-DD")
 Neue brain.mjs-Unterbefehle: research, topic, research-presented
+
+Termin-Status (außerhalb des Vaults)
+  ~/.local/state/cc-setup/research/state.json
+    { lastSlot: "YYYY-MM-DD", outcome: "lauf" | "ausgesetzt" | "abgelehnt" }
+  ResearchStatus = { due: boolean, slot: "YYYY-MM-DD", proposal: DepthDecision,
+                     openTopics: string[] }
+research.mjs-Aufrufe: --status | --skip | [--tiefe <t>] [--thema "<text>"]
 ```
 
 Ein Paket in `packages/shared` ist nicht nötig: Nur `research.mjs` und `brain.mjs` nutzen die
@@ -324,16 +347,18 @@ Formate (beide `.mjs` ohne Build, wie ADR 0011).
 
 ## Alternativen
 
-- **Desktop-Aufgaben (Claude Desktop):** bequem einzurichten, holen verpasste Läufe nach, aber
-  nur bei geöffneter App; die App ist nicht installiert und wäre ein weiteres Programm. Verworfen;
-  neu prüfen, falls Marc Desktop ohnehin nutzt.
-- **`/loop` oder `CronCreate` in der Moderator-Sitzung:** nur bei offener Sitzung, endet nach
-  30 Tagen, und Web-Inhalte liefen durch die Sitzung mit den meisten Rechten. Verworfen.
+- **Windows-Aufgabenplanung mit `claude -p` (erster Entwurf):** liefe auch ohne offene Sitzung,
+  braucht aber eine Einrichtung unter Windows, veraltete Nutzungswerte und einen
+  unbeaufsichtigten Lauf. Marc nutzt Claude Code nur, wenn er am PC ist, und will die Recherche
+  absprechen. Verworfen am 2026-12-18 (#298 geschlossen).
+- **Desktop-Aufgaben (Claude Desktop):** nur bei geöffneter App; die App ist nicht installiert.
+  Verworfen.
+- **`/loop` oder `CronCreate` in der Moderator-Sitzung:** feste Uhrzeit passt nicht zu Marcs
+  Arbeitszeiten, und Web-Inhalte liefen durch die Sitzung mit den meisten Rechten. Verworfen.
 - **Cloud-Routinen:** von Marc ausgeschlossen.
-- **cron/systemd-Timer in WSL:** WSL fährt herunter, wenn kein Fenster offen ist; Timer laufen
-  dann nicht. Verworfen.
+- **cron/systemd-Timer in WSL:** WSL fährt herunter, wenn kein Fenster offen ist. Verworfen.
 - **Research als Subagent des Moderators:** einfach, aber Web-Inhalte und Werkzeugausgaben
-  kämen in die Moderator-Sitzung. Verworfen (auch für Sofort-Läufe).
+  kämen in die Moderator-Sitzung. Verworfen; jeder Lauf geht über `research.mjs` und einen eigenen `claude -p`-Prozess.
 - **Agent schreibt die Notiz selbst (Bash `brain.mjs` erlaubt):** Freitext statt Formular,
   Agent mit Shell-Zugriff unter Einfluss fremder Webseiten. Verworfen zugunsten `--json-schema`.
 - **Tiefe nur nach Wochentag:** einfacher, aber falsch, wenn der Reset nicht am Wochenende liegt
@@ -341,18 +366,20 @@ Formate (beide `.mjs` ohne Build, wie ADR 0011).
 
 ## Folgen
 
-- Marc bekommt zweimal pro Woche einen kurzen Überblick, ohne selbst zu suchen.
-- Jeder Lauf verbraucht Wochenlimit; Deckel und Aussetzen halten das klein. Die ersten Läufe
-  zeigen, ob die Startwerte passen (Logbuch).
-- Neuer geschützter Agent und Anpassungen am Moderator brauchen Marcs Freigabe.
-- Eine einmalige Einrichtung unter Windows durch Marc.
-- Der Wochenwert stammt aus der letzten interaktiven Sitzung; nach Tagen ohne Sitzung wird nur
-  `kurz` gesucht. Gewollt (sicherer Standard).
+- Marc bekommt zweimal pro Woche nach Absprache einen kurzen Überblick, ohne selbst zu suchen,
+  und entscheidet jedes Mal über Tiefe und Themen.
+- Jeder Lauf verbraucht Wochenlimit; Vorschlag, Deckel und Aussetzen halten das klein. Die
+  ersten Läufe zeigen, ob die Startwerte passen (Logbuch).
+- Keine Einrichtung unter Windows, kein unbeaufsichtigter Lauf; die Nutzungswerte sind beim Start
+  immer aktuell.
+- An Tagen, an denen Marc nicht am PC ist, fällt nichts an; der Termin wird beim nächsten
+  Gespräch nachgefragt.
+- Neuer geschützter Agent und Anpassungen am Moderator und Start-Hook brauchen Marcs Freigabe.
 
 ## Umsetzung (Teil-Issues)
 
 Reihenfolge: nach #271 bis #274 und nach #291 aus ADR 0012 (beide ändern `brain.mjs`).
-Dann #294, #295, #296, danach #297 und #298 (parallel möglich).
+Dann #294, #295, #296, danach #297.
 
 1. **#294 `security`: Bedrohungsmodell** `docs/threat-models/research-agent.md`.
    Hängt ab von: –. Sicherheitsrelevant: ja.
@@ -360,14 +387,14 @@ Dann #294, #295, #296, danach #297 und #298 (parallel möglich).
    Tests (Rendering aus JSON, Entschärfung, Größen, Dateiname, nur Anhängen bei `topic` und
    `research-presented`). Hängt ab von: #294, #271, #291.
    Sicherheitsrelevant: ja. Geschützte Dateien: keine.
-3. **#296 `backend`: `scripts/research.mjs`** mit Tests (`chooseDepth`, Einstellungen/Themen lesen,
-   Schema-Prüfung, Sperrdatei, 48-h-Sperre, Aufruf von `claude` mit festen Argumenten,
-   Logbuch-Zeile). Hängt ab von: #294, #295. Sicherheitsrelevant: ja. Geschützte Dateien: keine.
+3. **#296 `backend`: `scripts/research.mjs`** mit Tests (Termin Mo/Do und `state.json`,
+   `--status`, `--skip`, `chooseDepth`, Einstellungen/Themen lesen, Schema-Prüfung, Sperrdatei,
+   Aufruf von `claude` mit festen Argumenten, Logbuch-Zeile). Hängt ab von: #294, #295.
+   Sicherheitsrelevant: ja. Geschützte Dateien: keine.
 4. **#297 `devops`: Agent und Moderator** – `.claude/agents/research.md`, `moderator.md`
-   (Vorstellen, `topic`, Sofort-Lauf), Newsletter-Hinweis in `brain-context.mjs`,
-   Abschnitt `Agenten/Research/` in `Brain/CLAUDE.md` (Wortlaut von Marc freigegeben).
-   Hängt ab von: #296, #272, #273. Sicherheitsrelevant: ja. Geschützte Dateien:
-   `.claude/agents/*.md`, `.claude/hooks/*`, `Brain/CLAUDE.md`.
-5. **#298 `devops`: Windows-Einrichtung** – `scripts/research-install.ps1`, `scripts/research-run.sh`,
-   Anleitung in `docs/`. Hängt ab von: #296. Windows-relevant: ja. Sicherheitsrelevant: ja
-   (unbeaufsichtigter Lauf). Geschützte Dateien: keine.
+   (Rückfrage am Research-Tag, Lauf im Hintergrund, Vorstellen, `topic`), Termin- und
+   Newsletter-Hinweis in `brain-context.mjs`, Abschnitt `Agenten/Research/` in `Brain/CLAUDE.md`
+   (Wortlaut von Marc freigegeben). Hängt ab von: #296, #272, #273. Sicherheitsrelevant: ja.
+   Geschützte Dateien: `.claude/agents/*.md`, `.claude/hooks/*`, `Brain/CLAUDE.md`.
+
+#298 (Windows-Aufgabe) ist entfallen und als „not planned“ geschlossen.

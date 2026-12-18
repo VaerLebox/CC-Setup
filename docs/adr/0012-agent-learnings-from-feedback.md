@@ -16,7 +16,8 @@
   `Agenten/Lernen/frontend.md`. Du kannst sie in Obsidian lesen, Zeilen ändern oder löschen.
 - **Wer schreibt:** der Moderator, denn er hört deine Rückmeldungen. Sagst du z. B. „Buttons
   lieber größer, weniger Grau“, merkt er sich das für `frontend` als kurze Regel. Ohne Rückfrage
-  (deine Entscheidung); er sagt dir nur in einem Satz, was er sich gemerkt hat.
+  (deine Entscheidung); nach jedem gemerkten Punkt sagt er dir in einem Satz „Gemerkt für
+  frontend: …“ (von dir bestätigt am 2026-12-18).
 - **Wer liest:** Jeder Agent bekommt beim Start automatisch seine eigene Lernnotiz mitgeliefert
   (ein kleiner Start-Hook). Der Agent muss nichts suchen, der Arbeitsfluss bleibt gleich schnell.
 - **Sicherheit geht immer vor:** Gelerntes sind Vorlieben, keine Regeln. Das Skript nimmt keine
@@ -110,7 +111,8 @@ node scripts/brain.mjs learn "<agent>"   < Text auf stdin   (Lernpunkt anhängen
   - Nicht bei einmaligen Wünschen für genau diese Aufgabe, nicht bei Entscheidungen (die gehören
     nach `Entscheidungen.md` oder in ein ADR), nicht bei Sicherheits- oder Regelthemen (die
     werden ein Issue/PR).
-  - Ohne Rückfrage; danach ein Satz an Marc: „Gemerkt für frontend: …“. So sieht Marc sofort,
+  - Ohne Rückfrage; nach jedem gespeicherten Punkt ein Satz an Marc: „Gemerkt für
+    frontend: …“ (Pflicht, von Marc am 2026-12-18 bestätigt). So sieht Marc sofort,
     falls etwas falsch verstanden wurde.
 - Für sich selbst schreibt der Moderator nach demselben Muster (`learn moderator`), z. B.
   Vorlieben zur Berichtslänge.
