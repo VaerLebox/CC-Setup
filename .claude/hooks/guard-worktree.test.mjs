@@ -280,3 +280,63 @@ describe('#305 git config und die Datei .git im Worktree', () => {
     assert.equal(decision(inWt('git push --set-upstream origin feat/305-x')), 'allow');
   });
 });
+
+describe('#306 Agenten starten kein claude', () => {
+  it('AK-1: verweigert claude in jeder Aufrufform', () => {
+    for (const cmd of [
+      'claude -p "hi"',
+      'claude',
+      '/usr/local/bin/claude -p x',
+      '~/.local/bin/claude -p x',
+      './node_modules/.bin/claude -p x',
+      'claude.exe -p x',
+      '"claude" -p x',
+      'c\\laude -p x',
+      'pnpm exec claude -p x',
+      'pnpm --filter x exec claude -p x',
+      'pnpm dlx @anthropic-ai/claude-code -p x',
+      'npx claude -p x',
+      'npx -y @anthropic-ai/claude-code -p x',
+      'node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js -p x',
+      'node ./bin/claude.js -p x',
+      'echo hi && claude -p x',
+      'git status; claude -p x',
+      'echo hi | claude -p x',
+      '(claude -p x)',
+      '{ claude -p x; }',
+      'echo $(claude -p x)',
+      'echo `claude -p x`',
+      'timeout 5 claude -p x',
+      'nohup claude -p x',
+      'env FOO=1 claude -p x',
+      'FOO=1 claude -p x',
+      'nice -n 5 claude -p x',
+      'if true; then claude -p x; fi',
+      'echo x | xargs claude -p',
+      'bash -c "claude -p x"',
+      "sh -c 'pnpm exec claude -p x'",
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+      assert.equal(decision(inWt(cmd, { agentType: 'moderator' })), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt Befehle, die nur das Wort claude oder den Ordner .claude nennen', () => {
+    for (const cmd of [
+      'which claude',
+      'command -v claude',
+      'echo claude',
+      'git commit -m "docs: claude hooks"',
+      'grep claude CLAUDE.md',
+      'cat CLAUDE.md',
+      'ls .claude',
+      'gh issue create --title "claude im Worktree" --body x',
+      'pnpm test',
+      'pnpm exec vitest run',
+      'node scripts/brain.mjs write',
+      'node --test .claude/hooks/guard-rules.test.mjs',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'allow', cmd);
+    }
+  });
+});

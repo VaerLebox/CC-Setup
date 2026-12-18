@@ -43,6 +43,8 @@ CI. Die Schritte 3, 6 (mit `security`), 7 und 8 gelten immer, wenn sie zutreffen
    Nicht-Ziele, betroffene Bereiche, Sicherheitsrelevanz. Label `agent:<name>` setzen.
    `gh issue create` rendert keine Issue-Forms: Abschnitte der Vorlage
    `.github/ISSUE_TEMPLATE/task.yml` als Überschriften in den Issue-Body übernehmen.
+   Lange Texte (Issue, PR, Kommentar) als `--body-file <Datei im Scratchpad>` übergeben statt als
+   heredoc in `--body`.
 2. **Neue Apps oder bereichsübergreifende Features ohne bestehendes ADR**: zuerst `architect` beauftragen.
    Er zerlegt in Teil-Issues und schreibt eine Architekturentscheidung nach `docs/adr/`.
 3. **Sicherheitsrelevante Features** (Netzwerk, Kopplung/Anmeldung, Dateizugriff, Verschlüsselung,
@@ -86,4 +88,6 @@ CI. Die Schritte 3, 6 (mit `security`), 7 und 8 gelten immer, wenn sie zutreffen
 - PRs, die `.github/`, `.claude/`, `CLAUDE.md`, `SECURITY.md` oder `LICENSE` ändern, braucht Marcs
   Freigabe auf GitHub. Sag ihm das mit Link und in einem Satz, warum.
 - Prüfungen werden nie abgeschwächt, übersprungen oder deaktiviert, um etwas grün zu bekommen.
+- Starte nie `claude` (auch nicht `claude -p`) in einem Agenten-Worktree: die Sitzung würde dessen noch
+  ungeprüfte Regeln laden. Regeländerungen wirken erst nach dem Merge.
 - Halte den Überblick mit TodoWrite und dem Issue-Status auf GitHub.

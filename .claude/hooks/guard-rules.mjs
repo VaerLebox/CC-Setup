@@ -371,21 +371,53 @@ const words = (cmd) =>
     .flatMap((w) => (w.includes('=') ? [w, w.slice(w.indexOf('=') + 1)] : [w]))
     .filter(Boolean);
 
-const WRAPPERS = new Set(['command', 'builtin', 'exec', 'time', 'nice', 'nohup', 'env']);
+const WRAPPERS = new Set([
+  'command',
+  'builtin',
+  'exec',
+  'time',
+  'nice',
+  'nohup',
+  'env',
+  'timeout',
+  'stdbuf',
+  'setsid',
+  'ionice',
+]);
+/** Wörter, hinter denen in einem Einzelbefehl der nächste Befehl beginnt (`if x; then cp a b`). */
+const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until']);
+/** Optionen und Werte hinter einem Wrapper (`-n 5`, `-k 5 10`, `FOO=1`), die nicht der Befehl sind. */
+const WRAPPER_ARG = /^(-|\d+(\.\d+)?[smhd]?$|\w+=)/;
+
+/**
+ * Wörter je Befehlsanfang: am Zeilenanfang und hinter `$(` oder Backtick. Klammern, `{`, `!`,
+ * Schlüsselwörter (`then`), Zuweisungen und Wrapper (`timeout 5`, `nice -n5`, `env X=1`) sind übersprungen;
+ * das erste Wort ist der aufgerufene Befehl.
+ */
+function commandWords(cmd) {
+  const starts = [cmd, ...[...cmd.matchAll(/(?:\$\(|\x60)\s*([^)\x60]*)/g)].map((m) => m[1])];
+  return starts
+    .map((start) => {
+      const toks = start.split(/\s+/).filter(Boolean);
+      let i = 0;
+      for (; i < toks.length; i++) {
+        const tok = toks[i].replace(/^[({!]+/, '');
+        const name = commandNames(tok)[0];
+        if (tok === '' || SHELL_KEYWORDS.has(tok) || /^\w+=/.test(tok)) continue;
+        if (!WRAPPERS.has(name) || i === toks.length - 1) {
+          toks[i] = tok;
+          break;
+        }
+        if (name === 'command' && /^-[vV]$/.test(toks[i + 1])) return [];
+        while (WRAPPER_ARG.test(toks[i + 1] ?? '')) i += 1;
+      }
+      return toks.slice(i);
+    })
+    .filter((toks) => toks.length > 0);
+}
 
 /** Befehlsname(n) am Anfang des Befehls und hinter `$(` oder Backtick. */
-function leadingCommands(cmd) {
-  const starts = [cmd, ...[...cmd.matchAll(/(?:\$\(|\x60)\s*([^)\x60]*)/g)].map((m) => m[1])];
-  return starts.flatMap((start) => {
-    const toks = start
-      .replace(/^(\w+=\S*\s+)*/, '')
-      .split(/\s+/)
-      .filter(Boolean);
-    let i = 0;
-    while (i < toks.length - 1 && WRAPPERS.has(commandNames(toks[i])[0])) i += 1;
-    return toks.length ? commandNames(toks[i]) : [];
-  });
-}
+const leadingCommands = (cmd) => commandWords(cmd).flatMap((toks) => commandNames(toks[0]));
 
 /** Ziele von >, >>, >|, >&, &> und &>> sowie Argumente von tee. */
 function outputTargets(cmd) {
@@ -407,34 +439,34 @@ const inputTargets = (cmd) =>
  * der Link-Inhalt (`ln -s /…/.claude/hooks x`) ist ebenfalls ein Weg auf geschützte Pfade.
  */
 function copyTargets(cmd) {
-  const names = leadingCommands(cmd);
-  if (!names.some((n) => COPY_COMMANDS.has(n))) return [];
-  const ws = cmd.split(/\s+/).filter(Boolean);
-  const plain = ws.filter((w) => !w.startsWith('-'));
-  const tIdx = ws.findIndex((w) => /^(-t|--target-directory)$/.test(w));
-  const optValue = ws.filter((w) => /^--target-directory=/.test(w)).map((w) => w.slice(19));
-  const main = names.includes('ln') ? plain : [plain[plain.length - 1]];
-  return [...main, tIdx >= 0 ? ws[tIdx + 1] : '', ...optValue].filter(Boolean).map(stripClosers);
+  return commandWords(cmd).flatMap(([first, ...ws]) => {
+    const names = commandNames(first);
+    if (!names.some((n) => COPY_COMMANDS.has(n))) return [];
+    const plain = ws.filter((w) => !w.startsWith('-'));
+    const tIdx = ws.findIndex((w) => /^(-t|--target-directory)$/.test(w));
+    const optValue = ws.filter((w) => /^--target-directory=/.test(w)).map((w) => w.slice(19));
+    const main = names.includes('ln') ? plain : [plain[plain.length - 1]];
+    return [...main, tIdx >= 0 ? ws[tIdx + 1] : '', ...optValue].filter(Boolean).map(stripClosers);
+  });
 }
 const COPY_COMMANDS = new Set(['cp', 'mv', 'install', 'ln']);
 
 /** Dateien von `sed -i` (alle Operanden; das Skript ist der erste, wenn es kein -e/-f gibt). */
 function sedTargets(cmd) {
-  const ws = cmd.split(/\s+/).filter(Boolean);
-  const at = ws.findIndex((w) => commandNames(w).includes('sed'));
-  const rest = at < 0 ? [] : ws.slice(at + 1);
-  const inPlace = rest.some((w) => /^(-[a-zA-Z]*i|--in-place)/.test(w));
-  if (!inPlace || !leadingCommands(cmd).includes('sed')) return [];
-  const operands = [];
-  let hasScript = false;
-  for (let i = 0; i < rest.length; i++) {
-    if (/^(-e|-f|--expression|--file)$/.test(rest[i])) {
-      hasScript = true;
-      i += 1;
-    } else if (/^--(expression|file)=/.test(rest[i])) hasScript = true;
-    else if (!rest[i].startsWith('-')) operands.push(rest[i]);
-  }
-  return (hasScript ? operands : operands.slice(1)).map(stripClosers);
+  return commandWords(cmd).flatMap(([first, ...rest]) => {
+    if (!commandNames(first).includes('sed')) return [];
+    if (!rest.some((w) => /^(-[a-zA-Z]*i|--in-place)/.test(w))) return [];
+    const operands = [];
+    let hasScript = false;
+    for (let i = 0; i < rest.length; i++) {
+      if (/^(-e|-f|--expression|--file)$/.test(rest[i])) {
+        hasScript = true;
+        i += 1;
+      } else if (/^--(expression|file)=/.test(rest[i])) hasScript = true;
+      else if (!rest[i].startsWith('-')) operands.push(rest[i]);
+    }
+    return (hasScript ? operands : operands.slice(1)).map(stripClosers);
+  });
 }
 
 const toSlashes = (p) => String(p ?? '').replace(/\\/g, '/');
@@ -485,6 +517,36 @@ function jqIsRisky(line) {
 
 /** Lesende Programme, die ihre Argumente als Dateien öffnen (echo und printf nicht). */
 const ARG_READERS = new Set([...READ_HELPERS].filter((n) => n !== 'echo' && n !== 'printf'));
+
+/** `claude`, `claude.exe`, `/pfad/claude` und das Paket `@anthropic-ai/claude-code` (auch als Pfad). */
+const isClaudeWord = (w) => {
+  const u = toSlashes(unescape(unquote(w))).toLowerCase();
+  return (
+    /^claude(-code)?$/.test(path.posix.basename(u).replace(/\.(exe|cmd|bat|ps1|c?m?js)$/, '')) ||
+    /(^|[/@])claude-code(\/|$)/.test(u)
+  );
+};
+const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
+const PACKAGE_RUNNERS = new Set(['npx', 'bunx', 'pnpx']);
+const SCRIPT_RUNTIMES = new Set(['node', 'nodejs', 'deno', 'tsx', 'ts-node']);
+
+/** Startet dieser Befehl (Wörter ab dem Befehlsnamen) eine Claude-Sitzung? */
+function startsClaude([first, ...rest]) {
+  if (isClaudeWord(first)) return true;
+  const names = commandNames(first);
+  const operands = rest.filter((w) => !w.startsWith('-'));
+  if (names.some((n) => PACKAGE_RUNNERS.has(n) || n === 'xargs')) return rest.some(isClaudeWord);
+  if (names.some((n) => SCRIPT_RUNTIMES.has(n)))
+    return operands.length > 0 && isClaudeWord(operands[0]);
+  if (names.some((n) => PACKAGE_MANAGERS.has(n))) {
+    return rest.some((w, i) => {
+      if (!/^(exec|dlx|x)$/.test(w)) return false;
+      const tool = rest.slice(i + 1).find((v) => !v.startsWith('-'));
+      return tool !== undefined && isClaudeWord(tool);
+    });
+  }
+  return false;
+}
 
 function touchesSecrets(cmd, inSecretDir) {
   const targets = outputTargets(cmd);
@@ -1114,6 +1176,12 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
 
     if (/\bsudo\b/.test(cmd)) {
       return deny('sudo ist verboten.');
+    }
+
+    if (commandWords(cmd).some(startsClaude)) {
+      return deny(
+        'Agenten starten kein `claude` (auch nicht über pnpm exec, npx oder node): eine Sitzung im Worktree würde dessen geänderte Regeln laden.',
+      );
     }
   }
   return null;
