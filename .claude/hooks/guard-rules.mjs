@@ -236,7 +236,7 @@ export function checkEdit({ toolName, filePath, agentType, projectDir }) {
 const READ_HELPERS = new Set(
   `cat less more head tail type bat source . grep egrep fgrep rg strings cp mv wc sort uniq cut tr
    jq diff cmp od xxd hexdump base64 awk sed tac nl paste column fold comm join rev get-content gc
-   findstr echo printf xargs find`.split(/\s+/),
+   findstr echo printf xargs find tar zip rsync`.split(/\s+/),
 );
 
 /** Ordner mit Geheimnissen außerhalb des Repos (Pfad in Kleinschreibung, mit "/"). */
@@ -336,6 +336,9 @@ function globCouldHitSecret(t) {
   if (u.includes('[:')) return true; // POSIX-Klassen wie [[:alpha:]] sind nicht auswertbar
   const segs = u.split('/');
   const leaf = segs.pop();
+  // `/proc/self/env*` trifft `/proc/self/environ` (Umgebung des Prozesses mit Geheimnissen).
+  const proc = segs.lastIndexOf('proc');
+  if (proc >= 0 && segs.length - proc === 2 && segmentCouldMatch(leaf, ['environ'])) return true;
   return (
     segmentCouldMatch(leaf, [...SECRET_LEAF_NAMES, ...SECRET_DIR_NAMES]) ||
     segs.some((s) => !PURE_WILDCARD.test(s) && segmentCouldMatch(s, SECRET_DIR_NAMES))
@@ -348,10 +351,57 @@ const hasUnverifiableTarget = (t) => /\x60/.test(t) || /[*?$\x60{]|\[/.test(unqu
 /** Schließende Klammern am Ende gehören zur Gruppe, nicht zum Dateinamen (`(echo x > f)`). */
 const stripClosers = (t) => t.replace(/[)}"']+$/, '');
 
-/** Ersetzt < und > in Anführungszeichen (ohne $( oder Backtick) durch _, damit sie nicht als Umleitung zählen. */
-const QUOTED = /'[^']*'|"[^"]*"/g;
-const maskQuotedRedirects = (cmd) =>
-  cmd.replace(QUOTED, (q) => (/\$\(|\x60/.test(q) ? q : q.replace(/[<>]/g, '_')));
+const inertRedirect = (ch) => (ch === '<' || ch === '>' ? '_' : ch);
+
+/**
+ * Ersetzt < und > durch _, wo sie keine Umleitung sind: in Anführungszeichen und in Kommentaren.
+ * Innerhalb von `$( … )` und Backticks (auch in "…") bleiben sie, dort wird wirklich ausgeführt.
+ * Einmal von links nach rechts mit Stapel (lineare Laufzeit), verschachtelte Anführungszeichen stimmen.
+ */
+function maskQuotedRedirects(cmd) {
+  const stack = []; // 's' = '…', 'd' = "…", 'p' = ( … ) oder $( … ), 'b' = `…`
+  let out = '';
+  let comment = false;
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i];
+    const top = stack[stack.length - 1];
+    if (comment) {
+      comment = ch !== '\n';
+      out += inertRedirect(ch);
+    } else if (top === 's') {
+      if (ch === "'") stack.pop();
+      out += inertRedirect(ch);
+    } else if (ch === '\\' && i + 1 < cmd.length) {
+      i += 1;
+      out += ch + (top === 'd' ? inertRedirect(cmd[i]) : cmd[i]);
+    } else if (top === 'd') {
+      if (ch === '"') stack.pop();
+      else if (ch === '`') stack.push('b');
+      else if (ch === '$' && cmd[i + 1] === '(') {
+        stack.push('p');
+        out += ch;
+        i += 1;
+        out += cmd[i];
+        continue;
+      } else {
+        out += inertRedirect(ch);
+        continue;
+      }
+      out += ch;
+    } else {
+      if (ch === "'") stack.push('s');
+      else if (ch === '"') stack.push('d');
+      else if (ch === '`') {
+        if (top === 'b') stack.pop();
+        else stack.push('b');
+      } else if (ch === '(') stack.push('p');
+      else if (ch === ')' && top === 'p') stack.pop();
+      else if (ch === '#' && /^[\s;|&(]?$/.test(out.slice(-1))) comment = true;
+      out += comment ? inertRedirect(ch) : ch;
+    }
+  }
+  return out;
+}
 
 /** Ersetzt $( … ) und Backtick-Paare durch ${S}, damit sie wie Variablen als Platzhalter behandelt werden. */
 function flattenSubstitutions(cmd) {
@@ -503,16 +553,58 @@ function writeTargetProtected(target, cwds, realPaths) {
 }
 
 /**
- * Liest jq Umgebungsvariablen (`env`, `$ENV`) oder ein Programm aus einer Datei (-f)?
- * Prüft die ganze Zeile ohne Anführungszeichen (`e""nv`, `.|env` im Filter).
+ * Teilt eine Zeile an `;`, `&`, `|` und Zeilenumbruch, aber nicht in Anführungszeichen oder Klammern
+ * (`jq -n '. | env'` bleibt ein Stück). Bei unausgewogenen Anführungszeichen zusätzlich die ganze Zeile.
+ */
+function splitOutsideQuotes(line) {
+  const parts = [];
+  let current = '';
+  let quote = '';
+  let depth = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '\\' && quote !== "'") {
+      current += ch + (line[i + 1] ?? '');
+      i += 1;
+    } else if (quote) {
+      if (ch === quote) quote = '';
+      current += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      current += ch;
+    } else if (/[;&|\n]/.test(ch) && depth === 0) {
+      parts.push(current);
+      current = '';
+    } else {
+      if (ch === '(') depth += 1;
+      if (ch === ')') depth = Math.max(0, depth - 1);
+      current += ch;
+    }
+  }
+  parts.push(current);
+  return quote ? [line, ...parts] : parts;
+}
+
+/** Programme mit jq-Filtern, die Umgebung oder Dateien lesen können. */
+const JQ_LIKE = new Set(['jq', 'gojq', 'yq', 'jaq']);
+
+/**
+ * Liest jq (gojq, yq, jaq) Umgebungsvariablen (`env`, `$ENV`, `strenv`), lädt Module (`include`, `import`)
+ * oder ein Programm aus einer Datei (-f)? Prüft je Teilbefehl ohne Anführungszeichen (`e""nv`, `.|env`);
+ * ein anderer Befehl in derselben Zeile (`jq . a.json && echo env`) zählt nicht.
  */
 function jqIsRisky(line) {
-  const flat = line.replace(/["']/g, '');
-  if (!flat.split(/[\s()\x60;&|]+/).some((w) => commandNames(w).includes('jq'))) return false;
-  return (
-    /(^|[^\w.-])(\$ENV|env)(?![\w-])/.test(flat) ||
-    /(^|\s)(-[a-zA-Z]*f|--from-file)(\s|=|$)/.test(flat)
-  );
+  return splitOutsideQuotes(line).some((part) => {
+    const flat = part.replace(/["']/g, '');
+    if (!flat.split(/[\s()\x60;&|]+/).some((w) => commandNames(w).some((n) => JQ_LIKE.has(n)))) {
+      return false;
+    }
+    return (
+      /(^|[^\w.-])(\$ENV|env|strenv)(?![\w-])/.test(flat) ||
+      /(^|[\s;(|])(include|import)\s/.test(flat) ||
+      /(^|\s)(-[a-zA-Z]*f|--from-file)(\s|=|$)/.test(flat)
+    );
+  });
 }
 
 /** Lesende Programme, die ihre Argumente als Dateien öffnen (echo und printf nicht). */
@@ -548,6 +640,25 @@ function startsClaude([first, ...rest]) {
   return false;
 }
 
+/** find-Aktionen, die Dateien schreiben, löschen oder Programme starten. */
+const FIND_ACTIONS = new Set(
+  '-fprint -fprint0 -fprintf -fls -delete -exec -execdir -ok -okdir'.split(' '),
+);
+
+/** Ruft dieser Befehl (auch über `xargs find`) find mit schreibender oder ausführender Aktion auf? */
+function usesFindAction([first, ...rest]) {
+  const names = commandNames(first);
+  const finds =
+    names.includes('find') || (names.includes('xargs') && rest.some((w) => w === 'find'));
+  return finds && rest.some((w) => FIND_ACTIONS.has(unquote(w)));
+}
+
+/** Pfade, die `git checkout <ref> -- <pfad>` oder `git restore --source <ref> <pfad>` überschreiben würden. */
+function gitRestoreOperands(g) {
+  const restoresFromRef = g.sub === 'restore' && g.args.some((a) => /^(--source(=|$)|-s)/.test(a));
+  return g.sub === 'checkout' || restoresFromRef ? g.args.filter((a) => !a.startsWith('-')) : [];
+}
+
 function touchesSecrets(cmd, inSecretDir) {
   const targets = outputTargets(cmd);
   const inputs = inputTargets(cmd);
@@ -572,8 +683,10 @@ function touchesSecrets(cmd, inSecretDir) {
 const CD = /^(cd|pushd|set-location|sl)\b/i;
 const BARE_CD = /^[\s({]*(?:(?:builtin|command)\s+)*(?:cd|pushd)\s*[)}]*$/;
 const SECRET_PARENT_DIR = /(^|\/)\.(config|local(\/share)?)\/?$/;
+/** Ist das ein `cd`, auch in Klammern, `{`, nach `!`, `then` oder hinter `builtin`/`command`? */
+const startsCd = (cmd) => CD.test(commandWords(cmd)[0]?.[0] ?? '');
 const isSecretDirCd = (cmd) =>
-  CD.test(cmd) &&
+  startsCd(cmd) &&
   words(cmd)
     .slice(1)
     .some((w) => isSecretPath(w) || pathForms(w).some((f) => SECRET_PARENT_DIR.test(f)));
@@ -581,15 +694,24 @@ const isSecretDirCd = (cmd) =>
 /** `cd` in .claude/, .github/ oder .git/ (Worktrees unter .claude/worktrees/<name> zählen nicht). */
 const PROTECTED_DIR = /(^|\/)\.(claude|github|git)(\/|$)/;
 const isProtectedDirCd = (cmd) =>
-  CD.test(cmd) &&
+  startsCd(cmd) &&
   (words(cmd)
     .slice(1)
     .some((w) => pathForms(w).some((f) => PROTECTED_DIR.test(normalizePath(`${f}/`, '')))) ||
     isDynamicCd(cmd));
-/** `cd` mit Platzhalter oder Variable (außer $HOME und dem eigenen Repo-Root): Ziel nicht prüfbar. */
+/** Ordner mit Regeln oder Git-Daten; ein Platzhalter, der mit `*` oder `?` beginnt, trifft keine Punkt-Namen. */
+const PROTECTED_DOT_DIRS = ['.claude', '.github', '.git', '.config', '.local'];
+/**
+ * `cd` mit Variable, `{a,b}` oder Platzhalter (außer $HOME und dem eigenen Repo-Root): Ziel nicht prüfbar.
+ * Reine Platzhalter wie `cd src/*` können keinen Punkt-Ordner treffen und bleiben erlaubt.
+ */
 function isDynamicCd(cmd) {
   const target = cdTarget(cmd);
-  return target !== undefined && DYNAMIC_PATH.test(target) && !HOME_PATH.test(target);
+  if (target === undefined || !DYNAMIC_PATH.test(target) || HOME_PATH.test(target)) return false;
+  if (/[$`{]|^~[^/]/.test(target)) return true;
+  return target
+    .split('/')
+    .some((seg) => !/^[*?]/.test(seg) && segmentCouldMatch(seg, PROTECTED_DOT_DIRS));
 }
 
 /** Teilt eine Befehlszeile grob in Einzelbefehle (&&, ||, ;, |, einzelnes &, Zeilenumbruch). */
@@ -806,6 +928,7 @@ function assignmentValues(cmd) {
 /** Ziel von cd/pushd (auch mit `builtin`, `command`, `eval`, `exec` davor). */
 function cdTarget(cmd) {
   const words = rawWords(cmd.replace(OWN_TOPLEVEL, '/repo'));
+  while (/^[({!]+$/.test(words[0] ?? '')) words.shift();
   while (/^(builtin|command|eval|exec)$/.test(words[0]?.replace(/^[({]+/, '') ?? '')) words.shift();
   const first = words[0]?.replace(/^[({]+/, '');
   if (first !== 'cd' && first !== 'pushd') return undefined;
@@ -1176,6 +1299,20 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
 
     if (/\bsudo\b/.test(cmd)) {
       return deny('sudo ist verboten.');
+    }
+
+    if (commandWords(cmd).some(usesFindAction)) {
+      return deny(
+        'find mit -fprint, -fprintf, -fls, -delete, -exec, -execdir, -ok oder -okdir ist verboten (schreibt oder startet Programme).',
+      );
+    }
+
+    if (
+      gits.some((g) => gitRestoreOperands(g).some((p) => writeTargetProtected(p, cwds, realPaths)))
+    ) {
+      return deny(
+        'git checkout und git restore --source auf geschützte Dateien (.claude/, .github/, CLAUDE.md, SECURITY.md, LICENSE) sind verboten.',
+      );
     }
 
     if (commandWords(cmd).some(startsClaude)) {

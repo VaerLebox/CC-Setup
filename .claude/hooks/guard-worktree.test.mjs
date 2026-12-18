@@ -340,3 +340,189 @@ describe('#306 Agenten starten kein claude', () => {
     }
   });
 });
+
+describe('#289 find, checkout/restore und weitere Lücken aus den Reviews', () => {
+  it('AK-1: sperrt find mit schreibenden oder ausführenden Aktionen (je Option)', () => {
+    for (const cmd of [
+      'find . -fprint CLAUDE.md',
+      'find . -fprint0 out.txt',
+      'find . -fprintf out.txt "%p"',
+      'find . -fls out.txt',
+      'find .claude -delete',
+      'find . -name x -delete',
+      'find . -exec cp {} CLAUDE.md \\;',
+      'find . -execdir rm {} \\;',
+      'find . -ok rm {} \\;',
+      'find . -okdir rm {} \\;',
+      "find . '-exec' true ';'",
+      'timeout 5 find . -delete',
+      'echo . | xargs find -delete',
+      'echo $(find . -delete)',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('AK-3: normale find-Suchen bleiben erlaubt', () => {
+    for (const cmd of [
+      'find . -name "*.ts"',
+      'find apps -type f -name "*.mjs" -newer package.json',
+      'find . -maxdepth 2 -type d -print',
+      'find . -name x | wc -l',
+      'git commit -m "docs: find -exec erklärt"',
+      'echo find -delete',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('AK-2: sperrt git checkout und restore --source auf geschützte Dateien', () => {
+    for (const cmd of [
+      'git checkout -- CLAUDE.md',
+      'git checkout main -- .claude/hooks/guard-rules.mjs',
+      'git checkout HEAD~1 -- .github/workflows/ci.yml',
+      'git checkout main CLAUDE.md',
+      'git checkout origin/main -- SECURITY.md LICENSE',
+      'git checkout -- .claude',
+      'git restore --source=main CLAUDE.md',
+      'git restore --source main -- .claude/settings.json',
+      'git restore -s main .github/',
+      'git restore --source=HEAD~1 --staged --worktree CLAUDE.md',
+      'git -C . checkout main -- CLAUDE.md',
+      'git checkout main -- ../../hooks/guard-rules.mjs',
+      'cd ../../.. && git checkout main -- CLAUDE.md',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('AK-2: normale checkout- und restore-Aufrufe bleiben erlaubt', () => {
+    for (const cmd of [
+      'git checkout -b feat/289-x',
+      'git checkout feat/289-x',
+      'git checkout main -- apps/web/src/a.ts',
+      'git checkout -- src/a.ts',
+      'git restore src/a.ts',
+      'git restore --staged src/a.ts',
+      'git restore --source=main src/a.ts',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('S10: cp, mv, install und ln in Klammern, Blöcken, if und hinter Wrappern', () => {
+    for (const cmd of [
+      '(cp a ../../hooks/x)',
+      '(cp a CLAUDE.md)',
+      '{ cp a CLAUDE.md; }',
+      '! cp a CLAUDE.md',
+      'if true; then cp a CLAUDE.md; fi',
+      'while false; do mv a CLAUDE.md; done',
+      'timeout 5 cp a CLAUDE.md',
+      'nice -n5 mv a SECURITY.md',
+      'nice -n 5 install a LICENSE',
+      'env X=1 ln -s a CLAUDE.md',
+      '(ln -s a ../../hooks/link)',
+      'echo $(cp a CLAUDE.md)',
+      'echo `mv a CLAUDE.md`',
+      '(sed -i s/a/b/ CLAUDE.md)',
+      'time cp a CLAUDE.md',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+    }
+    for (const cmd of ['(cp a b)', '{ mv a b; }', 'timeout 5 cp a b', 'if true; then cp a b; fi']) {
+      assert.equal(decision(inWt(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('S3-Rest: cd mit Platzhalter in Klammern oder Block macht Schreiben unprüfbar', () => {
+    for (const cmd of [
+      '(cd .c* && echo x > settings.json)',
+      '{ cd .cl*; echo x > settings.json; }',
+      '(cd $D && echo x > settings.json)',
+      '(cd .claude && echo x > settings.json)',
+      'if cd .git; then echo x > config; fi',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('Fehlalarm: cd mit reinem Platzhalter (src/*) erlaubt weiter Schreiben', () => {
+    for (const cmd of [
+      'cd src/* && echo x > a.txt',
+      'cd * && echo x > a.txt',
+      'cd apps/?? && echo x > a.txt',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'allow', cmd);
+    }
+    assert.equal(decision(inWt('cd .* && echo x > a.txt')), 'deny');
+  });
+
+  it('S11: /proc/self/env*, jq include/import, gojq/yq mit env und tar auf Platzhalter', () => {
+    for (const cmd of [
+      'cat /proc/self/env*',
+      'cat /proc/self/environ*',
+      'head -c 100 /proc/self/e?viron',
+      'jq -n \'include "x"; .\'',
+      'jq -n \'import "a" as a; .\'',
+      'jq -n \'include "x" {search: "."}; .\'',
+      'gojq -n env',
+      "yq -n 'env(HOME)'",
+      "yq -n 'strenv(HOME)'",
+      "jaq -n 'env'",
+      'tar cf - .e*',
+      'tar cf x.tar .env',
+      'zip x.zip .env',
+      'rsync .env /tmp/x',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+    }
+    for (const cmd of ['tar cf x.tar apps', 'jq .name package.json', 'yq .name package.yaml']) {
+      assert.equal(decision(inWt(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('R11: > mit $VAR und $( im selben Text in Anführungszeichen ist keine Umleitung', () => {
+    for (const cmd of [
+      'echo "a > $VAR und $(date)"',
+      'echo "x > $HOME/f `date`"',
+      'git commit -m "feat: a > $B und $(x)"',
+      "echo 'a > $B $(x)'",
+      'echo hi # a > $VAR und $(x)',
+      'echo hi # a > b `x`',
+      'echo "$(date)" "a > b"',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'allow', cmd);
+    }
+    for (const cmd of [
+      'echo "$(echo x > CLAUDE.md)"',
+      'echo "a" "$(echo x > CLAUDE.md)"',
+      'echo "`echo x > CLAUDE.md`"',
+      'echo "$(echo "a" > CLAUDE.md)"',
+      'echo "$(echo "x" "$(echo y > CLAUDE.md)")"',
+      'echo hi # c\necho x > CLAUDE.md',
+      'echo \\# > CLAUDE.md',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('R12: jq-Prüfung gilt je Teilbefehl, nicht für die ganze Zeile', () => {
+    for (const cmd of [
+      'jq . a.json && echo env',
+      'jq .name package.json | grep env',
+      'jq -r .a x.json; env | wc -l',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'allow', cmd);
+    }
+    for (const cmd of [
+      "jq -n '. | env'",
+      "jq -n 'x' && jq -n 'env'",
+      'echo "$(jq -n env)"',
+      'jq -n "a\\" ; env"',
+      "jq -n 'env",
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+    }
+  });
+});
