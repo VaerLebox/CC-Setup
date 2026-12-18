@@ -101,6 +101,9 @@ node scripts/brain.mjs learn "<agent>"   < Text auf stdin   (Lernpunkt anhängen
   nur bei `agent_type` `moderator` (gleiches Muster wie AK-16 im Bedrohungsmodell). Grund:
   Spezialisten lesen Webseiten und fremde Issues und könnten per eingeschleuster Anweisung falsche
   „Vorlieben“ für andere Agenten hinterlegen.
+- **Pflicht in #292:** Diese Wächter-Regel ist verbindlicher Bestandteil von #292 und kein
+  optionaler Zusatz. Ohne sie darf `learn` nicht freigeschaltet werden; #292 gilt erst als fertig,
+  wenn ein Test belegt, dass Aufrufe von anderen `agent_type`s blockiert werden.
 - **Wann schreibt der Moderator:**
   - Marc korrigiert ein Ergebnis oder äußert eine Vorliebe, die über den Einzelfall hinaus gilt
     („grundsätzlich“, „immer“, „lieber“, oder dieselbe Korrektur zum zweiten Mal).
