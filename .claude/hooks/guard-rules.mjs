@@ -211,9 +211,12 @@ export function checkEdit({ toolName, filePath, agentType, projectDir }) {
       'Dateien mit Geheimnissen (.env, Schlüssel) dürfen Agenten nicht anlegen oder ändern.',
     );
   }
-  if (PROTECTED_PATHS.some((re) => re.test(rel))) {
+  // Ebenso der echte Pfad: ein Symlink im Worktree auf .claude/ des Haupt-Checkouts ist geschützt.
+  const real = normalizePath(resolveExistingParent(filePath, projectDir), '');
+  const hit = [rel, real].find((p) => PROTECTED_PATHS.some((re) => re.test(p)));
+  if (hit !== undefined) {
     return ask(
-      `${rel} gehört zu den Regeln des Systems (.claude/, .github/, CLAUDE.md). Änderungen daran brauchen Marcs Zustimmung.`,
+      `${hit} gehört zu den Regeln des Systems (.claude/, .github/, CLAUDE.md). Änderungen daran brauchen Marcs Zustimmung.`,
     );
   }
   return null;
@@ -391,18 +394,73 @@ const inputTargets = (cmd) =>
     stripClosers(m[1]),
   );
 
-/** Ziel (letztes Nicht-Options-Wort oder -t Wert) von cp, mv, install und ln. */
+/**
+ * Ziel (letztes Nicht-Options-Wort oder -t Wert) von cp, mv und install. Bei ln zählen alle Operanden:
+ * der Link-Inhalt (`ln -s /…/.claude/hooks x`) ist ebenfalls ein Weg auf geschützte Pfade.
+ */
 function copyTargets(cmd) {
-  if (!leadingCommands(cmd).some((n) => COPY_COMMANDS.has(n))) return [];
+  const names = leadingCommands(cmd);
+  if (!names.some((n) => COPY_COMMANDS.has(n))) return [];
   const ws = cmd.split(/\s+/).filter(Boolean);
   const plain = ws.filter((w) => !w.startsWith('-'));
   const tIdx = ws.findIndex((w) => /^(-t|--target-directory)$/.test(w));
   const optValue = ws.filter((w) => /^--target-directory=/.test(w)).map((w) => w.slice(19));
-  return [plain[plain.length - 1], tIdx >= 0 ? ws[tIdx + 1] : '', ...optValue]
-    .filter(Boolean)
-    .map(stripClosers);
+  const main = names.includes('ln') ? plain : [plain[plain.length - 1]];
+  return [...main, tIdx >= 0 ? ws[tIdx + 1] : '', ...optValue].filter(Boolean).map(stripClosers);
 }
 const COPY_COMMANDS = new Set(['cp', 'mv', 'install', 'ln']);
+
+/** Dateien von `sed -i` (alle Operanden; das Skript ist der erste, wenn es kein -e/-f gibt). */
+function sedTargets(cmd) {
+  const ws = cmd.split(/\s+/).filter(Boolean);
+  const at = ws.findIndex((w) => commandNames(w).includes('sed'));
+  const rest = at < 0 ? [] : ws.slice(at + 1);
+  const inPlace = rest.some((w) => /^(-[a-zA-Z]*i|--in-place)/.test(w));
+  if (!inPlace || !leadingCommands(cmd).includes('sed')) return [];
+  const operands = [];
+  let hasScript = false;
+  for (let i = 0; i < rest.length; i++) {
+    if (/^(-e|-f|--expression|--file)$/.test(rest[i])) {
+      hasScript = true;
+      i += 1;
+    } else if (/^--(expression|file)=/.test(rest[i])) hasScript = true;
+    else if (!rest[i].startsWith('-')) operands.push(rest[i]);
+  }
+  return (hasScript ? operands : operands.slice(1)).map(stripClosers);
+}
+
+const toSlashes = (p) => String(p ?? '').replace(/\\/g, '/');
+const isAbsolutePath = (p) => p.startsWith('/') || /^[a-z]:\//i.test(p);
+/** Löst p gegen cwd auf (nur Zeichenketten) und normalisiert `..` sowie doppelte Schrägstriche. */
+const resolveAgainst = (cwd, p) => path.posix.normalize(isAbsolutePath(p) ? p : `${cwd}/${p}`);
+
+/**
+ * Neues virtuelles Arbeitsverzeichnis nach `cd <target>`. null = nicht bestimmbar (Variable,
+ * Platzhalter, `~`, `-`, bloßes `cd`); undefined bleibt undefined (Hook-Eingabe ohne cwd).
+ */
+function nextCwd(cwd, target) {
+  if (cwd === undefined) return undefined;
+  const t = target === undefined ? '' : toSlashes(unescape(unquote(target)));
+  if (cwd === null || t === '' || t === '-' || DYNAMIC_PATH.test(t)) return null;
+  return resolveAgainst(cwd, t);
+}
+
+/**
+ * Zeigt ein Schreibziel auf einen geschützten Pfad? Geprüft werden der Rohtext, der gegen die
+ * Arbeitsverzeichnisse aufgelöste Pfad (`../../hooks/x` aus einem Worktree) und der echte Pfad (Symlinks).
+ */
+function writeTargetProtected(target, cwds, realPaths) {
+  const hits = (c) => isProtectedPath(c) || isProtectedPath(`${c}/`);
+  if (hits(target)) return true;
+  const plain = toSlashes(unescape(unquote(target)));
+  if (plain === '' || plain.startsWith('~') || hasUnverifiableTarget(target)) return false;
+  return cwds.some((cwd) => {
+    const resolved = resolveAgainst(cwd, plain);
+    if (hits(resolved)) return true;
+    if (!realPaths.has(resolved)) realPaths.set(resolved, resolveExistingParent(resolved, ''));
+    return hits(realPaths.get(resolved));
+  });
+}
 
 /**
  * Liest jq Umgebungsvariablen (`env`, `$ENV`) oder ein Programm aus einer Datei (-f)?
@@ -442,6 +500,7 @@ function touchesSecrets(cmd, inSecretDir) {
 }
 
 const CD = /^(cd|pushd|set-location|sl)\b/i;
+const BARE_CD = /^[\s({]*(?:(?:builtin|command)\s+)*(?:cd|pushd)\s*[)}]*$/;
 const SECRET_PARENT_DIR = /(^|\/)\.(config|local(\/share)?)\/?$/;
 const isSecretDirCd = (cmd) =>
   CD.test(cmd) &&
@@ -825,6 +884,10 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
 
   let inSecretDir = false;
   let inProtectedDir = false;
+  // Arbeitsverzeichnis der Hook-Eingabe und das nach `cd` mitgeführte (undefined = nicht übergeben).
+  const startCwd = cwd === undefined || cwd === '' ? undefined : toSlashes(cwd);
+  let virtualCwd = startCwd;
+  const realPaths = new Map();
   for (const { cmd, gits } of commands) {
     const clean = cleanCommand(cmd);
 
@@ -978,10 +1041,18 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
         'Agenten lesen oder schreiben keine Geheimnis-Dateien (.env, Schlüssel, n8n.env, ~/.config/cc-setup).',
       );
     }
-    const writeTargets = [...outputTargets(cmd), ...copyTargets(maskQuotedRedirects(cmd))];
-    if (writeTargets.some((t) => isProtectedPath(t) || isProtectedPath(`${t}/`))) {
+    const masked = maskQuotedRedirects(cmd);
+    const writeTargets = [...outputTargets(cmd), ...copyTargets(masked), ...sedTargets(masked)];
+    const cwds = [...new Set([startCwd, virtualCwd].filter((c) => typeof c === 'string'))];
+    if (writeTargets.some((t) => writeTargetProtected(t, cwds, realPaths))) {
       return deny(
-        'Umleitungen, tee, cp und mv auf geschützte Dateien (.claude/, .github/, CLAUDE.md, SECURITY.md, LICENSE) sind verboten.',
+        'Umleitungen, tee, cp, mv, ln und sed -i auf geschützte Dateien (.claude/, .github/, CLAUDE.md, SECURITY.md, LICENSE) sind verboten, auch über `..` oder Symlinks aus dem Worktree hinaus.',
+      );
+    }
+    // Nach `cd $VAR` oder `cd ~` ist das Arbeitsverzeichnis unbekannt: `..` im Ziel ist nicht prüfbar.
+    if (virtualCwd === null && writeTargets.some((t) => /(^|[\\/])\.\.([\\/]|$)/.test(t))) {
+      return deny(
+        'Nach `cd` mit Variable oder Platzhalter sind Schreibziele mit `..` nicht prüfbar.',
       );
     }
     if (writeTargets.some(hasUnverifiableTarget)) {
@@ -994,6 +1065,15 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
     }
     if (isProtectedDirCd(cmd)) inProtectedDir = true;
     if (isSecretDirCd(cmd)) inSecretDir = true;
+    if (BARE_CD.test(cmd) || cdTarget(cmd) !== undefined) {
+      virtualCwd = nextCwd(virtualCwd, cdTarget(cmd));
+      if (
+        typeof virtualCwd === 'string' &&
+        PROTECTED_DIR.test(normalizePath(`${virtualCwd}/`, ''))
+      ) {
+        inProtectedDir = true;
+      }
+    }
 
     if (/\bsudo\b/.test(cmd)) {
       return deny('sudo ist verboten.');
