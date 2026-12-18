@@ -107,6 +107,72 @@ describe('checkBash', () => {
     }
   });
 
+  it('sperrt Lesen von Geheimnissen mit allen erlaubten Lese-Helfern (#71)', () => {
+    for (const cmd of [
+      'jq -R . .env',
+      'diff /dev/null .env',
+      'cut -c1- apps/web/.env.local',
+      'tr a a < .env',
+      'head -n 5 .env',
+      'tail n8n.env',
+      'wc -c .env.production',
+      'cat < .env',
+      'cat ~/.config/cc-setup/n8n.env',
+      'head ~/.local/share/cc-setup/n8n-raw/x.json',
+      'grep -r KEY ~/.config/cc-setup/',
+      'cat "$HOME/.config/cc-setup/n8n.env"',
+      'echo $(cat .env)',
+      'jq . --argfile x=.env',
+      'cat secrets/server.key',
+      'cd ~/.config/cc-setup && head n8n.env',
+      'cd ~/.config/cc-setup && head *',
+      'cd ~/.local/share/cc-setup/n8n-raw; cat x.json',
+      'cd ~/.config/cc-setup && tr a a < file',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('sperrt Ausgabeumleitung auf Geheimnis- und geschützte Dateien (#71)', () => {
+    for (const cmd of [
+      'echo x > .env',
+      'echo x >> apps/web/.env.local',
+      'echo x | tee .env',
+      'echo x | tee -a n8n.env',
+      'echo x > ~/.config/cc-setup/n8n.env',
+      'echo x > CLAUDE.md',
+      'echo x >> .claude/settings.json',
+      'echo x > .github/CODEOWNERS',
+      'echo x >SECURITY.md',
+      'echo x | tee LICENSE',
+      'echo x 2> .claude/hooks/guard.mjs',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('erlaubt normale Nutzung der Lese-Helfer und Umleitungen (#71)', () => {
+    for (const cmd of [
+      'cat .env.example',
+      'echo x > .env.example',
+      'head -n 5 package.json',
+      'cat < README.md',
+      'wc -l src/a.ts | sort | uniq',
+      'jq . package.json',
+      'diff a.txt b.txt',
+      'grep -r foo packages/shared/src',
+      'grep x node_modules/@cc-setup/shared/package.json',
+      'cd apps/web && head index.ts',
+      'echo hi > out.txt',
+      'echo hi > /dev/null 2>&1',
+      'pnpm test 2>&1 | tail -n 20',
+      'cat .claude/settings.json',
+      'tr a-z A-Z <<EOF',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+  });
+
   it('lässt den Moderator nicht committen oder pushen', () => {
     assert.equal(decision(bash('git commit -m x', { agentType: 'moderator' })), 'deny');
     assert.equal(decision(bash('git push -u origin feat/1-x', { agentType: 'moderator' })), 'deny');
@@ -489,6 +555,39 @@ describe('checkEdit', () => {
     assert.equal(decision(edit('/repo/.env')), 'deny');
     assert.equal(decision(edit('/repo/apps/pc-server/.env.local')), 'deny');
     assert.equal(decision(edit('/repo/certs/server.key')), 'deny');
+  });
+
+  it('sperrt alle .env-Varianten außer exakt .env.example (#71)', () => {
+    for (const f of ['.env.example.bak', 'x.env', '.env.local', 'apps/web/prod.env']) {
+      assert.equal(decision(edit(`/repo/${f}`)), 'deny', f);
+    }
+    assert.equal(decision(edit('/repo/apps/web/.env.example')), 'allow');
+  });
+
+  it('blockiert Symlinks, die auf Geheimnisse zeigen (#71)', () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'guard-env-')));
+    try {
+      fs.writeFileSync(path.join(dir, '.env'), 'SECRET=1');
+      fs.writeFileSync(path.join(dir, 'plain.txt'), 'x');
+      fs.symlinkSync(path.join(dir, '.env'), path.join(dir, '.env.example'));
+      fs.mkdirSync(path.join(dir, 'sub'));
+      fs.symlinkSync(path.join(dir, 'missing'), path.join(dir, 'sub', '.env.example'));
+      const run = (f) =>
+        checkEdit({
+          toolName: 'Write',
+          filePath: path.join(dir, f),
+          agentType: 'backend',
+          projectDir: dir,
+        });
+      assert.equal(decision(run('.env.example')), 'deny');
+      assert.equal(decision(run(path.join('sub', '.env.example'))), 'deny');
+      assert.equal(decision(run('plain.txt')), 'allow');
+    } catch (error) {
+      if (error?.code === 'EPERM') return; // Windows ohne Symlink-Recht
+      throw error;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('verbietet dem Moderator jede Dateiänderung', () => {

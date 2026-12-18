@@ -12,6 +12,19 @@ describe('Erlaubnisregeln in settings.json', () => {
     assert.deepEqual(nodeScriptRules, ['Bash(node scripts/lobby-board.mjs *)']);
   });
 
+  it('erlaubt nur lesende Shell-Helfer, keine schreibenden oder code-ausführenden (#71)', () => {
+    const { allow } = JSON.parse(readFileSync(SETTINGS, 'utf8')).permissions;
+    for (const cmd of ['cd', 'echo', 'head', 'tail', 'wc', 'cut', 'tr', 'jq', 'diff']) {
+      assert.ok(allow.includes(`Bash(${cmd} *)`), cmd);
+    }
+    for (const rule of ['Bash(git ls-tree*)', 'Bash(git merge-base*)']) {
+      assert.ok(allow.includes(rule), rule);
+    }
+    for (const cmd of ['sed', 'awk', 'xargs', 'bash', 'sh', 'rm', 'curl', 'sort', 'uniq']) {
+      assert.ok(!allow.some((r) => r.startsWith(`Bash(${cmd} `) || r === `Bash(${cmd}*)`), cmd);
+    }
+  });
+
   it('verbietet Zugriff auf Discord-Kanal-Ordner, Skill discord:access und riskante Werkzeuge (AK-3)', () => {
     const { deny } = JSON.parse(readFileSync(SETTINGS, 'utf8')).permissions;
     for (const rule of [
