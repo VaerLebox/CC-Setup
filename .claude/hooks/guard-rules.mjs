@@ -370,8 +370,9 @@ function leadingCommands(cmd) {
       .replace(/^(\w+=\S*\s+)*/, '')
       .split(/\s+/)
       .filter(Boolean);
-    while (toks.length > 1 && WRAPPERS.has(commandNames(toks[0])[0])) toks.shift();
-    return toks.length ? commandNames(toks[0]) : [];
+    let i = 0;
+    while (i < toks.length - 1 && WRAPPERS.has(commandNames(toks[i])[0])) i += 1;
+    return toks.length ? commandNames(toks[i]) : [];
   });
 }
 
