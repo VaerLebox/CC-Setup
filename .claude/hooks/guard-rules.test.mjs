@@ -247,6 +247,87 @@ describe('checkBash', () => {
     }
   });
 
+  it('R6: erlaubt > und $ in Anführungszeichen (#71)', () => {
+    for (const cmd of [
+      'echo "a > $b"',
+      'git commit -m "fix: a > $x"',
+      'echo \'a > b\' && echo "x < y"',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'allow', cmd);
+    }
+    for (const cmd of ['echo x > "CLAUDE.md"', 'echo "$(echo x > CLAUDE.md)"', 'cp x "$D/y"']) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('S1: sperrt Platzhalter hinter Wrappern, Gruppen und Substitution (#71)', () => {
+    for (const cmd of [
+      'timeout 5 head .e*',
+      'time -p head .e*',
+      'env -i head .e*',
+      'nice -n 5 head .e*',
+      '(cat .e*)',
+      '! head .e*',
+      'if true; then head .e*; fi',
+      'head .en$(echo v)',
+      'head .en`echo v`',
+      'cat -- "$(echo .e)nv"',
+      'cat .[[:alpha:]]nv',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('S7: schließende Klammern und Backticks am Schreibziel (#71)', () => {
+    for (const cmd of [
+      '(echo x > CLAUDE.md)',
+      '$(echo x > SECURITY.md)',
+      'echo a | (tee LICENSE)',
+      'echo x > `echo CLAUDE.md`',
+      '{ echo x > LICENSE; }',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('(echo x > out.txt)')), 'allow');
+  });
+
+  it('S8: .. hebelt die Worktree-Ausnahme nicht aus (#71)', () => {
+    for (const cmd of [
+      'echo x > .claude/worktrees/../settings.json',
+      'echo x | tee .claude/worktrees/../settings.json',
+      'cd .claude/worktrees/.. && echo x > settings.json',
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('echo x > .claude/worktrees/agent-1/out.txt')), 'allow');
+  });
+
+  it('S3: cd mit Platzhalter oder Variable gilt als geschütztes Verzeichnis (#71)', () => {
+    for (const cmd of ['cd .cl* && echo x > settings.json', 'cd $D && echo x > settings.json']) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('cd apps/web && echo x > out.txt')), 'allow');
+    assert.equal(
+      decision(bash('cd "$(git rev-parse --show-toplevel)" && echo x > out.txt')),
+      'allow',
+    );
+  });
+
+  it('S5: jq mit env in jeder Schreibweise, jq -f und /proc/*/environ (#71)', () => {
+    for (const cmd of [
+      "jq -n '.|env'",
+      'jq -n "e""nv"',
+      "jq -n 'en''v'",
+      'jq -f prog.jq x.json',
+      'jq --from-file prog.jq x.json',
+      'cat /proc/self/environ',
+      "tr '\\0' '\\n' < /proc/self/environ",
+    ]) {
+      assert.equal(decision(bash(cmd)), 'deny', cmd);
+    }
+    assert.equal(decision(bash('jq .name package.json')), 'allow');
+  });
+
   it('lässt den Moderator nicht committen oder pushen', () => {
     assert.equal(decision(bash('git commit -m x', { agentType: 'moderator' })), 'deny');
     assert.equal(decision(bash('git push -u origin feat/1-x', { agentType: 'moderator' })), 'deny');
@@ -613,6 +694,11 @@ describe('checkEdit', () => {
     assert.equal(decision(edit('/repo/apps/pc-server/src/index.ts')), 'allow');
     assert.equal(decision(edit('/repo/.claude/worktrees/agent-1/apps/web/src/a.ts')), 'allow');
     assert.equal(decision(edit('/repo/.env.example')), 'allow');
+  });
+
+  it('S8: .. hebelt die Worktree-Ausnahme nicht aus (#71)', () => {
+    assert.equal(decision(edit('/repo/.claude/worktrees/../settings.json')), 'ask');
+    assert.equal(decision(edit('/repo/.claude/worktrees/agent-1/../../settings.json')), 'ask');
   });
 
   it('fragt bei Regeldateien nach', () => {
