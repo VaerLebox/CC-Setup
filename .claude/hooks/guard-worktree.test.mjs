@@ -247,13 +247,13 @@ describe('#305 git config und die Datei .git im Worktree', () => {
         assert.equal(decision(result), 'deny', `${toolName} ${filePath}`);
       }
     }
-    const config = checkEdit({
+    const ignored = checkEdit({
       toolName: 'Edit',
       filePath: `${WT}/.gitignore`,
       agentType: 'backend',
       projectDir: ROOT,
     });
-    assert.equal(decision(config), 'allow');
+    assert.equal(decision(ignored), 'allow');
   });
 
   it('AK-2: Shell-Schreiben auf die Datei .git ist verboten', () => {
@@ -502,6 +502,8 @@ describe('#289 find, checkout/restore und weitere Lücken aus den Reviews', () =
       'echo "$(echo "x" "$(echo y > CLAUDE.md)")"',
       'echo hi # c\necho x > CLAUDE.md',
       'echo \\# > CLAUDE.md',
+      'echo "a; b" > CLAUDE.md',
+      "echo 'a && b' > CLAUDE.md",
     ]) {
       assert.equal(decision(inWt(cmd)), 'deny', cmd);
     }
@@ -524,5 +526,112 @@ describe('#289 find, checkout/restore und weitere Lücken aus den Reviews', () =
     ]) {
       assert.equal(decision(inWt(cmd)), 'deny', cmd);
     }
+  });
+});
+
+describe('Laufzeit der neuen Prüfungen', () => {
+  it('wertet lange Befehle mit den neuen Mustern in linearer Zeit aus', () => {
+    const units = [
+      'find ',
+      'cd .. ',
+      'echo a > b ',
+      'jq ',
+      '"a ',
+      '`',
+      '# ',
+      'sed -i ',
+      "<<'X'\n",
+      'timeout 5 ',
+      'ln -s a ',
+    ];
+    for (const unit of units) {
+      const cmd = unit.repeat(Math.floor((64 * 1024) / unit.length));
+      const start = performance.now();
+      inWt(cmd);
+      inWt(cmd, { agentType: 'moderator' });
+      assert.ok(performance.now() - start < 3000, JSON.stringify(unit));
+    }
+  });
+});
+
+describe('#309 Heredoc-Text bei gh issue/pr ist keine Shell', () => {
+  const TEXT = 'Siehe .claude/worktrees/<name>/CLAUDE.md und <name>.key sowie <name>.env';
+  const gh = (head, body, delimiter = "'EOF'", tail = ')"') =>
+    `${head} "$(cat <<${delimiter}\n${body}\nEOF\n${tail}`;
+
+  it('AK-1: Text im Heredoc mit Begrenzer in Anführungszeichen wird nicht geprüft', () => {
+    for (const head of [
+      'gh issue create --title t --body',
+      'gh issue comment 5 --body',
+      'gh issue edit 5 --body',
+      'gh pr create --draft --title t --body',
+      'gh pr comment 5 --body',
+      'gh pr edit 5 --body',
+      'FOO=1 gh pr create --title t --body',
+    ]) {
+      for (const delimiter of ["'EOF'", '"EOF"', '\\EOF']) {
+        assert.equal(decision(inWt(gh(head, TEXT, delimiter))), 'allow', `${head} ${delimiter}`);
+      }
+    }
+    const withDash =
+      'gh pr create --title t --body "$(cat <<-\'EOF\'\n\t.key > <name>.key\n\tEOF\n)"';
+    assert.equal(decision(inWt(withDash)), 'allow');
+    const bodyFile = `gh issue create --title t --body-file - <<'EOF'\n${TEXT}\nEOF`;
+    assert.equal(decision(inWt(bodyFile)), 'allow');
+  });
+
+  it('AK-1: Umleitungen außerhalb des Heredoc bleiben gesperrt', () => {
+    const head = 'gh issue create --title t --body';
+    for (const cmd of [
+      `${gh(head, TEXT, "'EOF'", ')" > CLAUDE.md')}`,
+      `${gh(head, TEXT)}\necho x > CLAUDE.md`,
+      `${gh(head, TEXT)}\ncat .env`,
+      `echo x > ../../hooks/x\n${gh(head, TEXT)}`,
+      `${gh(head, TEXT)} && echo x > .claude/settings.json`,
+      `gh issue create --title t --body "$(cat > CLAUDE.md <<'EOF'\n${TEXT}\nEOF\n)"`,
+      `gh issue create --title t --body "$(cat >> ${ROOT}/CLAUDE.md <<'EOF'\n${TEXT}\nEOF\n)"`,
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('Randfälle: mehrere Heredocs und cat > datei', () => {
+    const head = 'gh issue create --title t --body';
+    const two = `${gh(head, TEXT)}\n${gh('gh pr comment 5 --body', TEXT)}`;
+    assert.equal(decision(inWt(two)), 'allow');
+    const twoThenRedirect = `${two}\necho x > CLAUDE.md`;
+    assert.equal(decision(inWt(twoThenRedirect)), 'deny');
+    const catFile = `gh issue create --title t --body "$(cat > notes.txt <<'EOF'\n${TEXT}\nEOF\n)"`;
+    assert.equal(decision(inWt(catFile)), 'allow');
+  });
+
+  it('Der Heredoc wird nur bei gh issue/pr create|comment|edit mit cat gekürzt', () => {
+    for (const cmd of [
+      `cat <<'EOF' > CLAUDE.md\n${TEXT}\nEOF`,
+      `cat > CLAUDE.md <<'EOF'\n${TEXT}\nEOF`,
+      `bash <<'EOF'\necho x > CLAUDE.md\nEOF`,
+      `gh issue create --title t && bash <<'EOF'\necho x > CLAUDE.md\nEOF`,
+      `gh issue create --title t; bash <<'EOF'\necho x > CLAUDE.md\nEOF`,
+      `gh issue create --title t --body "$(bash <<'EOF'\necho x > CLAUDE.md\nEOF\n)"`,
+      `gh pr merge 5 --auto --squash <<'EOF'\necho x > CLAUDE.md\nEOF`,
+      `gh issue create --title t --body "$(cat <<'A' <<'B'\necho x > CLAUDE.md\nA\nB\n)"`,
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('R3: ohne Anführungszeichen am Begrenzer wird Befehlsersetzung im Text weiter geprüft', () => {
+    const head = 'gh issue create --title t --body';
+    for (const body of [
+      'Text $(echo x > CLAUDE.md) Ende',
+      'Text `echo x > CLAUDE.md` Ende',
+      'Text $(cp a ../../hooks/x) Ende',
+      'Text $(cat .env) Ende',
+      'Text $(claude -p x) Ende',
+    ]) {
+      assert.equal(decision(inWt(gh(head, body, 'EOF'))), 'deny', `ungequotet: ${body}`);
+      assert.equal(decision(inWt(gh(head, body, "'EOF'"))), 'allow', `gequotet: ${body}`);
+    }
+    assert.equal(decision(inWt(gh(head, 'Nur Text ohne Sonderzeichen', 'EOF'))), 'allow');
   });
 });

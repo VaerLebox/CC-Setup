@@ -400,7 +400,8 @@ function maskQuotedRedirects(cmd) {
       out += comment ? inertRedirect(ch) : ch;
     }
   }
-  return out;
+  // Ein offenes Anführungszeichen (Teilstück eines an `;` oder `&&` zerlegten Texts): nichts maskieren.
+  return stack.includes('s') || stack.includes('d') ? cmd : out;
 }
 
 /** Ersetzt $( … ) und Backtick-Paare durch ${S}, damit sie wie Variablen als Platzhalter behandelt werden. */
@@ -1024,13 +1025,67 @@ function writesGuardedVault(commands, cwd) {
   );
 }
 
+/** Heredoc-Operator `<<X`, `<<-X`, `<<'X'`, `<<"X"`, `<<\X` (nicht `<<<`). Gruppe 1 = `-`, 2 bis 4 = Begrenzer in Quotes. */
+const HEREDOC_OP = /(?<!<)<<(-?)\s*(?:'([^'\n]+)'|"([^"\n]+)"|\\(\w+)|\w+)/g;
+const GH_TEXT_COMMAND = /^(?:issue|pr)$/;
+const GH_TEXT_ACTION = /^(?:create|comment|edit)$/;
+
+/**
+ * Steht vor dem Heredoc nur `gh issue|pr create|comment|edit …` mit `cat` (oder `--body-file -`)? Dann ist
+ * der Heredoc-Text ein Text für GitHub und wird nicht ausgeführt. Befehlstrenner, Umleitungen (bis auf
+ * `cat > datei`) und Backticks vor dem Operator machen es unsicher (z. B. `gh … && bash <<'X'`).
+ */
+function isGhTextHeredoc(prefix) {
+  const head = prefix.replace(/\s>>?\s*\S+\s*$/, ' ');
+  if (/[;&|<>\x60]/.test(head)) return false;
+  const tokens = head.trim().split(/\s+/);
+  while (/^\w+=/.test(tokens[0] ?? '')) tokens.shift();
+  const last = (tokens.at(-1) ?? '').replace(/^["'$(]+/, '');
+  const readsStdin = last === 'cat' || (last === '-' && /^(--body-file|-F)$/.test(tokens.at(-2)));
+  return (
+    tokens[0] === 'gh' &&
+    GH_TEXT_COMMAND.test(tokens[1] ?? '') &&
+    GH_TEXT_ACTION.test(tokens[2] ?? '') &&
+    readsStdin
+  );
+}
+
+/**
+ * Entfernt den Text von Heredocs mit Begrenzer in Anführungszeichen bei `gh issue|pr create|comment|edit`:
+ * er ist Fließtext (`<name>/CLAUDE.md`, `<name>.key`), keine Shell. Die Zeile mit dem Operator und alles
+ * nach dem Begrenzer bleiben und werden geprüft. Heredocs ohne Anführungszeichen bleiben ganz erhalten
+ * (Befehlsersetzung im Text wird ausgeführt). Eine Zeile mit mehreren Heredocs wird nicht gekürzt.
+ */
+function stripGhHeredocBodies(text) {
+  if (!text.includes('<<')) return text;
+  const lines = text.split('\n');
+  const kept = [];
+  for (let i = 0; i < lines.length; i++) {
+    kept.push(lines[i]);
+    const ops = [...lines[i].matchAll(HEREDOC_OP)];
+    const delimiter = ops.length === 1 ? (ops[0][2] ?? ops[0][3] ?? ops[0][4]) : undefined;
+    if (delimiter === undefined || !isGhTextHeredoc(lines[i].slice(0, ops[0].index))) continue;
+    const indented = ops[0][1] === '-';
+    let end = i + 1;
+    while (
+      end < lines.length &&
+      (indented ? lines[end].replace(/^\t+/, '') : lines[end]) !== delimiter
+    ) {
+      end += 1;
+    }
+    i = end;
+  }
+  return kept.join('\n');
+}
+
 export function checkBash({ command, agentType, currentBranch, cwd }) {
-  const full = String(command ?? '');
+  const raw = String(command ?? '');
   const onMain = currentBranch === 'main' || currentBranch === 'master';
 
-  if (full.length > MAX_COMMAND_LENGTH) {
+  if (raw.length > MAX_COMMAND_LENGTH) {
     return deny('Der Befehl ist zu lang (über 64 KB). Teile ihn in kleinere Schritte auf.');
   }
+  const full = stripGhHeredocBodies(raw);
 
   // Pipe-Stücke einzeln prüfen (statt `curl[^|]*\|…`): lineare Laufzeit.
   const pipeParts = full.replace(/\|\|/g, ';').split('|');
@@ -1158,7 +1213,7 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
     }
 
     const readsConfig = gits.some(
-      (g) => g.sub === 'config' && g.args.some((a) => /^(--get\S*|--list|-l|--unset\S*)$/.test(a)),
+      (g) => g.sub === 'config' && g.args.some((a) => /^(--get\S*|--list|-l)$/.test(a)),
     );
     if (gits.length > 0 && HOOKS_PATH.test(clean) && !readsConfig) {
       return deny('core.hooksPath darf nicht gesetzt werden (Hooks bleiben aktiv).');
