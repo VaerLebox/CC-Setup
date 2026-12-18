@@ -10,7 +10,7 @@ const PROTECTED_PATHS = [
   /(^|\/)CLAUDE\.md$/,
   /(^|\/)SECURITY\.md$/,
   /(^|\/)LICENSE$/,
-  /(^|\/)\.git\/(config|hooks\/)/,
+  /(^|\/)\.git\/(config|hooks\/|worktrees\/|info\/)/,
   // Die Datei `.git` im Wurzelordner eines Worktrees verweist auf das Git-Verzeichnis.
   /(^|\/)\.git$/,
 ];
@@ -445,7 +445,7 @@ const WRAPPER_ARG = /^(-|\d+(\.\d+)?[smhd]?$|\w+=)/;
  * Schlüsselwörter (`then`), Zuweisungen und Wrapper (`timeout 5`, `nice -n5`, `env X=1`) sind übersprungen;
  * das erste Wort ist der aufgerufene Befehl.
  */
-function commandWords(cmd) {
+function commandWords(cmd, keepWrappers = false) {
   const starts = [cmd, ...[...cmd.matchAll(/(?:\$\(|\x60)\s*([^)\x60]*)/g)].map((m) => m[1])];
   return starts
     .map((start) => {
@@ -455,7 +455,7 @@ function commandWords(cmd) {
         const tok = toks[i].replace(/^[({!]+/, '');
         const name = commandNames(tok)[0];
         if (tok === '' || SHELL_KEYWORDS.has(tok) || /^\w+=/.test(tok)) continue;
-        if (!WRAPPERS.has(name) || i === toks.length - 1) {
+        if (keepWrappers || !WRAPPERS.has(name) || i === toks.length - 1) {
           toks[i] = tok;
           break;
         }
@@ -553,6 +553,69 @@ function writeTargetProtected(target, cwds, realPaths) {
   });
 }
 
+/** Programme, deren Operanden alle verändert, gelöscht oder verschoben werden. */
+const MUTATORS = new Set(['rm', 'unlink', 'rmdir', 'shred', 'truncate', 'touch', 'mv', 'patch']);
+
+/** Werte einer Option in Kurzform (`-C dir`, `-Cdir`) oder Langform (`--directory dir`, `--directory=dir`). */
+function optionValues(ws, short, long) {
+  return ws.flatMap((w, i) => {
+    if (w === short || w === long) return ws[i + 1] === undefined ? [] : [ws[i + 1]];
+    if (w.startsWith(`${long}=`)) return [w.slice(long.length + 1)];
+    if (!w.startsWith('--') && w.startsWith(short) && w.length > short.length) {
+      return [w.slice(short.length)];
+    }
+    return [];
+  });
+}
+const tarExtracts = (ws) =>
+  ws.some((w) => /^-[a-zA-Z]*x/.test(w) || /^--(extract|get)$/.test(w)) ||
+  /^[a-zA-Z]*x[a-zA-Z]*$/.test(ws[0] ?? '');
+
+/**
+ * Ziele weiterer schreibender Programme: `files` sind Dateien oder Ordner, die geändert werden, `dirs` sind
+ * Ordner, in die entpackt oder kopiert wird (dort kann auch ein Vorfahre des geschützten Ordners treffen).
+ */
+function mutationTargets(cmd) {
+  const files = [];
+  const dirs = [];
+  for (const [first, ...ws] of commandWords(cmd)) {
+    const names = commandNames(first);
+    const plain = ws.filter((w) => !w.startsWith('-'));
+    const is = (n) => names.includes(n);
+    if (names.some((n) => MUTATORS.has(n))) files.push(...plain);
+    if (is('dd')) files.push(...ws.filter((w) => w.startsWith('of=')).map((w) => w.slice(3)));
+    if (is('perl') && ws.some((w) => /^-[a-zA-Z]*i/.test(w))) files.push(...plain);
+    if (is('cp') && ws.some((w) => /^(-[a-zA-Z]*[sl]|--(symbolic-link|link))/.test(w))) {
+      files.push(...plain);
+    }
+    if (is('cp') && ws.some((w) => /^(-[a-zA-Z]*[rRa]|--recursive)/.test(w)))
+      dirs.push(plain.at(-1));
+    if (is('rsync')) {
+      files.push(plain.at(-1));
+      dirs.push(plain.at(-1));
+    }
+    if (is('tar') && tarExtracts(ws)) dirs.push(...optionValues(ws, '-C', '--directory'));
+    if (is('unzip')) dirs.push(...optionValues(ws, '-d', '--d-none'));
+  }
+  const clean = (list) => list.filter((t) => t !== undefined && t !== '').map(stripClosers);
+  return { files: clean(files), dirs: clean(dirs) };
+}
+
+const mainRootOf = (cwd) => /^(.*?)\/\.claude\/worktrees\/[^/]+/.exec(cwd)?.[1];
+
+/** Wie writeTargetProtected, aber auch Ordner, die `.claude/` des Haupt-Checkouts enthalten (`-d ../../..`). */
+function dirTargetProtected(target, cwds, realPaths) {
+  if (writeTargetProtected(target, cwds, realPaths)) return true;
+  const plain = toSlashes(unescape(unquote(target)));
+  if (plain === '' || plain.startsWith('~') || hasUnverifiableTarget(target)) return false;
+  return cwds.some((cwd) => {
+    const root = mainRootOf(cwd);
+    if (root === undefined) return false;
+    const resolved = resolveAgainst(cwd, plain).replace(/\/+$/, '');
+    return `${root}/.claude/`.startsWith(`${resolved}/`);
+  });
+}
+
 /**
  * Teilt eine Zeile an `;`, `&`, `|` und Zeilenumbruch, aber nicht in Anführungszeichen oder Klammern
  * (`jq -n '. | env'` bleibt ein Stück). Bei unausgewogenen Anführungszeichen zusätzlich die ganze Zeile.
@@ -623,23 +686,32 @@ const PACKAGE_MANAGERS = new Set(['pnpm', 'npm', 'yarn', 'bun']);
 const PACKAGE_RUNNERS = new Set(['npx', 'bunx', 'pnpx']);
 const SCRIPT_RUNTIMES = new Set(['node', 'nodejs', 'deno', 'tsx', 'ts-node']);
 
+/** Programme, die ein anderes Programm starten (ein `claude`-Wort dahinter gilt als Start, egal welche Optionen). */
+const LAUNCHERS = new Set(
+  `xargs timeout stdbuf env exec nohup setsid nice ionice time command builtin eval script watch
+   sh bash zsh dash ksh fish cmd powershell pwsh wsl start unbuffer flock taskset doas su runuser
+   chroot nsenter strace caffeinate`.split(/\s+/),
+);
+/** Paketmanager-Unterbefehle, die nichts starten (`pnpm add @anthropic-ai/claude-code`). */
+const PM_NON_RUNNING =
+  /^(add|install|i|remove|rm|uninstall|update|up|upgrade|info|view|why|ls|list|audit|outdated|publish|pack|config)$/;
+
 /** Startet dieser Befehl (Wörter ab dem Befehlsnamen) eine Claude-Sitzung? */
 function startsClaude([first, ...rest]) {
   if (isClaudeWord(first)) return true;
   const names = commandNames(first);
   const operands = rest.filter((w) => !w.startsWith('-'));
-  if (names.some((n) => PACKAGE_RUNNERS.has(n) || n === 'xargs')) return rest.some(isClaudeWord);
+  if (names.includes('command') && /^-[vV]$/.test(rest[0] ?? '')) return false;
+  if (names.some((n) => PACKAGE_RUNNERS.has(n) || LAUNCHERS.has(n))) return rest.some(isClaudeWord);
   if (names.some((n) => SCRIPT_RUNTIMES.has(n)))
     return operands.length > 0 && isClaudeWord(operands[0]);
   if (names.some((n) => PACKAGE_MANAGERS.has(n))) {
-    return rest.some((w, i) => {
-      if (!/^(exec|dlx|x)$/.test(w)) return false;
-      const tool = rest.slice(i + 1).find((v) => !v.startsWith('-'));
-      return tool !== undefined && isClaudeWord(tool);
-    });
+    return rest.some(isClaudeWord) && !rest.some((w) => PM_NON_RUNNING.test(w));
   }
   return false;
 }
+
+const FD_EXEC = /^(-[a-zA-Z]*[xX]|--exec(-batch)?(=.*)?)$/;
 
 /** find-Aktionen, die Dateien schreiben, löschen oder Programme starten. */
 const FIND_ACTIONS = new Set(
@@ -649,15 +721,87 @@ const FIND_ACTIONS = new Set(
 /** Ruft dieser Befehl (auch über `xargs find`) find mit schreibender oder ausführender Aktion auf? */
 function usesFindAction([first, ...rest]) {
   const names = commandNames(first);
-  const finds =
-    names.includes('find') || (names.includes('xargs') && rest.some((w) => w === 'find'));
-  return finds && rest.some((w) => FIND_ACTIONS.has(unquote(w)));
+  const via = (n) => names.includes(n) || (names.includes('xargs') && rest.some((w) => w === n));
+  const finds = via('find');
+  const fds = via('fd') || via('fdfind');
+  return (
+    (finds && rest.some((w) => FIND_ACTIONS.has(unquote(w)))) ||
+    (fds && rest.some((w) => FD_EXEC.test(unquote(w))))
+  );
 }
 
 /** Pfade, die `git checkout <ref> -- <pfad>` oder `git restore --source <ref> <pfad>` überschreiben würden. */
 function gitRestoreOperands(g) {
-  const restoresFromRef = g.sub === 'restore' && g.args.some((a) => /^(--source(=|$)|-s)/.test(a));
+  const restoresFromRef =
+    g.sub === 'restore' && g.args.some((a) => /^(--source(=|$)|-[A-Za-z]*s)/.test(a));
   return g.sub === 'checkout' || restoresFromRef ? g.args.filter((a) => !a.startsWith('-')) : [];
+}
+
+const WORKTREE_DIR = /(^|\/)\.claude\/worktrees\/[^/.][^/]*(\/|$)/;
+/** Git-Unterbefehle, die den ganzen Arbeitsbaum umschreiben können. */
+const TREE_WRITERS = new Set(
+  'reset checkout switch restore merge stash read-tree checkout-index apply rebase cherry-pick revert am'.split(
+    ' ',
+  ),
+);
+const PROTECTED_NAMES = ['.claude', '.github', '.git', 'CLAUDE.md', 'SECURITY.md', 'LICENSE'];
+
+/** Könnte ein Pathspec (Platzhalter oder `:(magic)`) geschützte Namen treffen? Im Zweifel ja. */
+function pathspecCouldHit(p) {
+  const u = unescape(unquote(p));
+  if (u.startsWith(':')) return true;
+  return SPECIAL.test(u) && u.split('/').some((seg) => segmentCouldMatch(seg, PROTECTED_NAMES));
+}
+
+/** Arbeitsverzeichnisse, in denen dieser Git-Aufruf läuft (cwd, `cd`, `-C`); null = nicht bestimmbar. */
+function gitBaseDirs(g, cwds) {
+  const dirs = g.globals.flatMap((o, i) => {
+    if (o === '-C') return [g.globals[i + 1] ?? ''];
+    return /^-C./.test(o) ? [o.slice(2)] : [];
+  });
+  return cwds.map((cwd) =>
+    dirs.reduce((base, d) => (base === null ? null : nextCwd(base, d)), cwd),
+  );
+}
+
+/** Schreibt dieser Git-Aufruf den ganzen Arbeitsbaum (`stash` nur mit pop/apply/branch)? */
+const writesWholeTree = (g) =>
+  TREE_WRITERS.has(g.sub) && (g.sub !== 'stash' || /^(pop|apply|branch)$/.test(g.args[0] ?? ''));
+
+const PLUMBING_REFRESH_ONLY = /^(--refresh|--really-refresh|-q|--unmerged|--ignore-missing)$/;
+const BRANCH_REWRITE = /^(--(force|move|delete|copy)|-[a-zA-Z]*[fmdcMDC])/;
+
+/** Begründung, wenn dieser Git-Aufruf Plumbing nutzt, das geschützte Inhalte schreibt oder main bewegt. */
+function plumbingDenial(g, cwds, realPaths) {
+  const ops = g.args.filter((a) => !a.startsWith('-'));
+  const mainRef = /^(refs\/heads\/)?(main|master)$/;
+  if (
+    g.sub === 'update-index' &&
+    !(g.args.length > 0 && g.args.every((a) => PLUMBING_REFRESH_ONLY.test(a)))
+  ) {
+    return 'git update-index (außer --refresh)';
+  }
+  if (g.sub === 'checkout-index') return 'git checkout-index';
+  if (g.sub === 'read-tree' && g.args.some((a) => /^(-[a-zA-Z]*u|--reset$)/.test(a))) {
+    return 'git read-tree -u';
+  }
+  if (g.sub === 'update-ref' && ops.some((a) => mainRef.test(a))) return 'git update-ref auf main';
+  if (
+    g.sub === 'branch' &&
+    g.args.some((a) => BRANCH_REWRITE.test(a)) &&
+    ops.some((a) => mainRef.test(a))
+  ) {
+    return 'git branch -f/-m/-d auf main';
+  }
+  const writesObject = g.args.some((a) => /^(-[a-zA-Z]*w|--write)$/.test(a));
+  if (
+    g.sub === 'hash-object' &&
+    writesObject &&
+    ops.some((p) => writeTargetProtected(p, cwds, realPaths))
+  ) {
+    return 'git hash-object -w auf geschützte Dateien';
+  }
+  return null;
 }
 
 function touchesSecrets(cmd, inSecretDir) {
@@ -742,7 +886,7 @@ const ALIAS = /alias\./i;
 const INCLUDE = /include(if)?\./i;
 /** Git-Konfigurationsschlüssel, über die Git ein Programm startet (auch aus `-c` oder `--config-env`). */
 const RISKY_CONFIG_KEY =
-  /^(core\.(fsmonitor|pager|sshcommand|editor|worktree|askpass|gitproxy)|sequence\.editor|pager\.|filter\.|diff\.(external|[^=]*\.(textconv|command))|merge\.[^=]*\.driver|(difftool|mergetool)\.|gpg\.([^=]*\.)?(program|defaultkeycommand)|credential\.|uploadpack\.packobjectshook)/i;
+  /^(core\.(fsmonitor|pager|sshcommand|editor|worktree|askpass|gitproxy)|sequence\.editor|pager\.|filter\.|diff\.(external|[^=]*\.(textconv|command))|merge\.[^=]*\.driver|(difftool|mergetool)\.|gpg\.([^=]*\.)?(program|defaultkeycommand)|credential\.|uploadpack\.packobjectshook|remote\.[^=]*\.(uploadpack|receivepack|proxy|vcs)|protocol\.[^=]*\.allow|core\.alternaterefscommand|trailer\.[^=]*\.command|submodule\.[^=]*\.update)/i;
 const CONFIG_READ_FLAG = /^(--get\S*|--list|-l|--show-origin|--show-scope)$/;
 const CONFIG_WRITE_ARG =
   /^(--(add|unset\S*|replace-all|edit|rename-section|remove-section|set\S*)|-e|set|unset|edit|rename-section|remove-section)$/;
@@ -754,7 +898,7 @@ function isConfigRead(args) {
 }
 
 /** Schreibzugriff auf .git/config oder .git/hooks/ per Shell. */
-const GIT_INTERNALS = /\.git\/(config\b|hooks\/)/;
+const GIT_INTERNALS = /\.git\/(config\b|hooks\/|worktrees\/|info\/)/;
 const WRITES_FILES = /(>|\btee\b|\b(cp|mv|ln|install)\b|\bsed\b[^\n]*\s(-[a-zA-Z]*i|--in-place))/;
 
 /** Nur lesende Git-Unterbefehle darf der Moderator ausführen (alles andere ist verboten). */
@@ -1058,24 +1202,83 @@ function isGhTextHeredoc(prefix) {
  */
 function stripGhHeredocBodies(text) {
   if (!text.includes('<<')) return text;
-  const lines = text.split('\n');
-  const kept = [];
-  for (let i = 0; i < lines.length; i++) {
-    kept.push(lines[i]);
-    const ops = [...lines[i].matchAll(HEREDOC_OP)];
-    const delimiter = ops.length === 1 ? (ops[0][2] ?? ops[0][3] ?? ops[0][4]) : undefined;
-    if (delimiter === undefined || !isGhTextHeredoc(lines[i].slice(0, ops[0].index))) continue;
-    const indented = ops[0][1] === '-';
-    let end = i + 1;
-    while (
-      end < lines.length &&
-      (indented ? lines[end].replace(/^\t+/, '') : lines[end]) !== delimiter
-    ) {
-      end += 1;
+  const stack = []; // 's' = '…', 'd' = "…", 'p' = ( … ) oder $( … ), 'b' = `…`
+  let out = '';
+  let last = '';
+  let comment = false;
+  let lineStart = 0;
+  let pending = []; // echte Heredoc-Operatoren der aktuellen Zeile
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const top = stack[stack.length - 1];
+    let emit = ch;
+    if (ch === '\n') {
+      comment = false;
+      const op =
+        pending.length === 1 && (top === undefined || top === 'p' || top === 'b') && pending[0];
+      if (op && op.delimiter !== undefined && isGhTextHeredoc(text.slice(lineStart, op.index))) {
+        const end = heredocEnd(text, i + 1, op);
+        out += '\n';
+        last = '\n';
+        i = end - 1;
+        lineStart = end;
+        pending = [];
+        continue;
+      }
+      pending = [];
+      lineStart = i + 1;
+    } else if (comment || top === 's') {
+      if (top === 's' && ch === "'") stack.pop();
+    } else if (ch === '\\') {
+      emit = ch + (text[i + 1] ?? '');
+      i += 1;
+      // Zeilenfortsetzung: der Präfix zählt weiter ab der physischen Zeile (wie bisher, im Zweifel streng).
+      if (text[i] === '\n') lineStart = i + 1;
+    } else if (top === 'd') {
+      if (ch === '"') stack.pop();
+      else if (ch === '`') stack.push('b');
+      else if (ch === '$' && text[i + 1] === '(') {
+        stack.push('p');
+        emit = '$(';
+        i += 1;
+      }
+    } else if (ch === "'") stack.push('s');
+    else if (ch === '"') stack.push('d');
+    else if (ch === '`') {
+      if (top === 'b') stack.pop();
+      else stack.push('b');
+    } else if (ch === '(') stack.push('p');
+    else if (ch === ')' && top === 'p') stack.pop();
+    else if (ch === '#' && /^[\s;|&(]?$/.test(last)) comment = true;
+    else if (ch === '<' && text[i + 1] === '<') {
+      HEREDOC_STICKY.lastIndex = i;
+      const m = HEREDOC_STICKY.exec(text);
+      if (m) {
+        pending.push({ index: i, indented: m[1] === '-', delimiter: m[2] ?? m[3] ?? m[4] });
+        emit = m[0];
+        i += m[0].length - 1;
+      }
     }
-    i = end;
+    out += emit;
+    last = emit[emit.length - 1];
   }
-  return kept.join('\n');
+  return out;
+}
+
+const HEREDOC_STICKY = new RegExp(HEREDOC_OP.source, 'y');
+
+/** Index hinter der Begrenzerzeile eines Heredocs, dessen Text bei `from` beginnt (Ende des Texts, wenn sie fehlt). */
+function heredocEnd(text, from, { delimiter, indented }) {
+  let pos = from;
+  while (pos < text.length) {
+    const nl = text.indexOf('\n', pos);
+    const lineEnd = nl < 0 ? text.length : nl;
+    const line = text.slice(pos, lineEnd);
+    if ((indented ? line.replace(/^\t+/, '') : line) === delimiter)
+      return nl < 0 ? text.length : nl + 1;
+    pos = lineEnd + 1;
+  }
+  return text.length;
 }
 
 export function checkBash({ command, agentType, currentBranch, cwd }) {
@@ -1326,8 +1529,18 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
         'Umleitungen, tee, cp, mv, ln und sed -i auf geschützte Dateien (.claude/, .github/, CLAUDE.md, SECURITY.md, LICENSE) sind verboten, auch über `..` oder Symlinks aus dem Worktree hinaus.',
       );
     }
+    const mutations = mutationTargets(masked);
+    if (
+      mutations.files.some((t) => writeTargetProtected(t, cwds, realPaths)) ||
+      mutations.dirs.some((t) => dirTargetProtected(t, cwds, realPaths))
+    ) {
+      return deny(
+        'rm, mv, touch, truncate, dd, rsync, patch, perl -i, tar, unzip und cp -r/-s auf geschützte Dateien (.claude/, .github/, CLAUDE.md, .git, .git/worktrees/) sind verboten, auch über `..` oder Symlinks aus dem Worktree hinaus.',
+      );
+    }
     // Nach `cd $VAR` oder `cd ~` ist das Arbeitsverzeichnis unbekannt: `..` im Ziel ist nicht prüfbar.
-    if (virtualCwd === null && writeTargets.some((t) => /(^|[\\/])\.\.([\\/]|$)/.test(t))) {
+    const dotDotTargets = [...writeTargets, ...mutations.files, ...mutations.dirs];
+    if (virtualCwd === null && dotDotTargets.some((t) => /(^|[\\/])\.\.([\\/]|$)/.test(t))) {
       return deny(
         'Nach `cd` mit Variable oder Platzhalter sind Schreibziele mit `..` nicht prüfbar.',
       );
@@ -1358,19 +1571,48 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
 
     if (commandWords(cmd).some(usesFindAction)) {
       return deny(
-        'find mit -fprint, -fprintf, -fls, -delete, -exec, -execdir, -ok oder -okdir ist verboten (schreibt oder startet Programme).',
+        'find mit -fprint, -fprintf, -fls, -delete, -exec, -execdir, -ok oder -okdir und fd mit -x/-X/--exec sind verboten (schreiben oder starten Programme). Nutze `grep -r`.',
       );
     }
 
     if (
-      gits.some((g) => gitRestoreOperands(g).some((p) => writeTargetProtected(p, cwds, realPaths)))
+      gits.some((g) => {
+        const bases = gitBaseDirs(g, cwds);
+        return gitRestoreOperands(g).some(
+          (p) =>
+            pathspecCouldHit(p) ||
+            bases.includes(null) ||
+            writeTargetProtected(p, bases, realPaths),
+        );
+      })
     ) {
       return deny(
-        'git checkout und git restore --source auf geschützte Dateien (.claude/, .github/, CLAUDE.md, SECURITY.md, LICENSE) sind verboten.',
+        'git checkout und git restore --source auf geschützte Dateien (.claude/, .github/, CLAUDE.md, SECURITY.md, LICENSE), auch per Platzhalter, :(magic) oder -C, sind verboten.',
       );
     }
 
-    if (commandWords(cmd).some(startsClaude)) {
+    if (
+      gits.some(
+        (g) =>
+          writesWholeTree(g) &&
+          (g.globals.some((o) => /^--(git-dir|work-tree)(=|$)/.test(o)) ||
+            virtualCwd === null ||
+            gitBaseDirs(g, cwds).some((b) => b === null || !WORKTREE_DIR.test(`${b}/`))),
+      )
+    ) {
+      return deny(
+        'git reset, checkout, merge, stash pop und ähnliche Befehle, die den ganzen Arbeitsbaum umschreiben, sind nur im eigenen Worktree erlaubt (nicht im Haupt-Checkout, nicht mit -C, --work-tree oder --git-dir).',
+      );
+    }
+
+    const plumbing = gits.map((g) => plumbingDenial(g, cwds, realPaths)).find(Boolean);
+    if (plumbing) {
+      return deny(
+        `${plumbing} ist verboten: geschützte Dateien ändern Agenten nur mit Edit/Write, main bewegt nur GitHub.`,
+      );
+    }
+
+    if ([...commandWords(cmd), ...commandWords(cmd, true)].some(startsClaude)) {
       return deny(
         'Agenten starten kein `claude` (auch nicht über pnpm exec, npx oder node): eine Sitzung im Worktree würde dessen geänderte Regeln laden.',
       );
