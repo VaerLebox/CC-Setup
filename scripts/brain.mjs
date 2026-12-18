@@ -32,13 +32,15 @@ export const LIMITS = {
 };
 const SCAN_TIMEOUT_MS = 10_000;
 const SESSION_ID = /^[A-Za-z0-9-]{1,64}$/;
-const HANDOVER_NAME = /^\d{4}-\d{2}-\d{2}-\d{4}(?:-\d+)?\.md$/;
+const HANDOVER_NAME = /^(\d{4}-\d{2}-\d{2}-\d{4})(?:-(\d{1,3}))?\.md$/;
 // C0/C1 außer \n und \t, DEL, Bidi-Steuerzeichen, Zeilentrenner, Null-Breite-Zeichen (außer U+200D).
 const BAD_MULTILINE =
   /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069\u200B\u200C\u2060\uFEFF]/u;
 const BAD_SINGLELINE =
   /[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069\u200B\u200C\u2060\uFEFF]/u;
 const MAX_SUFFIX = 99;
+const COMMIT_NAME = 'Claude Agent';
+const COMMIT_EMAIL = 'agent@claude-eclipse.invalid';
 
 const USAGE =
   'Usage: brain.mjs handover | log "<agent>" | decision (text on stdin) | latest | init';
@@ -98,19 +100,29 @@ const pad = (n) => String(n).padStart(2, '0');
 const dateOf = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const timeOf = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-/** Bereinigte Umgebung für git und gitleaks: kein GIT_*, fester PATH. */
+/**
+ * Bereinigte Umgebung für git und gitleaks: fester PATH, kein HOME vom Aufrufer.
+ * Bewusste Ausnahme von "kein GIT_*": GIT_CONFIG_NOSYSTEM und GIT_CONFIG_GLOBAL schalten die
+ * System- und Benutzerkonfiguration ab (sonst könnten ~/.gitconfig oder ~/.config/git/config
+ * über core.attributesFile/filter.clean oder gpg.program Code ausführen). HOME zeigt auf einen
+ * nicht vorhandenen Ordner; vom Aufrufer wird nur LANG übernommen.
+ */
 function cleanEnv(cfg, env) {
-  const out = {
+  return {
+    // Der gitleaks-Ordner steht im PATH, weil der Pre-Commit-Hook des Vaults `gitleaks` per PATH sucht.
     PATH: `${path.dirname(cfg.gitleaks)}:/usr/bin:/bin`,
     LANG: typeof env.LANG === 'string' ? env.LANG : 'C.UTF-8',
+    HOME: '/nonexistent',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
   };
-  if (typeof env.HOME === 'string') out.HOME = env.HOME;
-  return out;
 }
 
 function runTool(cfg, env, file, args, input) {
   return spawnSync(file, args, {
     env: cleanEnv(cfg, env),
+    // Fester Ordner: gitleaks lädt sonst .gitleaks.toml/.gitleaksignore aus dem Aufruferordner.
+    cwd: '/',
     input,
     shell: false,
     timeout: cfg.scanTimeoutMs,
@@ -133,7 +145,7 @@ function checkVault(cfg, env) {
     throw new BrainError('Vault is not available');
   }
   if (real !== cfg.expectedVault) throw new BrainError('Vault path is not the expected one');
-  const hooks = git(cfg, env, ['config', '--get', 'core.hooksPath']);
+  const hooks = git(cfg, env, ['config', '--local', '--get', 'core.hooksPath']);
   if (hooks.status !== 0 || hooks.stdout.trim() !== '.githooks') {
     throw new BrainError('Vault is not a git repository with the expected hooks');
   }
@@ -162,6 +174,12 @@ function agentDir(realVault, sub) {
     throw new BrainError('Target folder is invalid');
   }
   return dir;
+}
+
+/** Ein Hardlink (nlink > 1) könnte auf eine Datei außerhalb von Agenten/ zeigen. */
+function assertSingleFile(fd) {
+  const stat = fs.fstatSync(fd);
+  if (!stat.isFile() || stat.nlink !== 1) throw new BrainError('Target file is invalid');
 }
 
 function checkTarget(file) {
@@ -197,6 +215,7 @@ function appendLine(file, line) {
   const flags = fs.constants.O_WRONLY | fs.constants.O_APPEND | (fs.constants.O_NOFOLLOW ?? 0);
   const fd = fs.openSync(file, flags);
   try {
+    assertSingleFile(fd);
     fs.writeSync(fd, `${line}\n`);
   } finally {
     fs.closeSync(fd);
@@ -256,7 +275,10 @@ function commitFiles(cfg, env, files, message) {
   const rel = files.map((f) => path.relative(cfg.vault, f).split(path.sep).join('/'));
   for (let attempt = 0; ; attempt += 1) {
     const add = git(cfg, env, ['add', '--', ...rel]);
-    const commit = add.status === 0 ? git(cfg, env, ['commit', '-m', message, '--', ...rel]) : add;
+    // Ohne Benutzerkonfiguration (leeres HOME) braucht der Commit eine feste Identität.
+    const identity = ['-c', `user.name=${COMMIT_NAME}`, '-c', `user.email=${COMMIT_EMAIL}`];
+    const commit =
+      add.status === 0 ? git(cfg, env, [...identity, 'commit', '-m', message, '--', ...rel]) : add;
     if (commit.status === 0) return;
     const locked = /index\.lock/u.test(`${commit.stderr}`);
     if (!locked || attempt >= cfg.lockRetries) {
@@ -351,15 +373,18 @@ function writeInit(ctx, io) {
   commitFiles(cfg, env, created, 'docs(agenten): add entry notes');
 }
 
-/** Liest die neueste Übergabe; gleiche Prüfungen wie der Start-Hook (AK-2, AK-5, AK-11). */
+/** Liest die neueste Übergabe; gleiche Prüfungen wie der Start-Hook (Bedrohungsmodell: Pfadprüfung, Größen- und Zeichenprüfung, Daten statt Anweisungen). */
 function readLatest(ctx, io) {
   const { realVault, now } = ctx;
   const dir = agentDir(realVault, 'Uebergaben');
+  // Nach Datum/Uhrzeit, dann nach Suffix-Nummer (Basisname = 1); '-2' stünde sonst vor '.md'.
   const names = fs
     .readdirSync(dir)
-    .filter((n) => HANDOVER_NAME.test(n))
-    .sort();
-  const newest = names.at(-1);
+    .map((n) => ({ n, m: HANDOVER_NAME.exec(n) }))
+    .filter((e) => e.m !== null)
+    .map((e) => ({ n: e.n, stem: e.m[1], num: e.m[2] === undefined ? 1 : Number(e.m[2]) }))
+    .sort((a, b) => (a.stem < b.stem ? -1 : a.stem > b.stem ? 1 : a.num - b.num));
+  const newest = names.at(-1)?.n;
   if (newest === undefined) return;
   const file = path.join(dir, newest);
   let fd;
@@ -370,7 +395,8 @@ function readLatest(ctx, io) {
   }
   let text;
   try {
-    if (!fs.fstatSync(fd).isFile()) throw new BrainError('Handover file is invalid');
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.nlink !== 1) throw new BrainError('Handover file is invalid');
     const buffer = Buffer.alloc(LIMITS.fileBytes + 1);
     const read = fs.readSync(fd, buffer, 0, buffer.length, 0);
     if (read > LIMITS.fileBytes) throw new BrainError('Handover file is invalid');
@@ -422,7 +448,11 @@ function readStdin(limit) {
     try {
       read = fs.readSync(0, buffer, total, buffer.length - total, null);
     } catch (error) {
-      if (error.code === 'EAGAIN') continue;
+      if (error.code === 'EAGAIN') {
+        // Nicht-blockierendes stdin: kurz warten statt Dauerschleife.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+        continue;
+      }
       if (error.code === 'EOF') break;
       throw new BrainError('Input could not be read');
     }
