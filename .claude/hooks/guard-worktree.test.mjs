@@ -165,3 +165,118 @@ describe('#304 Worktree-Ausbruch über relative Pfade', () => {
     });
   });
 });
+
+describe('#305 git config und die Datei .git im Worktree', () => {
+  it('AK-1: verweigert schreibendes git config in jeder Variante', () => {
+    for (const cmd of [
+      'git config core.fsmonitor "touch x"',
+      'git config --local core.pager x',
+      'git config --worktree core.fsmonitor x',
+      'git config --file .git/config core.sshCommand x',
+      `git -C ${ROOT} config core.sshCommand x`,
+      'git config set core.editor vim',
+      'git config unset core.pager',
+      'git config --unset core.pager',
+      'git config --unset-all core.pager',
+      'git config --add remote.origin.fetch x',
+      'git config --replace-all core.pager x',
+      'git config --edit',
+      'git config -e',
+      'git config --remove-section core',
+      'git config --rename-section a b',
+      'git config CORE.FSMONITOR x',
+      'git config filter.x.clean cat',
+      'git config diff.x.textconv cat',
+      'git config core.worktree /x',
+      'git config gpg.program x',
+      'git config credential.helper "!x"',
+      'git config user.name x',
+      'git config --get core.pager --unset',
+      'git status && git config core.pager x',
+      'git status; git config core.pager x',
+    ]) {
+      assert.equal(decision(run(cmd)), 'deny', cmd);
+      assert.equal(decision(run(cmd, { agentType: 'moderator' })), 'deny', cmd);
+    }
+  });
+
+  it('AK-1: verweigert git -c mit Schlüsseln, die Programme starten', () => {
+    for (const cmd of [
+      'git -c core.fsmonitor=x status',
+      'git -c core.pager=x log',
+      'git -c core.sshCommand=x fetch',
+      'git -c core.editor=x commit',
+      'git -c core.worktree=/x status',
+      'git -c filter.x.clean=x add .',
+      'git -c diff.x.textconv=x diff',
+      'git -c gpg.program=x commit -m y',
+      'git -c credential.helper=x push origin feat/1-x',
+      'git -c CORE.FSMONITOR=x status',
+      'git -ccore.pager=x log',
+      'git --config-env=core.fsmonitor=V status',
+      'git --config-env core.fsmonitor=V status',
+      'git -C /repo -c core.fsmonitor=x status',
+      'git -c "core.sshCommand=ssh -i x" fetch',
+    ]) {
+      assert.equal(decision(run(cmd)), 'deny', cmd);
+    }
+  });
+
+  it('AK-1: erlaubt Lesen der Konfiguration und harmlose Optionen', () => {
+    for (const cmd of [
+      'git config --get user.name',
+      'git config --list',
+      'git config -l',
+      'git config --get-all remote.origin.url',
+      'git config --get-regexp ^remote',
+      'git config --show-origin --get user.name',
+      'git config --local --get core.pager',
+      'git config get user.name',
+      'git config list',
+      'git -c color.ui=always diff',
+      'git -c user.name=x commit -m y',
+    ]) {
+      assert.equal(decision(run(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('AK-2: Edit und Write auf die Datei .git im Worktree sind verboten', () => {
+    for (const toolName of ['Edit', 'Write', 'MultiEdit']) {
+      for (const filePath of [`${WT}/.git`, `${ROOT}/.claude/worktrees/Y/.git`]) {
+        const result = checkEdit({ toolName, filePath, agentType: 'backend', projectDir: ROOT });
+        assert.equal(decision(result), 'deny', `${toolName} ${filePath}`);
+      }
+    }
+    const config = checkEdit({
+      toolName: 'Edit',
+      filePath: `${WT}/.gitignore`,
+      agentType: 'backend',
+      projectDir: ROOT,
+    });
+    assert.equal(decision(config), 'allow');
+  });
+
+  it('AK-2: Shell-Schreiben auf die Datei .git ist verboten', () => {
+    for (const cmd of [
+      'echo gitdir: x > .git',
+      'echo x >> ./.git',
+      `echo x > ${WT}/.git`,
+      'cp a .git',
+      'mv a .git',
+      'echo x | tee .git',
+      'sed -i s/a/b/ .git',
+      'ln -s a .git',
+      'echo x > ../X/.git',
+    ]) {
+      assert.equal(decision(inWt(cmd)), 'deny', cmd);
+    }
+    for (const cmd of ['echo x > .gitignore', 'echo x > foo.git', 'git add .gitignore']) {
+      assert.equal(decision(inWt(cmd)), 'allow', cmd);
+    }
+  });
+
+  it('AK-3: git push -u origin <branch> bleibt erlaubt', () => {
+    assert.equal(decision(inWt('git push -u origin feat/305-x')), 'allow');
+    assert.equal(decision(inWt('git push --set-upstream origin feat/305-x')), 'allow');
+  });
+});

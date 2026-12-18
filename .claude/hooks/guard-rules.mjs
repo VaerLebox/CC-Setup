@@ -11,7 +11,10 @@ const PROTECTED_PATHS = [
   /(^|\/)SECURITY\.md$/,
   /(^|\/)LICENSE$/,
   /(^|\/)\.git\/(config|hooks\/)/,
+  // Die Datei `.git` im Wurzelordner eines Worktrees verweist auf das Git-Verzeichnis.
+  /(^|\/)\.git$/,
 ];
+const WORKTREE_GIT_FILE = /(^|\/)\.git$/;
 
 // Alles mit ".env" im Dateinamen (.env, .env.local, x.env, .env.example.bak) ist gesperrt.
 // Einzige Ausnahme: exakt ".env.example" (Vorlage ohne echte Werte).
@@ -213,6 +216,11 @@ export function checkEdit({ toolName, filePath, agentType, projectDir }) {
   }
   // Ebenso der echte Pfad: ein Symlink im Worktree auf .claude/ des Haupt-Checkouts ist geschützt.
   const real = normalizePath(resolveExistingParent(filePath, projectDir), '');
+  if ([rel, real].some((p) => WORKTREE_GIT_FILE.test(p))) {
+    return deny(
+      'Die Datei .git im Worktree verweist auf das Git-Verzeichnis und darf Agenten nicht ändern.',
+    );
+  }
   const hit = [rel, real].find((p) => PROTECTED_PATHS.some((re) => re.test(p)));
   if (hit !== undefined) {
     return ask(
@@ -547,6 +555,19 @@ const GIT_ENV_OVERRIDE = /(?:^|[^A-Za-z0-9_])(?:GIT_\w*|HOME|XDG_CONFIG_HOME)=/;
 const HOOKS_PATH = /core\.hookspath/i;
 const ALIAS = /alias\./i;
 const INCLUDE = /include(if)?\./i;
+/** Git-Konfigurationsschlüssel, über die Git ein Programm startet (auch aus `-c` oder `--config-env`). */
+const RISKY_CONFIG_KEY =
+  /^(core\.(fsmonitor|pager|sshcommand|editor|worktree|askpass|gitproxy)|sequence\.editor|pager\.|filter\.|diff\.(external|[^=]*\.(textconv|command))|merge\.[^=]*\.driver|(difftool|mergetool)\.|gpg\.([^=]*\.)?(program|defaultkeycommand)|credential\.|uploadpack\.packobjectshook)/i;
+const CONFIG_READ_FLAG = /^(--get\S*|--list|-l|--show-origin|--show-scope)$/;
+const CONFIG_WRITE_ARG =
+  /^(--(add|unset\S*|replace-all|edit|rename-section|remove-section|set\S*)|-e|set|unset|edit|rename-section|remove-section)$/;
+
+/** Liest `git config` nur (--get*, --list, -l, --show-origin, `get`, `list`)? Alles andere schreibt. */
+function isConfigRead(args) {
+  const reads = args.some((a) => CONFIG_READ_FLAG.test(a) || a === 'get' || a === 'list');
+  return reads && !args.some((a) => CONFIG_WRITE_ARG.test(a));
+}
+
 /** Schreibzugriff auf .git/config oder .git/hooks/ per Shell. */
 const GIT_INTERNALS = /\.git\/(config\b|hooks\/)/;
 const WRITES_FILES = /(>|\btee\b|\b(cp|mv|ln|install)\b|\bsed\b[^\n]*\s(-[a-zA-Z]*i|--in-place))/;
@@ -933,6 +954,22 @@ export function checkBash({ command, agentType, currentBranch, cwd }) {
       )
     ) {
       return deny('include.path und includeIf dürfen nicht per Befehlszeile gesetzt werden.');
+    }
+
+    if (gits.some((g) => g.sub === 'config' && !isConfigRead(g.args))) {
+      return deny(
+        'Schreibendes `git config` ist verboten (gemeinsame Git-Konfiguration, z. B. core.fsmonitor). Lesen geht mit --get, --list oder -l.',
+      );
+    }
+
+    if (
+      gits.some((g) =>
+        g.globals.some((o) => RISKY_CONFIG_KEY.test(o.replace(/^(-c|--config-env=)/, ''))),
+      )
+    ) {
+      return deny(
+        'git -c mit Schlüsseln, die Programme starten (core.fsmonitor, core.pager, core.sshCommand, core.editor, core.worktree, filter.*, diff.*.textconv, gpg.program, credential.*), ist verboten.',
+      );
     }
 
     const readsConfig = gits.some(
